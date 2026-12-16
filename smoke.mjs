@@ -490,6 +490,79 @@ const artworkTree = Pet.render({})
 const captions = findAll(artworkTree, (n) => n.props && n.props.className === 'dsh-slime-pet__caption')
 check('pet shows no text caption', captions.length === 0, String(captions.length))
 
+// ---------------------------------------------------------------------------
+// Artwork: one silhouette for every level, vertical transparency, idle motion
+// ---------------------------------------------------------------------------
+
+function svgOf(tree) {
+  return findAll(tree, (node) => node.type === 'svg')[0]
+}
+
+// The stand-in React does not instantiate child components, so a search over a
+// rendered tree stops at `<SlimeArt />`. Expand pure function components (the
+// artwork owns no hooks) before searching inside them.
+function expand(node) {
+  if (!node || typeof node !== 'object') return node
+  if (Array.isArray(node)) return node.map(expand)
+  if (typeof node.type === 'function') {
+    return expand(node.type(node.props || {}))
+  }
+  if (!node.children || !node.children.length) return node
+  return Object.assign({}, node, { children: node.children.map(expand) })
+}
+
+function levelArt(level) {
+  sessions.publish('session-art', 0, 100)
+  return findAll(Pet.render({}), (node) => node.type === 'svg')[0]
+}
+
+// Collect the outline path of the rendered blob for a level.
+function blobPathOf(level) {
+  sessions.publish('session-blob-' + level, 0, 100)
+  Probe.render({ sessionId: 'session-blob-' + level })
+  const tree = expand(Pet.render({}))
+  const blob = findAll(tree, (node) => node.props && node.props.className === 'dsh-slime-pet__blob')[0]
+  return blob && blob.props.d
+}
+
+{
+  const calmPath = blobPathOf('calm')
+  sessions.publish('session-critical-art', 90, 100)
+  Probe.render({ sessionId: 'session-critical-art' })
+  const criticalTree = expand(Pet.render({}))
+  const criticalBlob = findAll(criticalTree, (node) => node.props && node.props.className === 'dsh-slime-pet__blob')[0]
+  check('the silhouette is identical at every level', calmPath === criticalBlob.props.d,
+    calmPath + ' vs ' + criticalBlob.props.d)
+
+  // Vertical transparency ramp.
+  const bodyFill = criticalBlob.props.fill
+  check('the body uses the vertical gradient', bodyFill === 'url(#dsh-slime-body)', bodyFill)
+  const gradientStops = findAll(criticalTree, (node) => node.type === 'linearGradient')
+    .filter((node) => node.props.id === 'dsh-slime-body')
+    .flatMap((node) => node.children)
+  const opacities = gradientStops.map((stop) => Number(stop.props.stopOpacity))
+  check('the crown is more transparent than the base',
+    opacities.length >= 2 && opacities[0] < opacities[opacities.length - 1],
+    JSON.stringify(opacities))
+  check('the base is opaque', opacities[opacities.length - 1] === 1, String(opacities[opacities.length - 1]))
+
+  // Idle motion: a float wrapper, a blinking face, a breathing blob and a shadow.
+  check('a float wrapper carries the idle bob',
+    findAll(criticalTree, (node) => node.props && node.props.className === 'dsh-slime-pet__float').length === 1)
+  check('the face group carries the blink',
+    findAll(criticalTree, (node) => node.props && node.props.className === 'dsh-slime-pet__face').length === 1)
+  check('the contact shadow is present',
+    findAll(criticalTree, (node) => node.props && node.props.className === 'dsh-slime-pet__shadow').length === 1)
+
+  // Positioning must not share the float transform: the outer node carries only
+  // the translate, so the bob cannot move the pet off its resting place.
+  const outer = petOf(criticalTree)
+  check('positioning stays on the outer node', styleOf(outer).transform.indexOf('translate3d(') === 0,
+    styleOf(outer).transform)
+  check('the float animation is not on the positioning node',
+    String(styleOf(outer).animation || '') === '', String(styleOf(outer).animation))
+}
+
 // A Session with no recorded request has no projection value: treat it as 0%.
 Probe.render({ sessionId: 'session-without-reading' })
 const emptyTree = Pet.render({})
@@ -522,6 +595,11 @@ function pageElement(tag, bg, rect, extra) {
     {
       tagName: tag,
       __bg: bg,
+      // A real raised panel carries one of these tells; a plain wrapper has none.
+      __radius: '12px',
+      __shadow: 'none',
+      __borderWidth: '0',
+      __borderStyle: 'none',
       closest: () => null,
       getBoundingClientRect: () => rect,
     },
@@ -540,6 +618,10 @@ function renderOnPage(elements, bodyColor, stored) {
     visibility: 'visible',
     display: 'block',
     opacity: '1',
+    borderRadius: node.__radius || '0px',
+    boxShadow: node.__shadow || 'none',
+    borderTopWidth: node.__borderWidth || '0',
+    borderTopStyle: node.__borderStyle || 'none',
   })
   local.document.body = { nodeType: 1, __bg: bodyColor }
   local.document.querySelectorAll = () => elements
@@ -551,14 +633,14 @@ function renderOnPage(elements, bodyColor, stored) {
   return styleOf(petOf(PetX.render({}))).transform
 }
 
-// A distinct card well below the top: the pet must sit on its top edge.
+// A distinct card well below the top: the pet must stand on its top edge.
 const card = {
   left: 100, top: 400, right: 900, bottom: 700, width: 800, height: 300,
 }
 {
-  // Expected: y = surface.top - size + 4 = 400 - 56 + 4 = 348.
+  // Contact: y = surface.top - size = 400 - 56 = 344.
   const transform = renderOnPage([pageElement('DIV', 'rgb(240, 240, 240)', card)], 'rgb(255, 255, 255)')
-  check('pet rests on the top edge of a distinct panel', transform.indexOf('348px') > 0, transform)
+  check('pet stands on the top edge of a distinct panel', transform.indexOf('344px') > 0, transform)
 }
 
 // With no distinct panel, the pet falls back to the bottom-right of the window.
@@ -573,7 +655,7 @@ const card = {
 {
   const transform = renderOnPage([pageElement('DIV', 'rgb(240, 240, 240)', card)], 'rgb(255, 255, 255)',
     { snapToSurface: false })
-  check('rest-on-panels off ignores panels', transform.indexOf('348px') < 0 && transform.indexOf('720px') > 0, transform)
+  check('rest-on-panels off ignores panels', transform.indexOf('344px') < 0 && transform.indexOf('720px') > 0, transform)
 }
 
 // A transparent wrapper must never qualify as a surface.
@@ -598,6 +680,40 @@ const card = {
     }),
   ], 'rgb(255, 255, 255)')
   check('narrow slivers are not surfaces', transform.indexOf('720px') > 0, transform)
+}
+
+// A full-window coloured wrapper must not be treated as a surface: standing on
+// its top edge is what made the pet look like it hovered in empty space.
+{
+  const transform = renderOnPage([
+    pageElement('DIV', 'rgb(245, 245, 245)', {
+      left: 0, top: 0, right: 1200, bottom: 800, width: 1200, height: 800,
+    }),
+  ], 'rgb(255, 255, 255)')
+  check('a full-window wrapper is not a surface', transform.indexOf('720px') > 0, transform)
+}
+
+// A flat coloured block with no corner treatment is a layout wrapper, not a card.
+{
+  const transform = renderOnPage([
+    pageElement('DIV', 'rgb(235, 235, 235)', card, { __radius: '0px', __shadow: 'none' }),
+  ], 'rgb(255, 255, 255)')
+  check('a square wrapper is not a card', transform.indexOf('720px') > 0, transform)
+}
+
+// A shadow or a border is enough to read as a card even without rounding.
+{
+  const withShadow = renderOnPage([
+    pageElement('DIV', 'rgb(235, 235, 235)', card, { __radius: '0px', __shadow: '0 1px 4px rgba(0,0,0,.12)' }),
+  ], 'rgb(255, 255, 255)')
+  check('a shadowed panel is a card', withShadow.indexOf('344px') > 0, withShadow)
+
+  const withBorder = renderOnPage([
+    pageElement('DIV', 'rgb(235, 235, 235)', card, {
+      __radius: '0px', __borderWidth: '1px', __borderStyle: 'solid',
+    }),
+  ], 'rgb(255, 255, 255)')
+  check('a bordered panel is a card', withBorder.indexOf('344px') > 0, withBorder)
 }
 
 // Restore the first environment for the remaining checks.

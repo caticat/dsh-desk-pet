@@ -443,14 +443,23 @@ window.__ModuleLoader__.load({
         }
         if (!rect || rect.width < SURFACE_MIN_WIDTH) continue
         if (rect.width * rect.height < SURFACE_MIN_AREA) continue
-        // Must be on screen: its top edge has to be inside the viewport.
+
+        // Reject page wrappers: a container that spans nearly the whole window is
+        // background, not something to stand on. Standing on its top edge is what
+        // made the pet look like it floated in empty space.
+        if (rect.width > viewWidth * 0.98) continue
+        if (rect.height > viewHeight * 0.62) continue
+        // A card carries one of the usual raised-surface tells.
+        if (!isCardLike(style)) continue
+
+        // Its top edge must be on screen, and the whole pet has to fit on it.
         if (rect.top < 0 || rect.top > viewHeight - size - 8) continue
         if (rect.right < 0 || rect.left > viewWidth) continue
 
-        // Prefer the most distinct surface, then the one whose top edge is
-        // closest below the pet's current height, so the pet settles on the
-        // nearest meaningful panel rather than the largest one on the page.
-        var score = delta * 10 + Math.min(rect.width, 900) / 10
+        // Prefer the most distinct surface and, among equals, the lowest one on
+        // screen: a desktop pet naturally rests near the composer rather than
+        // pinned under the header.
+        var score = delta * 2 + Math.min(rect.top, viewHeight) + Math.min(rect.width, 800) / 100
         if (!best || score > best.score) {
           best = {
             score: score,
@@ -466,8 +475,20 @@ window.__ModuleLoader__.load({
       return best
     }
 
-    // Where the pet should sit on a surface: on its top edge, horizontally
-    // inside it, preferring the side away from the centre of the content.
+    // A raised surface almost always rounds a corner, casts a shadow or draws a
+    // border; a plain wrapper does none of those. This is what separates a real
+    // panel from the boxes that merely contain it.
+    function isCardLike(style) {
+      var radius = style.borderRadius
+      if (radius && radius !== '0px' && radius !== '0' && radius.indexOf('0px') !== 0) return true
+      if (style.boxShadow && style.boxShadow !== 'none') return true
+      var borderWidth = parseFloat(style.borderTopWidth || '0')
+      if (borderWidth > 0 && style.borderTopStyle && style.borderTopStyle !== 'none') return true
+      return false
+    }
+
+    // Where the pet should sit on a surface: standing on its top edge, so the
+    // silhouette touches the panel instead of hovering over unrelated text.
     function restingPosition(surface, size) {
       var viewWidth = window.innerWidth
       var viewHeight = window.innerHeight
@@ -482,7 +503,8 @@ window.__ModuleLoader__.load({
       var center = (surface.left + surface.right) / 2
       // Sit near the right end of the surface, but stay fully on top of it.
       var desiredX = Math.min(surface.right - size - 12, center + surface.width / 4)
-      var desiredY = surface.top - size + 4
+      // Contact: the pet's base meets the panel's top edge.
+      var desiredY = surface.top - size
       return {
         x: Math.min(maxX, Math.max(8, Math.max(surface.left + 8, desiredX))),
         y: Math.min(maxY, Math.max(8, desiredY)),
@@ -756,6 +778,8 @@ window.__ModuleLoader__.load({
               top: 0,
               width: size,
               height: size,
+              // Positioning lives here and nowhere else: the idle float runs on
+              // the inner wrapper so the two transforms never overwrite.
               transform: position
                 ? 'translate3d(' + position.x + 'px,' + position.y + 'px,0)'
                 : 'translate3d(-9999px,-9999px,0)',
@@ -770,7 +794,11 @@ window.__ModuleLoader__.load({
             onPointerUp: endDrag,
             onPointerCancel: endDrag,
           },
-          h(SlimeArt, { level: level, size: size })
+          h(
+            'div',
+            { className: 'dsh-slime-pet__float', style: { width: '100%', height: '100%' } },
+            h(SlimeArt, { level: level, size: size })
+          )
         )
       )
     }
@@ -786,15 +814,21 @@ window.__ModuleLoader__.load({
       critical: { body: '#EE7E6B', deep: '#A04134', eye: '#3C140F', blush: '#FF8A72' },
     }
 
-    // An original blob: a water-drop silhouette with an asymmetric top, a wide
-    // low base, big glossy eyes, blush and a small smile. Everything is computed
-    // from the palette above; no third-party artwork, character silhouette or
-    // palette is reproduced. The body is translucent so surfaces read through it.
+    // One silhouette for every level: a rounded drop with a slightly narrower
+    // crown and a wide base. The level changes the colour, the face and the
+    // motion only, so the pet stays the same creature as the reading moves.
+    var BODY_PATH =
+      'M50 13 C66 13 81 30 82 51 C83 73 68 87 50 87 C32 87 17 73 18 51 C19 30 34 13 50 13 Z'
+    var INNER_PATH =
+      'M50 17 C64 17 77 32 78 51 C79 71 66 83 50 83 C34 83 21 71 22 51 C23 32 36 17 50 17 Z'
+
+    // An original blob: computed here rather than traced from any character. The
+    // fill runs from translucent at the crown to solid at the base, so the pet
+    // reads as a gel body sitting on the page instead of a flat sticker.
     function SlimeArt(props) {
       var level = props.level
       var size = props.size
       var tone = PALETTE[level] || PALETTE.calm
-      var bulged = level === 'critical' || level === 'full'
       var bubbles = level === 'critical' ? 4 : level === 'anxious' ? 2 : 0
       var dots = []
       for (var i = 0; i < bubbles; i++) {
@@ -803,17 +837,15 @@ window.__ModuleLoader__.load({
             key: 'bubble-' + i,
             className: 'dsh-slime-pet__bubble',
             cx: 22 + i * 16,
-            cy: 36 - (i % 2) * 10,
+            cy: 38 - (i % 2) * 10,
             r: 1.8 + (i % 3) * 0.6,
             fill: '#FFFFFF',
-            opacity: 0.55,
+            opacity: 0.5,
             style: { animationDelay: i * 240 + 'ms' },
           })
         )
       }
 
-      // Eye height and mouth change with the level; the shape keeps the same
-      // soft silhouette so the pet stays recognisable.
       var happy = level === 'calm' || level === 'full'
 
       return h(
@@ -826,56 +858,75 @@ window.__ModuleLoader__.load({
           role: 'presentation',
           style: { display: 'block', overflow: 'visible' },
         },
-        h('ellipse', { cx: 50, cy: 92, rx: 26, ry: 3.4, fill: '#000000', opacity: 0.1 }),
-        // Body: a rounded drop with a slightly narrower crown and a wide base.
         h(
           'defs',
           { key: 'defs' },
+          // Vertical transparency: the crown is see-through, the base is solid.
+          h(
+            'linearGradient',
+            { id: 'dsh-slime-body', x1: '0', y1: '0', x2: '0', y2: '1' },
+            h('stop', { offset: '0%', stopColor: tone.body, stopOpacity: 0.34 }),
+            h('stop', { offset: '42%', stopColor: tone.body, stopOpacity: 0.62 }),
+            h('stop', { offset: '78%', stopColor: tone.body, stopOpacity: 0.88 }),
+            h('stop', { offset: '100%', stopColor: tone.body, stopOpacity: 1 })
+          ),
           h(
             'radialGradient',
-            { id: 'dsh-slime-sheen', cx: '35%', cy: '26%', r: '78%' },
-            h('stop', { offset: '0%', stopColor: '#FFFFFF', stopOpacity: 0.55 }),
-            h('stop', { offset: '46%', stopColor: '#FFFFFF', stopOpacity: 0.08 }),
-            h('stop', { offset: '100%', stopColor: '#000000', stopOpacity: 0.12 })
+            { id: 'dsh-slime-sheen', cx: '34%', cy: '24%', r: '72%' },
+            h('stop', { offset: '0%', stopColor: '#FFFFFF', stopOpacity: 0.5 }),
+            h('stop', { offset: '45%', stopColor: '#FFFFFF', stopOpacity: 0.06 }),
+            h('stop', { offset: '100%', stopColor: '#000000', stopOpacity: 0.1 })
+          ),
+          h(
+            'linearGradient',
+            { id: 'dsh-slime-base', x1: '0', y1: '0', x2: '0', y2: '1' },
+            h('stop', { offset: '0%', stopColor: tone.deep, stopOpacity: 0 }),
+            h('stop', { offset: '100%', stopColor: tone.deep, stopOpacity: 0.34 })
           )
         ),
+        // Contact shadow: grounds the blob on whatever it stands on.
+        h('ellipse', { className: 'dsh-slime-pet__shadow', cx: 50, cy: 90, rx: 24, ry: 3.2, fill: '#000000', opacity: 0.14 }),
         h('path', {
           className: 'dsh-slime-pet__blob',
-          d: bulged
-            ? 'M50 12 C67 12 84 29 86 50 C88 72 72 88 50 88 C28 88 12 72 14 50 C16 29 33 12 50 12 Z'
-            : 'M50 13 C66 13 81 30 82 51 C83 73 68 87 50 87 C32 87 17 73 18 51 C19 30 34 13 50 13 Z',
-          fill: tone.body,
-          fillOpacity: 0.72,
+          d: BODY_PATH,
+          fill: 'url(#dsh-slime-body)',
         }),
+        // A darker base so the bottom reads heavier, matching the opacity ramp.
+        h('path', { d: BODY_PATH, fill: 'url(#dsh-slime-base)' }),
+        h('path', { d: BODY_PATH, fill: 'url(#dsh-slime-sheen)' }),
         h('path', {
-          d: bulged
-            ? 'M50 12 C67 12 84 29 86 50 C88 72 72 88 50 88 C28 88 12 72 14 50 C16 29 33 12 50 12 Z'
-            : 'M50 13 C66 13 81 30 82 51 C83 73 68 87 50 87 C32 87 17 73 18 51 C19 30 34 13 50 13 Z',
-          fill: 'url(#dsh-slime-sheen)',
-        }),
-        // Inner rim so the translucent edge reads as a gel skin, not a flat disc.
-        h('path', {
-          d: bulged
-            ? 'M50 16 C65 16 80 31 82 50 C84 70 70 84 50 84 C30 84 16 70 18 50 C20 31 35 16 50 16 Z'
-            : 'M50 17 C64 17 77 32 78 51 C79 71 66 83 50 83 C34 83 21 71 22 51 C23 32 36 17 50 17 Z',
+          d: INNER_PATH,
           fill: 'none',
           stroke: '#FFFFFF',
-          strokeOpacity: 0.42,
+          strokeOpacity: 0.4,
           strokeWidth: 1.6,
         }),
         dots,
+        // Highlight across the crown, the classic gel tell.
+        h('ellipse', {
+          className: 'dsh-slime-pet__gloss',
+          cx: 35,
+          cy: 30,
+          rx: 9,
+          ry: 5.5,
+          fill: '#FFFFFF',
+          opacity: 0.35,
+          transform: 'rotate(-18 35 30)',
+        }),
         // Blush.
         h('ellipse', { cx: 30, cy: 61, rx: 6.4, ry: 3.6, fill: tone.blush, opacity: 0.5 }),
         h('ellipse', { cx: 70, cy: 61, rx: 6.4, ry: 3.6, fill: tone.blush, opacity: 0.5 }),
-        // Eyes: large, glossy, with a highlight.
-        h('ellipse', { cx: 39, cy: 50, rx: 6.2, ry: 7, fill: tone.eye }),
-        h('ellipse', { cx: 61, cy: 50, rx: 6.2, ry: 7, fill: tone.eye }),
-        h('circle', { cx: 36.8, cy: 47, r: 2.2, fill: '#FFFFFF', opacity: 0.95 }),
-        h('circle', { cx: 58.8, cy: 47, r: 2.2, fill: '#FFFFFF', opacity: 0.95 }),
-        h('circle', { cx: 41.4, cy: 53.4, r: 1, fill: '#FFFFFF', opacity: 0.6 }),
-        h('circle', { cx: 63.4, cy: 53.4, r: 1, fill: '#FFFFFF', opacity: 0.6 }),
-        // Mouth: a small open smile when calm or full, a wobble when crowded, a
-        // worried line when nearly full.
+        // Eyes and mouth live in a group so the blink can squash them together.
+        h(
+          'g',
+          { key: 'face', className: 'dsh-slime-pet__face' },
+          h('ellipse', { cx: 39, cy: 50, rx: 6.2, ry: 7, fill: tone.eye }),
+          h('ellipse', { cx: 61, cy: 50, rx: 6.2, ry: 7, fill: tone.eye }),
+          h('circle', { cx: 36.8, cy: 47, r: 2.2, fill: '#FFFFFF', opacity: 0.95 }),
+          h('circle', { cx: 58.8, cy: 47, r: 2.2, fill: '#FFFFFF', opacity: 0.95 }),
+          h('circle', { cx: 41.4, cy: 53.4, r: 1, fill: '#FFFFFF', opacity: 0.6 }),
+          h('circle', { cx: 63.4, cy: 53.4, r: 1, fill: '#FFFFFF', opacity: 0.6 })
+        ),
         happy
           ? h('path', {
               d: 'M43.5 64 Q50 70.5 56.5 64',
@@ -899,25 +950,29 @@ window.__ModuleLoader__.load({
                 strokeLinecap: 'round',
                 fill: 'none',
               }),
-        // Sweat drop only at the highest level: a small, readable tell.
         level === 'critical'
-          ? h('path', {
-              d: 'M70 30 q4 6 0 8 q-4 -2 0 -8 Z',
-              fill: '#BFE8FF',
-              opacity: 0.85,
-            })
+          ? h('path', { d: 'M70 30 q4 6 0 8 q-4 -2 0 -8 Z', fill: '#BFE8FF', opacity: 0.85 })
           : null
       )
     }
 
+    // Idle motion, layered so the two transforms never fight: the float wrapper
+    // bobs the whole pet, the blob squashes inside it, the face blinks on its own
+    // schedule, and the contact shadow widens as the pet rises.
     var CSS = [
+      '.dsh-slime-pet__float{animation:dsh-slime-float 4.6s ease-in-out infinite}',
+      '@keyframes dsh-slime-float{0%,100%{transform:translateY(0)}50%{transform:translateY(-3px)}}',
       '.dsh-slime-pet__blob{transform-origin:50% 88%;animation:dsh-slime-breathe 3.8s ease-in-out infinite}',
-      '@keyframes dsh-slime-breathe{0%,100%{transform:scale(1,1)}50%{transform:scale(1.035,0.955)}}',
+      '@keyframes dsh-slime-breathe{0%,100%{transform:scale(1,1)}50%{transform:scale(1.045,0.955)}}',
+      '.dsh-slime-pet__face{transform-origin:50% 50%;transform-box:fill-box;animation:dsh-slime-blink 6.2s ease-in-out infinite}',
+      '@keyframes dsh-slime-blink{0%,92%,100%{transform:scaleY(1)}95%,97%{transform:scaleY(0.08)}}',
+      '.dsh-slime-pet__shadow{transform-origin:50% 50%;transform-box:fill-box;animation:dsh-slime-shadow 4.6s ease-in-out infinite}',
+      '@keyframes dsh-slime-shadow{0%,100%{opacity:.14;transform:scaleX(1)}50%{opacity:.09;transform:scaleX(.88)}}',
       '[data-slime-pet="anxious"] .dsh-slime-pet__blob{animation-duration:1.4s}',
       '[data-slime-pet="critical"] .dsh-slime-pet__blob{animation-duration:0.9s}',
       '.dsh-slime-pet__bubble{animation:dsh-slime-bubble 2.2s ease-in-out infinite;transform-box:fill-box}',
       '@keyframes dsh-slime-bubble{0%,100%{transform:translateY(0);opacity:.3}50%{transform:translateY(-3.5px);opacity:.75}}',
-      '@media (prefers-reduced-motion: reduce){.dsh-slime-pet__blob,.dsh-slime-pet__bubble{animation:none!important}}',
+      '@media (prefers-reduced-motion: reduce){.dsh-slime-pet__float,.dsh-slime-pet__blob,.dsh-slime-pet__face,.dsh-slime-pet__bubble,.dsh-slime-pet__shadow{animation:none!important}}',
     ].join('')
 
     // ---------------------------------------------------------------------

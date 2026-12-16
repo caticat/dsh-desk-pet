@@ -11,20 +11,36 @@ never gets in the way of the interface.
 
 - Shows the selected Session's context occupancy **through the pet alone** — no
   percentage text, no caption, no popover.
-- Changes the pet's shape, colour, eyes, blush, mouth and motion across four levels:
+- Keeps **one silhouette** at every level. Only the colour, the face and the tempo
+  change, so the pet stays the same creature as the reading moves:
 
   | Occupancy | Level | Look |
   |---|---|---|
-  | below 30%, or no reading yet | calm | slow breathing, translucent mint |
-  | 30–59% | busy | fuller body, green |
-  | 60–84% | crowded | faster wobble, amber, small bubbles |
-  | 85% and above | nearly full | swollen, coral, worried mouth, sweat drop |
+  | below 30%, or no reading yet | calm | slow breathing, translucent mint, soft smile |
+  | 30–59% | busy | fuller green, same smile |
+  | 60–84% | crowded | amber, faster wobble, uneasy mouth, small bubbles |
+  | 85% and above | nearly full | coral, worried mouth, sweat drop, dense bubbles |
 
+- Body opacity ramps **from translucent at the crown to solid at the base**, so the
+  pet reads as a gel body resting on the page rather than a flat sticker.
 - Follows the Session you switch to. It does **not** keep showing the last Session
   that happened to be busy: the reading is bound to the Conversation that is on
   screen, and switching Sessions resets the reading before the new one arrives.
-- Rests on a panel. The pet sits on the top edge of a panel whose background stands
-  out from the page, and falls back to the window floor when nothing qualifies.
+- Stands on a panel: the pet rests with its base on the top edge of a raised panel,
+  and falls back to the window floor when nothing qualifies.
+
+## Idle animation
+
+Three layers run on separate rhythms so they never fight, and the positioning
+transform is never animated:
+
+- **Float** — the whole pet bobs a few pixels.
+- **Breathe** — the body squashes and stretches.
+- **Blink** — the eyes and highlights squash together every few seconds.
+
+The contact shadow widens and softens as the pet rises, which is what makes the bob
+read as hovering rather than sliding. All of it is disabled under
+`prefers-reduced-motion`.
 
 ## Mouse-through, on by default
 
@@ -43,13 +59,18 @@ returns the pet to mouse-through, so a lost key-up cannot leave it clickable.
 ## Resting on a surface
 
 When **Rest on panels** is on (the default) the pet looks for a panel whose computed
-background differs from the page background, is wide enough to stand on, and is on
-screen. It settles on that panel's top edge, and rescans as the page scrolls or
-re-lays out. If nothing qualifies it rests at the window floor.
+background differs from the page background, is wide enough to stand on, is on
+screen, and behaves like a card: a rounded corner, a shadow or a border. It rests
+with its base on that panel's top edge, and rescans as the page scrolls or re-lays
+out. If nothing qualifies it sits at the window floor.
+
+Full-window wrappers and flat square blocks are rejected on purpose. Standing on the
+top edge of a page-level wrapper is what made an earlier version look like it hovered
+over unrelated text.
 
 This is a heuristic, not a layout contract: DSH publishes no anchor or colour API for
-page content, so gradients, background images and backdrop filters report a solid
-colour or none. Dragging the pet stores an explicit position, which always wins over
+page content, so gradients, background images and backdrop-filtered panels are
+invisible to it. Dragging the pet stores an explicit position, which always wins over
 detection; **Reset position** returns it to detection.
 
 ## Install
@@ -81,7 +102,7 @@ Registers three Client entries and nothing else:
 ## Develop
 
 ```sh
-node smoke.mjs      # 59 headless checks: pointer modes, levels, surfaces, settings
+node smoke.mjs      # 67 headless checks: pointer modes, levels, artwork, surfaces, settings
 node --check client.js
 ```
 
