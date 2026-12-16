@@ -710,6 +710,166 @@ const EDITOR = { left: 232, top: 612, right: 968, bottom: 672, width: 736, heigh
   check('a stored position applies when panel resting is off', transform.indexOf('200px') > 0, transform)
 }
 
+// ---------------------------------------------------------------------------
+// Dropping the pet: it settles onto the card at the column it was released in
+// ---------------------------------------------------------------------------
+
+console.log('')
+console.log('drag settling')
+
+// Sets up a page whose editor sits in `cardRect`, renders the probe and pet, and
+// returns the handles needed to drive a drag.
+function mountForDrag(cardRect, editorRect) {
+  const local = makeEnv()
+  local.storage.set('dsh-slime-pet.settings', JSON.stringify({}))
+  local.React = makeReact()
+  local.document.body = { nodeType: 1, activeElement: null }
+  globalThis.window = local.window
+  globalThis.document = local.document
+
+  const card = {
+    parentElement: null,
+    classList: { contains: () => false },
+    getBoundingClientRect: () => cardRect,
+  }
+  const editor = {
+    parentElement: card,
+    classList: { contains: () => false },
+    tagName: 'DIV',
+    contains: () => false,
+    getBoundingClientRect: () => editorRect,
+  }
+  local.document.querySelectorAll = (selector) =>
+    selector.indexOf('contenteditable') >= 0 ? [editor] : []
+
+  const reloaded = loadPlugin(local)
+  const applied = applyPlugin(reloaded, local, makeSessions())
+  const ProbeX = prepare(applied.registrations.find((r) => r.id === 'slime-pet.session-probe').component)
+  const PetX = prepare(applied.registrations.find((r) => r.id === 'slime-pet').component)
+  ProbeX.render({ sessionId: 'session-drag' })
+  local.flushFrames()
+
+  const element = {
+    getBoundingClientRect: () => cardRect,
+    setPointerCapture() {},
+    releasePointerCapture() {},
+  }
+
+  return { env: local, Pet: PetX, element, fire: local.fire }
+}
+
+function petTransform(PetX) {
+  return styleOf(petOf(PetX.render({}))).transform
+}
+
+function xOf(transform) {
+  return Number((transform.match(/translate3d\((-?[\d.]+)px,/) || [])[1])
+}
+
+function yOf(transform) {
+  return Number((transform.match(/translate3d\(-?[\d.]+px,(-?[\d.]+)px/) || [])[1])
+}
+
+{
+  // Lift the pet far above the card, then release. It must drop onto the card
+  // immediately, not wait for a scroll or a tab switch.
+  const { Pet, element, fire } = mountForDrag(CARD, EDITOR)
+  let tree = Pet.render({})
+  const pet = petOf(tree)
+  pet.props.ref.current = element
+
+  // Reveal it: Ctrl is held so the pet accepts the pointer.
+  fire('window', 'keydown', { key: 'Control', ctrlKey: true })
+  Pet.render({})
+
+  tree = Pet.render({})
+  const interactive = petOf(tree)
+  interactive.props.onPointerDown({
+    button: 0, pointerId: 3, clientX: 500, clientY: 550,
+    currentTarget: element, preventDefault() {}, stopPropagation() {},
+  })
+  interactive.props.onPointerMove({ pointerId: 3, clientX: 500, clientY: 100 })
+  // Still up in the air: the drag owns the position.
+  check('a dragged pet stays under the pointer',
+    yOf(petTransform(Pet)) < 200, String(yOf(petTransform(Pet))))
+
+  interactive.props.onPointerUp({ pointerId: 3, currentTarget: element })
+
+  // It must have settled onto the card without any scroll or tab switch.
+  const settled = petTransform(Pet)
+  check('releasing drops the pet onto the card at once', yOf(settled) === 544, settled)
+}
+
+{
+  // A drop near the card's left edge keeps that column instead of snapping back
+  // to one fixed fraction. The pet is lifted by its own centre so the release
+  // point and the resulting column line up.
+  const { Pet, element, fire } = mountForDrag(CARD, EDITOR)  // card spans x 200..1000
+  const pet = petOf(Pet.render({}))
+  pet.props.ref.current = element
+  fire('window', 'keydown', { key: 'Control', ctrlKey: true })
+  Pet.render({})
+
+  const interactive = petOf(Pet.render({}))
+  const startX = xOf(petTransform(Pet))
+  // Grab the pet at its own centre, lift, then release over the card's left end.
+  const grabX = startX + 28
+  interactive.props.onPointerDown({
+    button: 0, pointerId: 4, clientX: grabX, clientY: 550,
+    currentTarget: element, preventDefault() {}, stopPropagation() {},
+  })
+  interactive.props.onPointerMove({ pointerId: 4, clientX: 228, clientY: 560 })
+  interactive.props.onPointerUp({ pointerId: 4, currentTarget: element })
+
+  const leftDrop = petTransform(Pet)
+  const leftX = xOf(leftDrop)
+  check('a drop near the left edge stays on the left', leftX <= 260 && leftX >= 200, String(leftX))
+}
+
+{
+  // A drop near the right edge stays on the right; the two drops differ, which is
+  // what "nearest valid column" means.
+  const { Pet, element, fire } = mountForDrag(CARD, EDITOR)
+  const pet = petOf(Pet.render({}))
+  pet.props.ref.current = element
+  fire('window', 'keydown', { key: 'Control', ctrlKey: true })
+  Pet.render({})
+
+  const interactive = petOf(Pet.render({}))
+  interactive.props.onPointerDown({
+    button: 0, pointerId: 5, clientX: 900, clientY: 550,
+    currentTarget: element, preventDefault() {}, stopPropagation() {},
+  })
+  interactive.props.onPointerMove({ pointerId: 5, clientX: 900, clientY: 560 })
+  interactive.props.onPointerUp({ pointerId: 5, currentTarget: element })
+
+  const rightX = xOf(petTransform(Pet))
+  check('a drop near the right edge stays on the right', rightX >= 850, String(rightX))
+}
+
+{
+  // Dropped beyond the card's right end, the pet clamps to the nearest valid spot
+  // instead of leaving the surface.
+  const { Pet, element, fire } = mountForDrag(CARD, EDITOR)
+  const pet = petOf(Pet.render({}))
+  pet.props.ref.current = element
+  fire('window', 'keydown', { key: 'Control', ctrlKey: true })
+  Pet.render({})
+
+  const interactive = petOf(Pet.render({}))
+  interactive.props.onPointerDown({
+    button: 0, pointerId: 6, clientX: 1500, clientY: 550,
+    currentTarget: element, preventDefault() {}, stopPropagation() {},
+  })
+  interactive.props.onPointerMove({ pointerId: 6, clientX: 1500, clientY: 560 })
+  interactive.props.onPointerUp({ pointerId: 6, currentTarget: element })
+
+  const clampedX = xOf(petTransform(Pet))
+  // The card ends at 1000 and the pet is 56 wide, so the rightmost valid x is
+  // about 1000 - 56 - 8 = 936.
+  check('a drop beyond the card clamps onto it', clampedX <= 940 && clampedX >= 800, String(clampedX))
+}
+
 // Restore the first environment for the remaining checks.
 globalThis.window = env.window
 globalThis.document = env.document

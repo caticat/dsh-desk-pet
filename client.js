@@ -514,10 +514,16 @@ window.__ModuleLoader__.load({
     var lastPetNode = null
 
 
-    // `alignment` decides the horizontal placement. The composer card is wide and
-    // centred, so the pet sits near its right end, clear of the toolbar controls;
-    // a detected panel keeps the same rule.
-    function restingPosition(surface, size) {
+    // Where the pet stands on the composer card.
+    //
+    // Vertically it always rests with its base on the card's top edge, so it rises
+    // and falls as the draft grows and shrinks.
+    //
+    // Horizontally it keeps where it was dropped. `preferredX` is the pet's current
+    // horizontal centre, so releasing a drag beside the card's left edge lands
+    // there rather than snapping back to one fixed fraction. Only when there is no
+    // usable preference does it fall back to a sensible default on the card.
+    function restingPosition(surface, size, preferredX) {
       var viewWidth = window.innerWidth
       var viewHeight = window.innerHeight
       var maxX = Math.max(8, viewWidth - size - 8)
@@ -528,12 +534,25 @@ window.__ModuleLoader__.load({
           y: Math.min(maxY, Math.max(8, viewHeight - size - 24)),
         }
       }
-      var desiredX = Math.min(surface.right - size - 12, surface.left + surface.width * 0.78)
-      // Contact: the pet's base meets the panel's top edge.
-      var desiredY = surface.top - size
+
+      var minX = surface.left + 8
+      var limitX = Math.min(surface.right - size - 8, maxX)
+      var x
+      if (typeof preferredX === 'number' && Number.isFinite(preferredX)) {
+        // Drop where the user let go, clamped onto the surface. This is the
+        // "nearest valid spot" rule: the pet keeps its column when the landing
+        // point is beyond either end.
+        x = Math.min(Math.max(minX, preferredX), limitX)
+      } else {
+        // No preference yet: sit near the right end, clear of the toolbar.
+        x = Math.min(Math.max(minX, surface.left + surface.width * 0.78), limitX)
+      }
+
+      // Contact: the pet's base meets the card's top edge.
+      var y = surface.top - size
       return {
-        x: Math.min(maxX, Math.max(8, Math.max(surface.left + 8, desiredX))),
-        y: Math.min(maxY, Math.max(8, desiredY)),
+        x: Math.min(maxX, Math.max(8, x)),
+        y: Math.min(maxY, Math.max(8, y)),
       }
     }
 
@@ -582,12 +601,21 @@ window.__ModuleLoader__.load({
       var passThrough = snapshot.settings.passThrough
       var snapToSurface = snapshot.settings.snapToSurface
 
-      // Where the pet rests. A dragged position wins; otherwise it stands on the
-      // composer card reported by the session probe, and only when that anchor is
-      // missing does it fall back to a detected panel or the viewport floor.
+      // Where the pet rests. The composer card reported by the session probe is
+      // the surface; a saved absolute position only applies when resting is off.
       var savedX = snapshot.settings.x
       var savedY = snapshot.settings.y
       var anchor = snapshot.anchor
+
+      // The horizontal column the pet keeps across re-placements. Set from the
+      // pet's own centre whenever it moves, so a drop lands where it was released
+      // and later re-placements stay in that column.
+      var preferredXRef = React.useRef(null)
+      // Bumped when a drag ends, so placement runs again immediately and the pet
+      // settles onto the card instead of hanging where it was released.
+      var settlePair = React.useState(0)
+      var settleTick = settlePair[0]
+      var bumpSettle = settlePair[1]
 
       React.useEffect(function () {
         var frame = 0
@@ -600,6 +628,11 @@ window.__ModuleLoader__.load({
         }
 
         function place() {
+          // Never fight the pointer: while the pet is being dragged, the drag owns
+          // its position. A scroll or DOM mutation mid-drag must not yank it away
+          // from the cursor.
+          if (dragRef.current) return
+
           var maxX = Math.max(8, window.innerWidth - size - 8)
           var maxY = Math.max(8, window.innerHeight - size - 8)
 
@@ -624,7 +657,12 @@ window.__ModuleLoader__.load({
           // The composer card is the only surface the pet stands on. Without it
           // the pet falls back to the window floor rather than guessing at some
           // other element, which is what produced the floating look.
-          apply(restingPosition(anchor || null, size))
+          var next = restingPosition(anchor || null, size, preferredXRef.current)
+          // Seed the column only once, from the default placement. Re-seeding on
+          // every placement would make the column drift as the card resizes;
+          // afterwards the column changes only when the user drops the pet.
+          if (preferredXRef.current === null) preferredXRef.current = next.x + size / 2
+          apply(next)
         }
 
         function schedule() {
@@ -666,7 +704,7 @@ window.__ModuleLoader__.load({
           if (frame) window.cancelAnimationFrame(frame)
           if (observer) observer.disconnect()
         }
-      }, [size, savedX, savedY, snapToSurface, anchor])
+      }, [size, savedX, savedY, snapToSurface, anchor, settleTick])
 
       // Ctrl is a modifier, never a toggle: a lost keyup, a window blur or a
       // hidden page always returns the pet to mouse-through.
@@ -794,18 +832,21 @@ window.__ModuleLoader__.load({
           /* The capture may already be released. */
         }
         if (drag.moved && positionRef.current) {
-          // While "Rest on panels" is on, a drag is a temporary nudge: the next
-          // layout change returns the pet to the composer card. Storing it would
-          // pin the pet forever and hide every later placement fix, which is
-          // exactly what made earlier placement changes look ineffective.
+          // Keep the column the pet was released in: it settles onto the card
+          // directly below the release point rather than jumping to a fixed
+          // fraction of the card.
+          preferredXRef.current = positionRef.current.x + size / 2
+          // While resting is on, a drag is a temporary nudge, so it is not stored;
+          // storing it would pin the pet and hide later placement changes.
           if (snapToSurface) {
             writeSettings({ x: null, y: null })
           } else {
             writeSettings({ x: positionRef.current.x, y: positionRef.current.y })
           }
         }
-        // Force one render so the clickable state drops with the drag; a ref
-        // alone changes no React output.
+        // Settle immediately: releasing the pet must put it on the card now,
+        // instead of hanging until the next scroll or tab switch.
+        bumpSettle(function (value) { return value + 1 })
         bumpDrag(function (value) { return value + 1 })
       }
 

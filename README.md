@@ -61,15 +61,16 @@ returns the pet to mouse-through, so a lost key-up cannot leave it clickable.
 The pet stands on **the composer card**, and only on that. It rises and falls with
 the card as the draft grows and shrinks.
 
-The card is found without any page-wide scan: the session probe renders inside the
-composer's own slot, so the card is on its ancestor chain, and it is identified by
-geometry alone — taller than an editor card, wide enough to stand on, and never the
-full window. There is no scoring, no background-colour comparison and no guessing at
-some other panel; when no card is found the pet sits at the window floor.
+Releasing a drag drops the pet straight onto the card, in the column where you let
+go — not back to one fixed spot, and not only after the next scroll. A drop beyond
+either end of the card clamps to the nearest valid column, so the pet never leaves
+the surface.
 
-An earlier version scanned the whole page for "a panel whose background stands out".
-It kept selecting wrappers whose top edge sat over unrelated text, which is exactly
-the floating look this design exists to avoid.
+The card is found without any page-wide scan: the composing editor is inside the
+card, and walking up from it reaches the card in a couple of hops. It is identified
+by geometry alone — wide enough to stand on and never the full window. When there is
+no editor there is no anchor, and the pet sits at the window floor rather than
+guessing at some other panel.
 
 ## Diagnosing placement
 
@@ -115,7 +116,7 @@ Registers three Client entries and nothing else:
 ## Develop
 
 ```sh
-node smoke.mjs      # 70 headless checks: pointer modes, levels, artwork, surfaces, settings
+node smoke.mjs      # 75 headless checks: pointer modes, levels, artwork, surfaces, settings
 node --check client.js
 ```
 
