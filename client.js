@@ -243,6 +243,26 @@ window.__ModuleLoader__.load({
       store.put({ pressure: null, level: 'calm', sessionId: null })
     }
 
+    function refreshAnchor() {
+      var anchor = composerAnchor()
+      if (anchor) {
+        store.put({ anchor: anchor })
+        return anchor
+      }
+      // During a Session switch the composer may unmount for a single frame.
+      // Only clear the anchor when it is genuinely gone after settling (handled
+      // by the overlay's scheduled re-measure), not synchronously inside
+      // `electProbe`, so the pet does not flash to the bottom-right corner and
+      // slide back on every conversation switch.
+      return null
+    }
+
+    function clearAnchorIfMissing() {
+      var anchor = composerAnchor()
+      store.put({ anchor: anchor })
+      return anchor
+    }
+
     function electProbe() {
       var best = null
       for (var i = 0; i < probes.length; i++) {
@@ -259,9 +279,9 @@ window.__ModuleLoader__.load({
       // percentage from being shown against the new one.
       publishNone()
       if (best) best.publish()
-      // The composer card belongs to the Conversation that is on screen, so the
-      // anchor is re-measured whenever the elected probe changes.
-      if (best && typeof best.reportAnchor === 'function') best.reportAnchor()
+      // Re-measure the composer card whenever the active conversation changes,
+      // including when switching to a blank New Session where no probe is mounted.
+      refreshAnchor()
     }
 
     // The `sessions` service can arrive after a probe has already mounted (the
@@ -305,9 +325,8 @@ window.__ModuleLoader__.load({
         function reportAnchor() {
           if (disposed) return
           if (activeProbe !== entry) return
-          var anchor = composerAnchor()
+          var anchor = refreshAnchor()
           if (anchor) {
-            store.put({ anchor: anchor })
             // Observe the card itself. The probe is a zero-size node, so watching
             // it never fires; the card is what actually changes height when an
             // image is attached or the draft grows.
@@ -470,15 +489,15 @@ window.__ModuleLoader__.load({
       }
     }
 
-    // The page's editing surface: the composer editor is a contenteditable host.
-    // There may be several (a side conversation, a rename field); the one that is
-    // visible, focused or largest wins.
+    // The page's editing surface: the composer editor is a contenteditable host
+    // (or textarea fallback). There may be several (a side conversation, a rename
+    // field); the one that is visible, focused or largest wins.
     function editingSurface() {
       var doc = window.document
       if (!doc || typeof doc.querySelectorAll !== 'function') return null
       var nodes
       try {
-        nodes = doc.querySelectorAll('[contenteditable="true"],[contenteditable=""]')
+        nodes = doc.querySelectorAll('[contenteditable="true"],[contenteditable=""],textarea')
       } catch (error) {
         return null
       }
@@ -506,13 +525,26 @@ window.__ModuleLoader__.load({
       return best
     }
 
-    // Walk up from the editing surface to the card that holds it.
+    // Walk up from the editing surface to the composer card that holds it.
+    // DSH marks the real outer card with `data-composer-card`, which wraps the
+    // attachment rail, the editor scroll wrapper and the bottom tool row. Prefer
+    // that element so attaching images or growing the draft moves the pet along
+    // the card's true top edge instead of an inner `.scroll` wrapper inside it.
+    function isComposerCard(node) {
+      try {
+        return !!(node && typeof node.hasAttribute === 'function' && node.hasAttribute('data-composer-card'))
+      } catch (error) {
+        return false
+      }
+    }
+
     function composerAnchor() {
       var seed = editingSurface()
       if (!seed) return null
 
       var viewWidth = window.innerWidth || 0
       var trace = []
+      var fallback = null
       var result = null
       var node = seed
       for (var depth = 0; node && depth < ANCHOR_MAX_DEPTH; depth++) {
@@ -522,6 +554,8 @@ window.__ModuleLoader__.load({
           var wideEnough = rect.width >= ANCHOR_MIN_WIDTH
           var insideWindow = !viewWidth || rect.width <= viewWidth - 8
           var tallEnough = rect.height >= 16
+          var markedCard = isComposerCard(node)
+          var ok = wideEnough && insideWindow && tallEnough
           trace.push({
             depth: depth,
             tag: node.tagName || '',
@@ -529,12 +563,28 @@ window.__ModuleLoader__.load({
             w: Math.round(rect.width),
             h: Math.round(rect.height),
             top: Math.round(rect.top),
-            ok: wideEnough && insideWindow && tallEnough,
+            ok: ok,
+            card: markedCard,
           })
-          // Skip the editor itself: the card is the box that contains it, and the
-          // editor is never wide enough on its own in the docked layout.
-          if (depth > 0 && wideEnough && insideWindow && tallEnough) {
+          if (markedCard && ok) {
             result = {
+              left: rect.left,
+              top: rect.top,
+              right: rect.right,
+              bottom: rect.bottom,
+              width: rect.width,
+              height: rect.height,
+              source: 'composer-card',
+              depth: depth,
+              element: node,
+            }
+            break
+          }
+          // Fallback for hosts without `data-composer-card` (or unit tests):
+          // skip the editor itself and take the first ancestor wide enough to
+          // stand on that is not the full window.
+          if (!fallback && depth > 0 && ok) {
+            fallback = {
               left: rect.left,
               top: rect.top,
               right: rect.right,
@@ -547,13 +597,12 @@ window.__ModuleLoader__.load({
               // at own enumerable values; the element is what the observer needs.
               element: node,
             }
-            break
           }
         }
         node = node.parentElement
       }
       lastAnchorTrace = trace
-      return result
+      return result || fallback
     }
 
     var lastAnchorTrace = []
@@ -585,10 +634,10 @@ window.__ModuleLoader__.load({
       var limitX = Math.min(surface.right - size - 8, maxX)
       var x
       if (typeof preferredX === 'number' && Number.isFinite(preferredX)) {
-        // Drop where the user let go, clamped onto the surface. This is the
-        // "nearest valid spot" rule: the pet keeps its column when the landing
-        // point is beyond either end.
-        x = Math.min(Math.max(minX, preferredX), limitX)
+        // `preferredX` is the pet's horizontal centre; convert back to left edge
+        // before clamping onto the surface so re-placements stay put instead of
+        // creeping right by `size / 2`.
+        x = Math.min(Math.max(minX, preferredX - size / 2), limitX)
       } else {
         // No preference yet: sit near the right end, clear of the toolbar.
         x = Math.min(Math.max(minX, surface.left + surface.width * 0.78), limitX)
@@ -723,12 +772,101 @@ window.__ModuleLoader__.load({
       var settleTick = settlePair[0]
       var bumpSettle = settlePair[1]
 
+      // Track the composer anchor directly from the always-mounted overlay.
+      // `conversation.composer.dock` is session-scoped, so on a blank New Session
+      // (before the first message creates a sessionId) no probe is mounted at all.
+      // Observing the editing surface here keeps the pet anchored on both New
+      // Session (centered hero composer) and active Sessions (bottom composer),
+      // and clears the anchor when no composer is on screen.
+      React.useEffect(function () {
+        var disposed = false
+        var frame = 0
+        var pending = 0
+        var cardObserver = null
+        var watchedCard = null
+
+        function watchCard(element) {
+          if (element === watchedCard) return
+          if (cardObserver) {
+            try {
+              cardObserver.disconnect()
+            } catch (error) {
+              /* Already gone. */
+            }
+            cardObserver = null
+          }
+          watchedCard = element || null
+          if (!element || typeof window.ResizeObserver !== 'function') return
+          cardObserver = new window.ResizeObserver(scheduleMeasure)
+          try {
+            cardObserver.observe(element)
+          } catch (error) {
+            cardObserver = null
+            watchedCard = null
+          }
+        }
+
+        function measure() {
+          if (disposed) return
+          var next = clearAnchorIfMissing()
+          watchCard(next ? next.element : null)
+        }
+
+        function scheduleMeasure() {
+          if (disposed || frame) return
+          frame = window.requestAnimationFrame(function () {
+            frame = 0
+            measure()
+          })
+        }
+
+        measure()
+        scheduleMeasure()
+
+        window.addEventListener('resize', scheduleMeasure)
+        window.addEventListener('scroll', scheduleMeasure, true)
+
+        var observer = null
+        if (typeof window.MutationObserver === 'function' && window.document && window.document.body) {
+          observer = new window.MutationObserver(function () {
+            if (pending) return
+            pending = window.setTimeout(function () {
+              pending = 0
+              scheduleMeasure()
+            }, 80)
+          })
+          try {
+            observer.observe(window.document.body, { childList: true, subtree: true })
+          } catch (error) {
+            observer = null
+          }
+        }
+
+        return function () {
+          disposed = true
+          window.removeEventListener('resize', scheduleMeasure)
+          window.removeEventListener('scroll', scheduleMeasure, true)
+          if (frame) window.cancelAnimationFrame(frame)
+          if (pending) window.clearTimeout(pending)
+          if (observer) observer.disconnect()
+          if (cardObserver) {
+            try {
+              cardObserver.disconnect()
+            } catch (error) {
+              /* Already gone. */
+            }
+          }
+        }
+      }, [])
+
       React.useEffect(function () {
         var frame = 0
         var disposed = false
 
         function apply(next) {
           if (disposed || !next) return
+          var prev = positionRef.current
+          if (prev && prev.x === next.x && prev.y === next.y) return
           positionRef.current = next
           setPosition(next)
         }
@@ -858,10 +996,10 @@ window.__ModuleLoader__.load({
           // the pet falls back to the window floor rather than guessing at some
           // other element, which is what produced the floating look.
           var next = restingPosition(anchor || null, size, preferredXRef.current)
-          // Seed the column only once, from the default placement. Re-seeding on
-          // every placement would make the column drift as the card resizes;
-          // afterwards the column changes only when the user drops the pet.
-          if (preferredXRef.current === null) preferredXRef.current = next.x + size / 2
+          // Seed the column only once, from the first anchored placement.
+          // Seeding before an anchor exists would capture the window-floor right
+          // edge (viewWidth - size - 24) and pull the pet there on later layouts.
+          if (anchor && preferredXRef.current === null) preferredXRef.current = next.x + size / 2
           apply(next)
         }
 

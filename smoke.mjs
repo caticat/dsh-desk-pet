@@ -741,6 +741,148 @@ const EDITOR = { left: 232, top: 612, right: 968, bottom: 672, width: 736, heigh
   check('a stored position applies when panel resting is off', transform.indexOf('200px') > 0, transform)
 }
 
+{
+  // On a blank New Session (before any sessionId exists), the session-scoped
+  // probe is not mounted at all, yet the centered hero composer is on screen.
+  // The overlay itself must anchor onto that composer card without a probe.
+  const local = makeEnv()
+  local.storage.set('dsh-desk-pet.settings', JSON.stringify({}))
+  local.React = makeReact()
+  local.document.body = { nodeType: 1, activeElement: null }
+  globalThis.window = local.window
+  globalThis.document = local.document
+
+  const heroCard = { left: 120, top: 220, right: 1080, bottom: 340, width: 960, height: 120 }
+  const heroEditor = { left: 152, top: 236, right: 1048, bottom: 286, width: 896, height: 50 }
+  const card = {
+    parentElement: null,
+    classList: { contains: () => false },
+    getBoundingClientRect: () => heroCard,
+  }
+  const editor = {
+    parentElement: card,
+    classList: { contains: () => false },
+    tagName: 'DIV',
+    contains: () => false,
+    getBoundingClientRect: () => heroEditor,
+  }
+  local.document.querySelectorAll = (selector) =>
+    selector.indexOf('contenteditable') >= 0 ? [editor] : []
+
+  const reloaded = loadPlugin(local)
+  const applied = applyPlugin(reloaded, local, makeSessions())
+  const PetX = prepare(applied.registrations.find((r) => r.id === 'pet').component)
+  // Render only Pet (no Probe) to simulate a blank New Session.
+  PetX.render({})
+  local.flushFrames()
+  const transform = styleOf(petOf(PetX.render({}))).transform
+  // Contact: y = 220 - 56 = 164.
+  check('blank New Session anchors onto hero composer without a session probe',
+    transform.indexOf('164px') > 0, transform)
+}
+
+{
+  // Real DSH DOM has an inner scroll wrapper between the contenteditable editor
+  // and the outer `[data-composer-card]`. When an image attachment rail sits
+  // above the editor inside the card, the scroll wrapper's `top` is lower than
+  // the card's `top`. The pet must anchor onto `[data-composer-card]`, not the
+  // inner wrapper.
+  const local = makeEnv()
+  local.storage.set('dsh-desk-pet.settings', JSON.stringify({}))
+  local.React = makeReact()
+  local.document.body = { nodeType: 1, activeElement: null }
+  globalThis.window = local.window
+  globalThis.document = local.document
+
+  const cardRect = { left: 100, top: 500, right: 1100, bottom: 720, width: 1000, height: 220 }
+  const scrollRect = { left: 120, top: 600, right: 1080, bottom: 660, width: 960, height: 60 }
+  const editorRect = { left: 120, top: 604, right: 1080, bottom: 656, width: 960, height: 52 }
+
+  const card = {
+    parentElement: null,
+    classList: { contains: () => false },
+    hasAttribute: (name) => name === 'data-composer-card',
+    getBoundingClientRect: () => cardRect,
+  }
+  const scrollWrapper = {
+    parentElement: card,
+    classList: { contains: () => false },
+    hasAttribute: () => false,
+    getBoundingClientRect: () => scrollRect,
+  }
+  const editor = {
+    parentElement: scrollWrapper,
+    classList: { contains: () => false },
+    hasAttribute: () => false,
+    tagName: 'DIV',
+    contains: () => false,
+    getBoundingClientRect: () => editorRect,
+  }
+  local.document.querySelectorAll = (selector) =>
+    selector.indexOf('contenteditable') >= 0 ? [editor] : []
+
+  const reloaded = loadPlugin(local)
+  const applied = applyPlugin(reloaded, local, makeSessions())
+  const PetX = prepare(applied.registrations.find((r) => r.id === 'pet').component)
+  PetX.render({})
+  local.flushFrames()
+  const transform = styleOf(petOf(PetX.render({}))).transform
+  // Contact on outer card: y = 500 - 56 = 444 (NOT 600 - 56 = 544).
+  check('anchors onto [data-composer-card] instead of inner editor scroll wrapper',
+    transform.indexOf('444px') > 0, transform)
+}
+
+{
+  // Switching Sessions must not move the pet horizontally when the composer card
+  // stays in the same place (regression: preferredX stored centre `x + size/2`
+  // but restingPosition treated it as left edge, causing a 28px shift, and a
+  // transient null anchor on switch caused a slide from the window's right edge).
+  const local = makeEnv()
+  local.storage.set('dsh-desk-pet.settings', JSON.stringify({}))
+  local.React = makeReact()
+  local.document.body = { nodeType: 1, activeElement: null }
+  globalThis.window = local.window
+  globalThis.document = local.document
+
+  const card = {
+    parentElement: null,
+    classList: { contains: () => false },
+    hasAttribute: (name) => name === 'data-composer-card',
+    getBoundingClientRect: () => CARD,
+  }
+  const editor = {
+    parentElement: card,
+    classList: { contains: () => false },
+    hasAttribute: () => false,
+    tagName: 'DIV',
+    contains: () => false,
+    getBoundingClientRect: () => EDITOR,
+  }
+  local.document.querySelectorAll = (selector) =>
+    selector.indexOf('contenteditable') >= 0 ? [editor] : []
+
+  const sess = makeSessions()
+  sess.publish('session-one', 10, 100)
+  sess.publish('session-two', 70, 100)
+
+  const reloaded = loadPlugin(local)
+  const applied = applyPlugin(reloaded, local, sess)
+  const ProbeX = prepare(applied.registrations.find((r) => r.id === 'pet.session-probe').component)
+  const PetX = prepare(applied.registrations.find((r) => r.id === 'pet').component)
+
+  ProbeX.render({ sessionId: 'session-one' })
+  local.flushFrames()
+  const before = styleOf(petOf(PetX.render({}))).transform
+
+  // Switch to another session with a different pressure level (calm -> anxious).
+  ProbeX.render({ sessionId: 'session-two' })
+  local.flushFrames()
+  const after = styleOf(petOf(PetX.render({}))).transform
+
+  check('switching sessions with different pressure keeps exact pet position',
+    before === after, before + ' vs ' + after)
+}
+
 // ---------------------------------------------------------------------------
 // Dropping the pet: it settles onto the card at the column it was released in
 // ---------------------------------------------------------------------------
