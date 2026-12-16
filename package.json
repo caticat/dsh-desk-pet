@@ -1,7 +1,7 @@
 {
   "name": "dsh-desk-pet",
   "version": "0.1.0",
-  "description": "An original pet desktop pet for DeepSeek Harness that mirrors the selected Session's context pressure and never blocks the UI.",
+  "description": "An original desktop pet for DeepSeek Harness: it follows the selected Session's context pressure, stands on the composer, and can be thrown around without ever blocking the UI.",
   "type": "module",
   "author": "caticat",
   "license": "MIT",
