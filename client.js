@@ -1,10 +1,10 @@
-// dsh-slime-pet — Client module
+// dsh-desk-pet — Client module
 //
-// Renders an original, procedurally drawn slime into the frame-wide
+// Renders an original, procedurally drawn pet into the frame-wide
 // `shell.overlay` slot and mirrors the *currently selected* Session's context
 // pressure onto it. Three entry points are registered:
 //
-//   shell.overlay              the slime itself (fixed, click-through by default)
+//   shell.overlay              the pet itself (fixed, click-through by default)
 //   conversation.composer.dock renderless probe reporting which Session the
 //                              Conversation currently shows, so switching
 //                              Sessions moves the pet's reading with it
@@ -13,7 +13,7 @@
 // No Session event, tool, prompt or Host service is added.
 
 window.__ModuleLoader__.load({
-  id: 'dsh-slime-pet',
+  id: 'dsh-desk-pet',
   factory(require) {
     var React = require('react')
     var h = React.createElement
@@ -22,7 +22,7 @@ window.__ModuleLoader__.load({
     // Persisted settings
     // ---------------------------------------------------------------------
 
-    var STORAGE_KEY = 'dsh-slime-pet.settings'
+    var STORAGE_KEY = 'dsh-desk-pet.settings'
     var SIZE_MIN = 32
     var SIZE_MAX = 128
 
@@ -396,7 +396,7 @@ window.__ModuleLoader__.load({
       // the probe renders a zero-size, non-interactive box instead of null.
       return h('div', {
         ref: hostRef,
-        'data-slime-pet-anchor': sessionId || '',
+        'data-pet-anchor': sessionId || '',
         'aria-hidden': 'true',
         style: { width: 0, height: 0, overflow: 'hidden', pointerEvents: 'none' },
       })
@@ -443,7 +443,7 @@ window.__ModuleLoader__.load({
       var bestScore = -1
       for (var i = 0; i < nodes.length; i++) {
         var node = nodes[i]
-        if (node.closest && node.closest('.dsh-slime-pet')) continue
+        if (node.closest && node.closest('.dsh-desk-pet')) continue
         var rect = rectOf(node)
         if (!rect || rect.width < 80 || rect.height < 8) continue
         if (rect.top < 0 || rect.top > (window.innerHeight || 0)) continue
@@ -473,7 +473,7 @@ window.__ModuleLoader__.load({
       var result = null
       var node = seed
       for (var depth = 0; node && depth < ANCHOR_MAX_DEPTH; depth++) {
-        if (node.classList && typeof node.classList.contains === 'function' && node.classList.contains('dsh-slime-pet')) break
+        if (node.classList && typeof node.classList.contains === 'function' && node.classList.contains('dsh-desk-pet')) break
         var rect = rectOf(node)
         if (rect) {
           var wideEnough = rect.width >= ANCHOR_MIN_WIDTH
@@ -564,6 +564,49 @@ window.__ModuleLoader__.load({
     // on the edge does not make it flicker between shown and hidden.
     var REVEAL_PADDING = 26
 
+    // ---------------------------------------------------------------------
+    // Flight physics
+    // ---------------------------------------------------------------------
+    //
+    // Releasing the pet starts a small simulation instead of a CSS tween: it keeps
+    // the throw's momentum, falls under gravity, and bounces on the surface it
+    // lands on. A tween cannot express "thrown upward, comes back down, bounces
+    // twice and settles", which is what a desktop pet needs to feel physical.
+    //
+    // The numbers are tuned for a light body: gravity is modest so the fall reads as
+    // a drop rather than a snap, and the bounce loses most of its energy so it
+    // settles quickly instead of jittering.
+
+    var PHYSICS = {
+      gravity: 2400,
+      // Energy kept on each bounce off the resting surface.
+      restitution: 0.44,
+      // Horizontal energy kept per bounce, so a throw slides and then stops.
+      friction: 0.72,
+      airDrag: 0.9982,
+      // Below this speed the pet is considered settled.
+      sleepSpeed: 95,
+      // Keep one speed unit of sanity on a flick.
+      maxThrow: 2800,
+      // Samples older than this do not contribute to the throw velocity.
+      throwWindowMs: 90,
+    }
+
+    function nowMs() {
+      if (typeof performance !== 'undefined' && typeof performance.now === 'function') {
+        return performance.now()
+      }
+      return Date.now()
+    }
+
+    function prefersReducedMotion() {
+      try {
+        return !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches)
+      } catch (error) {
+        return false
+      }
+    }
+
     function PetLayer() {
       var snapshot = useSnapshot()
 
@@ -581,6 +624,8 @@ window.__ModuleLoader__.load({
       var ctrlRef = React.useRef(false)
       var dragRef = React.useRef(null)
       var frameRef = React.useRef(0)
+      // The flight simulation: null while the pet is resting.
+      var flightRef = React.useRef(null)
 
       var hoverPair = React.useState(false)
       var hovered = hoverPair[0]
@@ -607,6 +652,15 @@ window.__ModuleLoader__.load({
       var savedY = snapshot.settings.y
       var anchor = snapshot.anchor
 
+      // Handles the drag handlers use to start a flight and re-run placement
+      // without re-subscribing to the layout effect.
+      var launchRef = React.useRef(null)
+      var placeRef = React.useRef(null)
+      // The surface the flight lands on, kept in a ref so the animation loop reads
+      // the current one rather than the one captured when it started.
+      var anchorRef = React.useRef(anchor)
+      anchorRef.current = anchor
+
       // The horizontal column the pet keeps across re-placements. Set from the
       // pet's own centre whenever it moves, so a drop lands where it was released
       // and later re-placements stay in that column.
@@ -627,11 +681,105 @@ window.__ModuleLoader__.load({
           setPosition(next)
         }
 
+        // Runs the pet through its flight. `surface` is the rect it should land
+        // on; it is re-read every frame so a moving composer is tracked.
+        function fly() {
+          if (disposed) return
+          var flight = flightRef.current
+          if (!flight) return
+
+          var last = nowMs()
+          var step = function () {
+            if (disposed) return
+            flight = flightRef.current
+            if (!flight) return
+
+            var time = nowMs()
+            var dt = Math.min(0.05, Math.max(0.001, (time - last) / 1000))
+            last = time
+
+            flight.vy += PHYSICS.gravity * dt
+            flight.vx *= Math.pow(PHYSICS.airDrag, dt * 60)
+            flight.x += flight.vx * dt
+            flight.y += flight.vy * dt
+
+            // Landing surface: the composer card when resting is on.
+            var surface = snapToSurface ? anchorRef.current : null
+            var floorY = Math.max(8, window.innerHeight - size - 8)
+            var contactY = floorY
+            if (surface) {
+              var target = surface.top - size
+              if (target >= 0 && target < floorY) contactY = target
+            }
+
+            // Horizontal bounds. With a surface, the pet may only travel along it:
+            // letting a throw carry it past the card's end would leave it hanging
+            // beside the surface, which is the floating problem again. Without a
+            // surface the window edges bound it.
+            var minX = 8
+            var maxX = Math.max(8, window.innerWidth - size - 8)
+            if (surface) {
+              minX = Math.max(8, surface.left + 8)
+              maxX = Math.max(minX, Math.min(surface.right - size - 8, maxX))
+            }
+            if (flight.x < minX) {
+              flight.x = minX
+              flight.vx = Math.abs(flight.vx) * PHYSICS.friction
+            } else if (flight.x > maxX) {
+              flight.x = maxX
+              flight.vx = -Math.abs(flight.vx) * PHYSICS.friction
+            }
+
+            var bounced = false
+            if (flight.y >= contactY) {
+              flight.y = contactY
+              if (Math.abs(flight.vy) > PHYSICS.sleepSpeed) {
+                flight.vy = -Math.abs(flight.vy) * PHYSICS.restitution
+                flight.vx *= PHYSICS.friction
+                flight.bounces += 1
+                bounced = true
+              } else {
+                flight.vy = 0
+                flight.vx *= PHYSICS.friction
+              }
+            }
+            // The pet may also be thrown upward past the top; let it come back.
+            if (flight.y < 8) {
+              flight.y = 8
+              flight.vy = Math.abs(flight.vy) * PHYSICS.restitution
+            }
+
+            apply({ x: flight.x, y: flight.y })
+
+            var resting =
+              flight.y >= contactY - 0.5 &&
+              Math.abs(flight.vy) < PHYSICS.sleepSpeed &&
+              Math.abs(flight.vx) < PHYSICS.sleepSpeed
+
+            if (resting) {
+              // Snap exactly onto the surface: a resting pet must not sit a fraction
+              // of a pixel above or beside its stand, which would show as a seam.
+              flight.y = contactY
+              flight.x = Math.min(Math.max(minX, flight.x), maxX)
+              apply({ x: flight.x, y: flight.y })
+              // Remember where it came to rest so a later re-placement keeps the
+              // column the user threw it into.
+              preferredXRef.current = flight.x + size / 2
+              flightRef.current = null
+              return
+            }
+            frame = window.requestAnimationFrame(step)
+          }
+          frame = window.requestAnimationFrame(step)
+        }
+
         function place() {
           // Never fight the pointer: while the pet is being dragged, the drag owns
           // its position. A scroll or DOM mutation mid-drag must not yank it away
           // from the cursor.
           if (dragRef.current) return
+          // While flying, the simulation owns the position.
+          if (flightRef.current) return
 
           var maxX = Math.max(8, window.innerWidth - size - 8)
           var maxY = Math.max(8, window.innerHeight - size - 8)
@@ -664,6 +812,35 @@ window.__ModuleLoader__.load({
           if (preferredXRef.current === null) preferredXRef.current = next.x + size / 2
           apply(next)
         }
+
+        // Starts a flight from the current position with the given velocity. Used
+        // both for a throw and for the settle after a drop.
+        function launch(vx, vy) {
+          var from = positionRef.current
+          if (!from || prefersReducedMotion()) {
+            // Reduced motion: place it directly, no bounce.
+            flightRef.current = null
+            place()
+            return
+          }
+          flightRef.current = {
+            x: from.x,
+            y: from.y,
+            vx: Math.max(-PHYSICS.maxThrow, Math.min(PHYSICS.maxThrow, vx)),
+            vy: Math.max(-PHYSICS.maxThrow, Math.min(PHYSICS.maxThrow, vy)),
+            bounces: 0,
+          }
+          if (frame) {
+            window.cancelAnimationFrame(frame)
+            frame = 0
+          }
+          fly()
+        }
+
+        // Exposed to the drag handlers through refs so they can start a flight
+        // without re-subscribing.
+        launchRef.current = launch
+        placeRef.current = place
 
         function schedule() {
           if (frame) return
@@ -795,11 +972,15 @@ window.__ModuleLoader__.load({
         if (!point) return
         event.preventDefault()
         event.stopPropagation()
+        // A new interaction cancels any flight in progress.
+        flightRef.current = null
         dragRef.current = {
           pointerId: event.pointerId,
           offsetX: event.clientX - point.x,
           offsetY: event.clientY - point.y,
           moved: false,
+          // Recent samples, used to derive the throw velocity on release.
+          samples: [{ t: nowMs(), x: point.x, y: point.y }],
         }
         try {
           event.currentTarget.setPointerCapture(event.pointerId)
@@ -820,6 +1001,42 @@ window.__ModuleLoader__.load({
         }
         positionRef.current = next
         setPosition(next)
+
+        // Keep a short history so releasing a fast flick becomes a throw rather
+        // than a dead drop. Only the last ~90ms matter.
+        var time = nowMs()
+        drag.samples.push({ t: time, x: next.x, y: next.y })
+        while (drag.samples.length > 2 && time - drag.samples[0].t > PHYSICS.throwWindowMs) {
+          drag.samples.shift()
+        }
+      }
+
+      // Velocity in pixels per second from the drag samples.
+      //
+      // Only recent movement counts: a pet that was moved and then held still for a
+      // moment must drop rather than fly off with the velocity of the earlier move.
+      // Samples older than the throw window are ignored, and a release after a pause
+      // yields no throw at all.
+      function throwVelocity(drag) {
+        var samples = drag.samples || []
+        if (samples.length < 2) return { vx: 0, vy: 0 }
+
+        var release = nowMs()
+        var recent = []
+        for (var i = 0; i < samples.length; i++) {
+          if (release - samples[i].t <= PHYSICS.throwWindowMs) recent.push(samples[i])
+        }
+        if (recent.length < 2) return { vx: 0, vy: 0 }
+
+        var first = recent[0]
+        var last = recent[recent.length - 1]
+        var span = (last.t - first.t) / 1000
+        if (!(span > 0.008)) return { vx: 0, vy: 0 }
+
+        return {
+          vx: (last.x - first.x) / span,
+          vy: (last.y - first.y) / span,
+        }
       }
 
       function endDrag(event) {
@@ -831,7 +1048,10 @@ window.__ModuleLoader__.load({
         } catch (error) {
           /* The capture may already be released. */
         }
+
+        var thrown = { vx: 0, vy: 0 }
         if (drag.moved && positionRef.current) {
+          thrown = throwVelocity(drag)
           // Keep the column the pet was released in: it settles onto the card
           // directly below the release point rather than jumping to a fixed
           // fraction of the card.
@@ -844,10 +1064,17 @@ window.__ModuleLoader__.load({
             writeSettings({ x: positionRef.current.x, y: positionRef.current.y })
           }
         }
-        // Settle immediately: releasing the pet must put it on the card now,
-        // instead of hanging until the next scroll or tab switch.
-        bumpSettle(function (value) { return value + 1 })
+
         bumpDrag(function (value) { return value + 1 })
+
+        // Let go: the pet flies with whatever momentum the hand gave it, falls
+        // under gravity and bounces to rest on the card. A slow release is just a
+        // drop; a flick becomes a throw.
+        if (typeof launchRef.current === 'function') {
+          launchRef.current(thrown.vx, thrown.vy)
+        } else {
+          bumpSettle(function (value) { return value + 1 })
+        }
       }
 
       var level = snapshot.level || 'calm'
@@ -861,9 +1088,9 @@ window.__ModuleLoader__.load({
           {
             key: 'pet',
             ref: petRef,
-            className: 'dsh-slime-pet',
-            'data-slime-pet': level,
-            'data-slime-hidden': hidden ? 'true' : 'false',
+            className: 'dsh-desk-pet',
+            'data-pet': level,
+            'data-pet-hidden': hidden ? 'true' : 'false',
             'aria-hidden': 'true',
             style: {
               position: 'absolute',
@@ -889,8 +1116,8 @@ window.__ModuleLoader__.load({
           },
           h(
             'div',
-            { className: 'dsh-slime-pet__float', style: { width: '100%', height: '100%' } },
-            h(SlimeArt, { level: level, size: size })
+            { className: 'dsh-desk-pet__float', style: { width: '100%', height: '100%' } },
+            h(PetArt, { level: level, size: size })
           )
         )
       )
@@ -918,7 +1145,7 @@ window.__ModuleLoader__.load({
     // An original blob: computed here rather than traced from any character. The
     // fill runs from translucent at the crown to solid at the base, so the pet
     // reads as a gel body sitting on the page instead of a flat sticker.
-    function SlimeArt(props) {
+    function PetArt(props) {
       var level = props.level
       var size = props.size
       var tone = PALETTE[level] || PALETTE.calm
@@ -928,7 +1155,7 @@ window.__ModuleLoader__.load({
         dots.push(
           h('circle', {
             key: 'bubble-' + i,
-            className: 'dsh-slime-pet__bubble',
+            className: 'dsh-desk-pet__bubble',
             cx: 22 + i * 16,
             cy: 38 - (i % 2) * 10,
             r: 1.8 + (i % 3) * 0.6,
@@ -957,7 +1184,7 @@ window.__ModuleLoader__.load({
           // Vertical transparency: the crown is see-through, the base is solid.
           h(
             'linearGradient',
-            { id: 'dsh-slime-body', x1: '0', y1: '0', x2: '0', y2: '1' },
+            { id: 'dsh-desk-pet-body', x1: '0', y1: '0', x2: '0', y2: '1' },
             h('stop', { offset: '0%', stopColor: tone.body, stopOpacity: 0.34 }),
             h('stop', { offset: '42%', stopColor: tone.body, stopOpacity: 0.62 }),
             h('stop', { offset: '78%', stopColor: tone.body, stopOpacity: 0.88 }),
@@ -965,28 +1192,28 @@ window.__ModuleLoader__.load({
           ),
           h(
             'radialGradient',
-            { id: 'dsh-slime-sheen', cx: '34%', cy: '24%', r: '72%' },
+            { id: 'dsh-desk-pet-sheen', cx: '34%', cy: '24%', r: '72%' },
             h('stop', { offset: '0%', stopColor: '#FFFFFF', stopOpacity: 0.5 }),
             h('stop', { offset: '45%', stopColor: '#FFFFFF', stopOpacity: 0.06 }),
             h('stop', { offset: '100%', stopColor: '#000000', stopOpacity: 0.1 })
           ),
           h(
             'linearGradient',
-            { id: 'dsh-slime-base', x1: '0', y1: '0', x2: '0', y2: '1' },
+            { id: 'dsh-desk-pet-base', x1: '0', y1: '0', x2: '0', y2: '1' },
             h('stop', { offset: '0%', stopColor: tone.deep, stopOpacity: 0 }),
             h('stop', { offset: '100%', stopColor: tone.deep, stopOpacity: 0.34 })
           )
         ),
         // Contact shadow: grounds the blob on whatever it stands on.
-        h('ellipse', { className: 'dsh-slime-pet__shadow', cx: 50, cy: 90, rx: 24, ry: 3.2, fill: '#000000', opacity: 0.14 }),
+        h('ellipse', { className: 'dsh-desk-pet__shadow', cx: 50, cy: 90, rx: 24, ry: 3.2, fill: '#000000', opacity: 0.14 }),
         h('path', {
-          className: 'dsh-slime-pet__blob',
+          className: 'dsh-desk-pet__blob',
           d: BODY_PATH,
-          fill: 'url(#dsh-slime-body)',
+          fill: 'url(#dsh-desk-pet-body)',
         }),
         // A darker base so the bottom reads heavier, matching the opacity ramp.
-        h('path', { d: BODY_PATH, fill: 'url(#dsh-slime-base)' }),
-        h('path', { d: BODY_PATH, fill: 'url(#dsh-slime-sheen)' }),
+        h('path', { d: BODY_PATH, fill: 'url(#dsh-desk-pet-base)' }),
+        h('path', { d: BODY_PATH, fill: 'url(#dsh-desk-pet-sheen)' }),
         h('path', {
           d: INNER_PATH,
           fill: 'none',
@@ -997,7 +1224,7 @@ window.__ModuleLoader__.load({
         dots,
         // Highlight across the crown, the classic gel tell.
         h('ellipse', {
-          className: 'dsh-slime-pet__gloss',
+          className: 'dsh-desk-pet__gloss',
           cx: 35,
           cy: 30,
           rx: 9,
@@ -1012,7 +1239,7 @@ window.__ModuleLoader__.load({
         // Eyes and mouth live in a group so the blink can squash them together.
         h(
           'g',
-          { key: 'face', className: 'dsh-slime-pet__face' },
+          { key: 'face', className: 'dsh-desk-pet__face' },
           h('ellipse', { cx: 39, cy: 50, rx: 6.2, ry: 7, fill: tone.eye }),
           h('ellipse', { cx: 61, cy: 50, rx: 6.2, ry: 7, fill: tone.eye }),
           h('circle', { cx: 36.8, cy: 47, r: 2.2, fill: '#FFFFFF', opacity: 0.95 }),
@@ -1053,19 +1280,19 @@ window.__ModuleLoader__.load({
     // bobs the whole pet, the blob squashes inside it, the face blinks on its own
     // schedule, and the contact shadow widens as the pet rises.
     var CSS = [
-      '.dsh-slime-pet__float{animation:dsh-slime-float 4.6s ease-in-out infinite}',
-      '@keyframes dsh-slime-float{0%,100%{transform:translateY(0)}50%{transform:translateY(-3px)}}',
-      '.dsh-slime-pet__blob{transform-origin:50% 88%;animation:dsh-slime-breathe 3.8s ease-in-out infinite}',
-      '@keyframes dsh-slime-breathe{0%,100%{transform:scale(1,1)}50%{transform:scale(1.045,0.955)}}',
-      '.dsh-slime-pet__face{transform-origin:50% 50%;transform-box:fill-box;animation:dsh-slime-blink 6.2s ease-in-out infinite}',
-      '@keyframes dsh-slime-blink{0%,92%,100%{transform:scaleY(1)}95%,97%{transform:scaleY(0.08)}}',
-      '.dsh-slime-pet__shadow{transform-origin:50% 50%;transform-box:fill-box;animation:dsh-slime-shadow 4.6s ease-in-out infinite}',
-      '@keyframes dsh-slime-shadow{0%,100%{opacity:.14;transform:scaleX(1)}50%{opacity:.09;transform:scaleX(.88)}}',
-      '[data-slime-pet="anxious"] .dsh-slime-pet__blob{animation-duration:1.4s}',
-      '[data-slime-pet="critical"] .dsh-slime-pet__blob{animation-duration:0.9s}',
-      '.dsh-slime-pet__bubble{animation:dsh-slime-bubble 2.2s ease-in-out infinite;transform-box:fill-box}',
-      '@keyframes dsh-slime-bubble{0%,100%{transform:translateY(0);opacity:.3}50%{transform:translateY(-3.5px);opacity:.75}}',
-      '@media (prefers-reduced-motion: reduce){.dsh-slime-pet__float,.dsh-slime-pet__blob,.dsh-slime-pet__face,.dsh-slime-pet__bubble,.dsh-slime-pet__shadow{animation:none!important}}',
+      '.dsh-desk-pet__float{animation:dsh-desk-pet-float 4.6s ease-in-out infinite}',
+      '@keyframes dsh-desk-pet-float{0%,100%{transform:translateY(0)}50%{transform:translateY(-3px)}}',
+      '.dsh-desk-pet__blob{transform-origin:50% 88%;animation:dsh-desk-pet-breathe 3.8s ease-in-out infinite}',
+      '@keyframes dsh-desk-pet-breathe{0%,100%{transform:scale(1,1)}50%{transform:scale(1.045,0.955)}}',
+      '.dsh-desk-pet__face{transform-origin:50% 50%;transform-box:fill-box;animation:dsh-desk-pet-blink 6.2s ease-in-out infinite}',
+      '@keyframes dsh-desk-pet-blink{0%,92%,100%{transform:scaleY(1)}95%,97%{transform:scaleY(0.08)}}',
+      '.dsh-desk-pet__shadow{transform-origin:50% 50%;transform-box:fill-box;animation:dsh-desk-pet-shadow 4.6s ease-in-out infinite}',
+      '@keyframes dsh-desk-pet-shadow{0%,100%{opacity:.14;transform:scaleX(1)}50%{opacity:.09;transform:scaleX(.88)}}',
+      '[data-pet="anxious"] .dsh-desk-pet__blob{animation-duration:1.4s}',
+      '[data-pet="critical"] .dsh-desk-pet__blob{animation-duration:0.9s}',
+      '.dsh-desk-pet__bubble{animation:dsh-desk-pet-bubble 2.2s ease-in-out infinite;transform-box:fill-box}',
+      '@keyframes dsh-desk-pet-bubble{0%,100%{transform:translateY(0);opacity:.3}50%{transform:translateY(-3.5px);opacity:.75}}',
+      '@media (prefers-reduced-motion: reduce){.dsh-desk-pet__float,.dsh-desk-pet__blob,.dsh-desk-pet__face,.dsh-desk-pet__bubble,.dsh-desk-pet__shadow{animation:none!important}}',
     ].join('')
 
     // ---------------------------------------------------------------------
@@ -1096,7 +1323,7 @@ window.__ModuleLoader__.load({
     }
 
     function makeSettingsSection(t) {
-      return function SlimeSettings() {
+      return function PetSettings() {
         var snapshot = useSnapshot()
         var sizePair = React.useState(snapshot.settings.size)
         var size = sizePair[0]
@@ -1237,12 +1464,12 @@ window.__ModuleLoader__.load({
     // Locale
     // ---------------------------------------------------------------------
 
-    var NS = 'dsh-slime-pet'
+    var NS = 'dsh-desk-pet'
 
     var EN = {
-      'meta.title': 'Slime pet',
+      'meta.title': 'Desktop pet',
       'meta.description':
-        "An original translucent slime that follows the selected Session's context usage and settles on a visually distinct surface. Mouse-through is on by default: hovering hides it, Ctrl reveals it for dragging and resizing.",
+        "An original translucent pet that follows the selected Session's context usage and settles on a visually distinct surface. Mouse-through is on by default: hovering hides it, Ctrl reveals it for dragging and resizing.",
       'passThrough.label': 'Mouse-through',
       'passThrough.hint':
         'Hovering hides the pet. Hold Ctrl to show, click and drag it. Turn this off to interact without Ctrl.',
@@ -1253,14 +1480,14 @@ window.__ModuleLoader__.load({
       'position.reset': 'Reset position',
       'diag.label': 'Placement diagnostics',
       'diag.hint': 'What the pet measured. Include this if the pet does not sit on the input card.',
-      'section.title': 'Slime pet',
+      'section.title': 'Desktop pet',
       'section.intro': 'The pet mirrors the Session you are viewing. Switching Sessions switches its reading.',
     }
 
     var ZH = {
-      'meta.title': '史莱姆宠物',
+      'meta.title': '桌宠',
       'meta.description':
-        '跟随当前选中会话上下文占用率的原创半透明史莱姆，会停在背景明显不同的面板上。默认鼠标穿透：鼠标经过时隐藏，按住 Ctrl 可显示、点击和拖动。',
+        '跟随当前选中会话上下文占用率的原创半透明桌宠，会停在背景明显不同的面板上。默认鼠标穿透：鼠标经过时隐藏，按住 Ctrl 可显示、点击和拖动。',
       'passThrough.label': '鼠标穿透',
       'passThrough.hint': '开启后鼠标经过时宠物会隐藏；按住 Ctrl 可显示、点击和拖动。关闭后无需 Ctrl 即可操作。',
       'size.label': '尺寸',
@@ -1269,7 +1496,7 @@ window.__ModuleLoader__.load({
       'position.reset': '重置位置',
       'diag.label': '定位诊断',
       'diag.hint': '宠物实际测量到的数据。若宠物没有停在输入框上，请把这段内容发给我。',
-      'section.title': '史莱姆宠物',
+      'section.title': '桌宠',
       'section.intro': '宠物显示的是你当前正在查看的会话；切换会话时读数随之变化。',
     }
 
@@ -1319,7 +1546,7 @@ window.__ModuleLoader__.load({
         // It exposes measurements only, never page content, and is removed on
         // unload.
         try {
-          window.__DSH_SLIME_PET__ = {
+          window.__DSH_DESK_PET__ = {
             anchorTrace: function () {
               return lastAnchorTrace.slice()
             },
@@ -1353,31 +1580,31 @@ window.__ModuleLoader__.load({
           run()
         }
 
-        own('slime-pet: overlay', function () {
+        own('pet: overlay', function () {
           return ctx.slots.inject('shell.overlay', function () {
             return ctx.slots.register(
-              { name: 'shell.overlay', id: 'slime-pet', order: 120 },
+              { name: 'shell.overlay', id: 'pet', order: 120 },
               PetLayer
             )
           })
         })
 
-        own('slime-pet: session probe', function () {
+        own('pet: session probe', function () {
           return ctx.slots.inject('conversation.composer.dock', function () {
             return ctx.slots.register(
-              { name: 'conversation.composer.dock', id: 'slime-pet.session-probe' },
+              { name: 'conversation.composer.dock', id: 'pet.session-probe' },
               SelectedSessionProbe
             )
           })
         })
 
         var Settings = makeSettingsSection(t)
-        own('slime-pet: settings', function () {
+        own('pet: settings', function () {
           return ctx.slots.inject('settings.section', function () {
             return ctx.slots.register(
               {
                 name: 'settings.section',
-                id: 'slime-pet',
+                id: 'pet',
                 order: 60,
                 label: function () {
                   return t('section.title')

@@ -1,11 +1,11 @@
-# dsh-slime-pet
+# dsh-desk-pet
 
-An original slime desktop pet for the **DeepSeek Harness** Web GUI. It mirrors the
-context usage of the Session you are currently viewing, rests on your panels, and
-never gets in the way of the interface.
+An original desktop pet for the **DeepSeek Harness** Web GUI. It mirrors the
+context usage of the Session you are currently viewing, stands on the composer, can
+be thrown around, and never gets in the way of the interface.
 
-> The slime artwork is drawn procedurally in SVG inside this package. No sprites,
-> videos, sounds or designs from any game or other pet plugin are used.
+> The artwork is drawn procedurally in SVG inside this package. No sprites, videos,
+> sounds or designs from any game or other pet plugin are used.
 
 ## What it does
 
@@ -26,8 +26,23 @@ never gets in the way of the interface.
 - Follows the Session you switch to. It does **not** keep showing the last Session
   that happened to be busy: the reading is bound to the Conversation that is on
   screen, and switching Sessions resets the reading before the new one arrives.
-- Stands on a panel: the pet rests with its base on the top edge of a raised panel,
-  and falls back to the window floor when nothing qualifies.
+- Stands on the composer card: it rests with its base on the card's top edge and
+  rises and falls as the draft grows and shrinks.
+
+## Throwing and falling
+
+Releasing the pet hands it to a small physics simulation, not a CSS tween:
+
+- It keeps the **momentum of the release**, so a flick throws it across the card and
+  a slow release simply drops it.
+- It falls under gravity and **bounces**, losing energy on each contact, until it
+  settles.
+- It only travels **along the composer card** horizontally, so a throw can never
+  leave it hanging beside its surface.
+- The column where it came to rest is remembered, so later re-placements keep it.
+- Velocity comes from the last ~90 ms of movement: holding the pet still before
+  letting go drops it instead of flinging it.
+- `prefers-reduced-motion` skips the flight and places the pet directly.
 
 ## Idle animation
 
@@ -56,15 +71,10 @@ Fading out rather than shrinking keeps the interaction calm: a shrunken blob rea
 a rendering glitch. Releasing Ctrl, switching window focus or hiding the page always
 returns the pet to mouse-through, so a lost key-up cannot leave it clickable.
 
-## Resting on a surface
+## Standing on the composer
 
 The pet stands on **the composer card**, and only on that. It rises and falls with
 the card as the draft grows and shrinks.
-
-Releasing a drag drops the pet straight onto the card, in the column where you let
-go — not back to one fixed spot, and not only after the next scroll. A drop beyond
-either end of the card clamps to the nearest valid column, so the pet never leaves
-the surface.
 
 The card is found without any page-wide scan: the composing editor is inside the
 card, and walking up from it reaches the card in a couple of hops. It is identified
@@ -72,15 +82,19 @@ by geometry alone — wide enough to stand on and never the full window. When th
 no editor there is no anchor, and the pet sits at the window floor rather than
 guessing at some other panel.
 
+Dragging the pet while resting is on is a temporary nudge: it is not stored, so the
+pet keeps following the card. Turn the setting off to place it freely and have that
+position remembered.
+
 ## Diagnosing placement
 
 If the pet is not where you expect, the page console exposes a read-only handle:
 
 ```js
-__DSH_SLIME_PET__.anchor()        // the rect the pet is standing on, or null
-__DSH_SLIME_PET__.anchorTrace()   // every ancestor the walk measured, with pass/fail
-__DSH_SLIME_PET__.position()      // where the pet actually rendered
-__DSH_SLIME_PET__.settings()      // current pointer/size/panel preferences
+__DSH_DESK_PET__.anchor()        // the rect the pet is standing on, or null
+__DSH_DESK_PET__.anchorTrace()   // every ancestor the walk measured, with pass/fail
+__DSH_DESK_PET__.position()      // where the pet actually rendered
+__DSH_DESK_PET__.settings()      // current pointer/size/panel preferences
 ```
 
 `anchorTrace()` is the useful one: it lists each ancestor with its width, height and
@@ -90,13 +104,13 @@ content, and disappears when the plugin unloads.
 ## Install
 
 From the DeepSeek Harness **Plugins** page: **Add plugin** → select this directory
-(or install the bundle with the plugin manager). Then enable **Slime pet**.
+(or install the bundle with the plugin manager). Then enable **Desktop pet**.
 
 Requires DSH `^0.3.0-rc.2`.
 
 ## Settings
 
-**Settings → Slime pet**:
+**Settings → Desktop pet**:
 
 - **Mouse-through** — the switch described above.
 - **Size** — 32–128 px, keyboard operable slider.
@@ -111,12 +125,12 @@ Registers three Client entries and nothing else:
 |---|---|
 | `shell.overlay` | the pet itself, inside the frame-wide click-through layer |
 | `conversation.composer.dock` | a renderless probe supplying the Session the Conversation is showing |
-| `settings.section` | the **Slime pet** settings page |
+| `settings.section` | the **Desktop pet** settings page |
 
 ## Develop
 
 ```sh
-node smoke.mjs      # 75 headless checks: pointer modes, levels, artwork, surfaces, settings
+node smoke.mjs      # 78 headless checks: pointer modes, levels, artwork, surfaces, settings
 node --check client.js
 ```
 

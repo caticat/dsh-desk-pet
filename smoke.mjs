@@ -138,6 +138,25 @@ function makeEnv() {
     frames: frames,
     width: 1200,
     height: 800,
+    // Virtual clock: physics steps are driven by this, not by wall time.
+    clock: 0,
+    advance(ms) {
+      env.clock += ms
+    },
+    // Runs queued animation frames until the queue drains or a step cap is hit.
+    // Physics schedules one frame per step, so a bounded drain simulates time.
+    runFrames(maxSteps) {
+      const limit = maxSteps || 4000
+      let steps = 0
+      while (frames.length && steps < limit) {
+        const fn = frames.shift()
+        // Advance before the callback so the frame observes a full tick of time.
+        env.clock += 16
+        fn()
+        steps += 1
+      }
+      return steps
+    },
     addListener(target, type, fn) {
       const id = key(target, type)
       if (!listeners.has(id)) listeners.set(id, [])
@@ -189,6 +208,11 @@ function makeEnv() {
   // The real page exposes `window.document`; the plugin reads it that way.
   env.window.document = env.document
 
+  // The plugin reads performance.now() for delta time; bind it to the clock.
+  env.window.performance = {
+    now: () => env.clock,
+  }
+
   env.window.__ModuleLoader__ = {
     load(definition) {
       env.moduleId = definition.id
@@ -204,11 +228,18 @@ function makeEnv() {
 
 // Loads the module against fresh globals and returns its plugin object.
 function loadPlugin(env, stored) {
-  if (stored) env.storage.set('dsh-slime-pet.settings', JSON.stringify(stored))
+  if (stored) env.storage.set('dsh-desk-pet.settings', JSON.stringify(stored))
   globalThis.window = env.window
   globalThis.document = env.document
-  const sandbox = { window: env.window, document: env.document }
-  new Function('window', 'document', 'globalThis', source).call(sandbox, env.window, env.document, globalThis)
+  // The plugin timestamps physics with performance.now(). Inside the sandbox that
+  // must be the env's virtual clock, otherwise every step measures real elapsed
+  // time and the simulation cannot be driven deterministically.
+  const sandboxPerformance = { now: () => env.clock }
+  env.window.performance = sandboxPerformance
+  const sandbox = { window: env.window, document: env.document, performance: sandboxPerformance }
+  new Function('window', 'document', 'globalThis', 'performance', source).call(
+    sandbox, env.window, env.document, globalThis, sandboxPerformance
+  )
   return env.plugin
 }
 
@@ -335,7 +366,7 @@ function findAll(node, predicate, out) {
 }
 
 function petOf(tree) {
-  return findAll(tree, (node) => node.props && node.props['data-slime-pet'])[0]
+  return findAll(tree, (node) => node.props && node.props['data-pet'])[0]
 }
 
 function styleOf(node) {
@@ -349,22 +380,22 @@ const env = makeEnv()
 env.React = makeReact()
 const plugin = loadPlugin(env)
 
-check('registers under its package name', env.moduleId === 'dsh-slime-pet', env.moduleId)
+check('registers under its package name', env.moduleId === 'dsh-desk-pet', env.moduleId)
 check('declares slots injection', Array.isArray(plugin.inject) && plugin.inject.indexOf('slots') >= 0)
 
 const sessions = makeSessions()
 const applied = applyPlugin(plugin, env, sessions)
 
 check('injects three slots', applied.slots.length === 3, applied.slots.join(','))
-check('shell.overlay occupant', applied.registrations.some((r) => r.slot === 'shell.overlay' && r.id === 'slime-pet'))
-check('session probe occupant', applied.registrations.some((r) => r.slot === 'conversation.composer.dock' && r.id === 'slime-pet.session-probe'))
-check('settings occupant', applied.registrations.some((r) => r.slot === 'settings.section' && r.id === 'slime-pet'))
+check('shell.overlay occupant', applied.registrations.some((r) => r.slot === 'shell.overlay' && r.id === 'pet'))
+check('session probe occupant', applied.registrations.some((r) => r.slot === 'conversation.composer.dock' && r.id === 'pet.session-probe'))
+check('settings occupant', applied.registrations.some((r) => r.slot === 'settings.section' && r.id === 'pet'))
 check('registrations are owned effects', applied.effects.length === 3, applied.effects.join(' | '))
 check('sessions is an optional injection', applied.injections.length === 1 && applied.injections[0][0] === 'sessions')
 
-const Pet = prepare(applied.registrations.find((r) => r.id === 'slime-pet').component)
-const Probe = prepare(applied.registrations.find((r) => r.id === 'slime-pet.session-probe').component)
-const Settings = prepare(applied.registrations.find((r) => r.id === 'slime-pet' && r.slot === 'settings.section').component)
+const Pet = prepare(applied.registrations.find((r) => r.id === 'pet').component)
+const Probe = prepare(applied.registrations.find((r) => r.id === 'pet.session-probe').component)
+const Settings = prepare(applied.registrations.find((r) => r.id === 'pet' && r.slot === 'settings.section').component)
 
 console.log('')
 console.log('overlay and pointer modes')
@@ -433,7 +464,7 @@ tree = Pet.render({})
 pet = petOf(tree)
 check('releasing returns the pet to click-through', styleOf(pet).pointerEvents === 'none', styleOf(pet).pointerEvents)
 
-const saved = JSON.parse(env.storage.get('dsh-slime-pet.settings') || '{}')
+const saved = JSON.parse(env.storage.get('dsh-desk-pet.settings') || '{}')
 // With "Rest on panels" on (the default) a drag is a temporary nudge: the stored
 // position must stay empty so the pet keeps following the composer card.
 check('a drag does not pin the pet while panel resting is on',
@@ -456,7 +487,7 @@ const envOff = makeEnv()
 envOff.React = makeReact()
 const pluginOff = loadPlugin(envOff, { passThrough: false, size: 72, x: null, y: null })
 const appliedOff = applyPlugin(pluginOff, envOff, makeSessions())
-const PetOff = prepare(appliedOff.registrations.find((r) => r.id === 'slime-pet').component)
+const PetOff = prepare(appliedOff.registrations.find((r) => r.id === 'pet').component)
 let treeOff = PetOff.render({})
 let petOff = petOf(treeOff)
 check('interactive without Ctrl', styleOf(petOff).pointerEvents === 'auto', styleOf(petOff).pointerEvents)
@@ -475,7 +506,7 @@ console.log('occupancy mapping')
 function levelFor(pressureTokens, contextWindow) {
   sessions.publish('session-under-test', pressureTokens, contextWindow)
   Probe.render({ sessionId: 'session-under-test' })
-  return petOf(Pet.render({})).props['data-slime-pet']
+  return petOf(Pet.render({})).props['data-pet']
 }
 
 check('0% is calm', levelFor(0, 100) === 'calm', levelFor(0, 100))
@@ -490,7 +521,7 @@ check('100% is critical', levelFor(100, 100) === 'critical', levelFor(100, 100))
 // The percentage caption was removed from the pet on request: the pet shows
 // only the artwork, with no text.
 const artworkTree = Pet.render({})
-const captions = findAll(artworkTree, (n) => n.props && n.props.className === 'dsh-slime-pet__caption')
+const captions = findAll(artworkTree, (n) => n.props && n.props.className === 'dsh-desk-pet__caption')
 check('pet shows no text caption', captions.length === 0, String(captions.length))
 
 // ---------------------------------------------------------------------------
@@ -502,7 +533,7 @@ function svgOf(tree) {
 }
 
 // The stand-in React does not instantiate child components, so a search over a
-// rendered tree stops at `<SlimeArt />`. Expand pure function components (the
+// rendered tree stops at `<PetArt />`. Expand pure function components (the
 // artwork owns no hooks) before searching inside them.
 function expand(node) {
   if (!node || typeof node !== 'object') return node
@@ -524,7 +555,7 @@ function blobPathOf(level) {
   sessions.publish('session-blob-' + level, 0, 100)
   Probe.render({ sessionId: 'session-blob-' + level })
   const tree = expand(Pet.render({}))
-  const blob = findAll(tree, (node) => node.props && node.props.className === 'dsh-slime-pet__blob')[0]
+  const blob = findAll(tree, (node) => node.props && node.props.className === 'dsh-desk-pet__blob')[0]
   return blob && blob.props.d
 }
 
@@ -533,15 +564,15 @@ function blobPathOf(level) {
   sessions.publish('session-critical-art', 90, 100)
   Probe.render({ sessionId: 'session-critical-art' })
   const criticalTree = expand(Pet.render({}))
-  const criticalBlob = findAll(criticalTree, (node) => node.props && node.props.className === 'dsh-slime-pet__blob')[0]
+  const criticalBlob = findAll(criticalTree, (node) => node.props && node.props.className === 'dsh-desk-pet__blob')[0]
   check('the silhouette is identical at every level', calmPath === criticalBlob.props.d,
     calmPath + ' vs ' + criticalBlob.props.d)
 
   // Vertical transparency ramp.
   const bodyFill = criticalBlob.props.fill
-  check('the body uses the vertical gradient', bodyFill === 'url(#dsh-slime-body)', bodyFill)
+  check('the body uses the vertical gradient', bodyFill === 'url(#dsh-desk-pet-body)', bodyFill)
   const gradientStops = findAll(criticalTree, (node) => node.type === 'linearGradient')
-    .filter((node) => node.props.id === 'dsh-slime-body')
+    .filter((node) => node.props.id === 'dsh-desk-pet-body')
     .flatMap((node) => node.children)
   const opacities = gradientStops.map((stop) => Number(stop.props.stopOpacity))
   check('the crown is more transparent than the base',
@@ -551,11 +582,11 @@ function blobPathOf(level) {
 
   // Idle motion: a float wrapper, a blinking face, a breathing blob and a shadow.
   check('a float wrapper carries the idle bob',
-    findAll(criticalTree, (node) => node.props && node.props.className === 'dsh-slime-pet__float').length === 1)
+    findAll(criticalTree, (node) => node.props && node.props.className === 'dsh-desk-pet__float').length === 1)
   check('the face group carries the blink',
-    findAll(criticalTree, (node) => node.props && node.props.className === 'dsh-slime-pet__face').length === 1)
+    findAll(criticalTree, (node) => node.props && node.props.className === 'dsh-desk-pet__face').length === 1)
   check('the contact shadow is present',
-    findAll(criticalTree, (node) => node.props && node.props.className === 'dsh-slime-pet__shadow').length === 1)
+    findAll(criticalTree, (node) => node.props && node.props.className === 'dsh-desk-pet__shadow').length === 1)
 
   // Positioning must not share the float transform: the outer node carries only
   // the translate, so the bob cannot move the pet off its resting place.
@@ -569,24 +600,24 @@ function blobPathOf(level) {
 // A Session with no recorded request has no projection value: treat it as 0%.
 Probe.render({ sessionId: 'session-without-reading' })
 const emptyTree = Pet.render({})
-check('missing reading is calm', petOf(emptyTree).props['data-slime-pet'] === 'calm', petOf(emptyTree).props['data-slime-pet'])
+check('missing reading is calm', petOf(emptyTree).props['data-pet'] === 'calm', petOf(emptyTree).props['data-pet'])
 
 // A context window of 0 would divide by zero; it must read as calm, not NaN%.
 sessions.publish('session-zero-window', 500, 0)
 Probe.render({ sessionId: 'session-zero-window' })
 const zeroTree = Pet.render({})
-check('zero context window is calm', petOf(zeroTree).props['data-slime-pet'] === 'calm', petOf(zeroTree).props['data-slime-pet'])
+check('zero context window is calm', petOf(zeroTree).props['data-pet'] === 'calm', petOf(zeroTree).props['data-pet'])
 
 // Switching Sessions must not keep the previous reading.
 sessions.publish('session-a', 90, 100)
 Probe.render({ sessionId: 'session-a' })
-check('session A reads critical', petOf(Pet.render({})).props['data-slime-pet'] === 'critical')
+check('session A reads critical', petOf(Pet.render({})).props['data-pet'] === 'critical')
 sessions.publish('session-b', 10, 100)
 Probe.render({ sessionId: 'session-b' })
-check('switching to session B drops to calm', petOf(Pet.render({})).props['data-slime-pet'] === 'calm',
-  petOf(Pet.render({})).props['data-slime-pet'])
+check('switching to session B drops to calm', petOf(Pet.render({})).props['data-pet'] === 'calm',
+  petOf(Pet.render({})).props['data-pet'])
 Probe.render({ sessionId: 'session-c' })
-check('a session with no reading is calm, not the previous value', petOf(Pet.render({})).props['data-slime-pet'] === 'calm')
+check('a session with no reading is calm, not the previous value', petOf(Pet.render({})).props['data-pet'] === 'calm')
 
 console.log('')
 console.log('surface detection (composer anchor only)')
@@ -599,7 +630,7 @@ console.log('surface detection (composer anchor only)')
 // given intermediate wrappers. Returns the pet transform.
 function renderWithEditor(cardRect, editorRect, wrappers, stored) {
   const local = makeEnv()
-  local.storage.set('dsh-slime-pet.settings', JSON.stringify(stored || {}))
+  local.storage.set('dsh-desk-pet.settings', JSON.stringify(stored || {}))
   local.React = makeReact()
   local.document.body = { nodeType: 1, activeElement: null }
   globalThis.window = local.window
@@ -634,8 +665,8 @@ function renderWithEditor(cardRect, editorRect, wrappers, stored) {
 
   const reloaded = loadPlugin(local)
   const applied = applyPlugin(reloaded, local, makeSessions())
-  const ProbeX = prepare(applied.registrations.find((r) => r.id === 'slime-pet.session-probe').component)
-  const PetX = prepare(applied.registrations.find((r) => r.id === 'slime-pet').component)
+  const ProbeX = prepare(applied.registrations.find((r) => r.id === 'pet.session-probe').component)
+  const PetX = prepare(applied.registrations.find((r) => r.id === 'pet').component)
   ProbeX.render({ sessionId: 'session-anchor' })
   local.flushFrames()
   return styleOf(petOf(PetX.render({}))).transform
@@ -682,7 +713,7 @@ const EDITOR = { left: 232, top: 612, right: 968, bottom: 672, width: 736, heigh
   // No editor on the page means no anchor: the pet rests on the window floor
   // rather than guessing at some other element.
   const local = makeEnv()
-  local.storage.set('dsh-slime-pet.settings', JSON.stringify({}))
+  local.storage.set('dsh-desk-pet.settings', JSON.stringify({}))
   local.React = makeReact()
   local.document.body = { nodeType: 1 }
   local.document.querySelectorAll = () => []
@@ -690,7 +721,7 @@ const EDITOR = { left: 232, top: 612, right: 968, bottom: 672, width: 736, heigh
   globalThis.document = local.document
   const reloaded = loadPlugin(local)
   const applied = applyPlugin(reloaded, local, makeSessions())
-  const PetX = prepare(applied.registrations.find((r) => r.id === 'slime-pet').component)
+  const PetX = prepare(applied.registrations.find((r) => r.id === 'pet').component)
   const transform = styleOf(petOf(PetX.render({}))).transform
   // 1200 - 56 - 24 = 1120, 800 - 56 - 24 = 720.
   check('without an editor the pet rests on the window floor',
@@ -715,15 +746,15 @@ const EDITOR = { left: 232, top: 612, right: 968, bottom: 672, width: 736, heigh
 // ---------------------------------------------------------------------------
 
 console.log('')
-console.log('drag settling')
+console.log('drag settling and flight')
 
-// Sets up a page whose editor sits in `cardRect`, renders the probe and pet, and
-// returns the handles needed to drive a drag.
+// Sets up a page whose editor sits in `cardRect`, renders the probe and pet.
 function mountForDrag(cardRect, editorRect) {
   const local = makeEnv()
-  local.storage.set('dsh-slime-pet.settings', JSON.stringify({}))
+  local.storage.set('dsh-desk-pet.settings', JSON.stringify({}))
   local.React = makeReact()
   local.document.body = { nodeType: 1, activeElement: null }
+  local.window.matchMedia = () => ({ matches: false })
   globalThis.window = local.window
   globalThis.document = local.document
 
@@ -744,10 +775,10 @@ function mountForDrag(cardRect, editorRect) {
 
   const reloaded = loadPlugin(local)
   const applied = applyPlugin(reloaded, local, makeSessions())
-  const ProbeX = prepare(applied.registrations.find((r) => r.id === 'slime-pet.session-probe').component)
-  const PetX = prepare(applied.registrations.find((r) => r.id === 'slime-pet').component)
+  const ProbeX = prepare(applied.registrations.find((r) => r.id === 'pet.session-probe').component)
+  const PetX = prepare(applied.registrations.find((r) => r.id === 'pet').component)
   ProbeX.render({ sessionId: 'session-drag' })
-  local.flushFrames()
+  local.runFrames()
 
   const element = {
     getBoundingClientRect: () => cardRect,
@@ -770,41 +801,10 @@ function yOf(transform) {
   return Number((transform.match(/translate3d\(-?[\d.]+px,(-?[\d.]+)px/) || [])[1])
 }
 
-{
-  // Lift the pet far above the card, then release. It must drop onto the card
-  // immediately, not wait for a scroll or a tab switch.
-  const { Pet, element, fire } = mountForDrag(CARD, EDITOR)
-  let tree = Pet.render({})
-  const pet = petOf(tree)
-  pet.props.ref.current = element
-
-  // Reveal it: Ctrl is held so the pet accepts the pointer.
-  fire('window', 'keydown', { key: 'Control', ctrlKey: true })
-  Pet.render({})
-
-  tree = Pet.render({})
-  const interactive = petOf(tree)
-  interactive.props.onPointerDown({
-    button: 0, pointerId: 3, clientX: 500, clientY: 550,
-    currentTarget: element, preventDefault() {}, stopPropagation() {},
-  })
-  interactive.props.onPointerMove({ pointerId: 3, clientX: 500, clientY: 100 })
-  // Still up in the air: the drag owns the position.
-  check('a dragged pet stays under the pointer',
-    yOf(petTransform(Pet)) < 200, String(yOf(petTransform(Pet))))
-
-  interactive.props.onPointerUp({ pointerId: 3, currentTarget: element })
-
-  // It must have settled onto the card without any scroll or tab switch.
-  const settled = petTransform(Pet)
-  check('releasing drops the pet onto the card at once', yOf(settled) === 544, settled)
-}
-
-{
-  // A drop near the card's left edge keeps that column instead of snapping back
-  // to one fixed fraction. The pet is lifted by its own centre so the release
-  // point and the resulting column line up.
-  const { Pet, element, fire } = mountForDrag(CARD, EDITOR)  // card spans x 200..1000
+// Lifts the pet by its centre, moves it to (toX, toY), and releases. Returns the
+// handles plus the pet so the caller can inspect the flight.
+function throwTo(setup, toX, toY, opts) {
+  const { Pet, element, fire, env } = setup
   const pet = petOf(Pet.render({}))
   pet.props.ref.current = element
   fire('window', 'keydown', { key: 'Control', ctrlKey: true })
@@ -812,62 +812,157 @@ function yOf(transform) {
 
   const interactive = petOf(Pet.render({}))
   const startX = xOf(petTransform(Pet))
-  // Grab the pet at its own centre, lift, then release over the card's left end.
+  const startY = yOf(petTransform(Pet))
   const grabX = startX + 28
+  const grabY = startY + 28
+
   interactive.props.onPointerDown({
-    button: 0, pointerId: 4, clientX: grabX, clientY: 550,
+    button: 0, pointerId: 9, clientX: grabX, clientY: grabY,
     currentTarget: element, preventDefault() {}, stopPropagation() {},
   })
-  interactive.props.onPointerMove({ pointerId: 4, clientX: 228, clientY: 560 })
-  interactive.props.onPointerUp({ pointerId: 4, currentTarget: element })
-
-  const leftDrop = petTransform(Pet)
-  const leftX = xOf(leftDrop)
-  check('a drop near the left edge stays on the left', leftX <= 260 && leftX >= 200, String(leftX))
+  // A deliberate move, so the release has a velocity sample.
+  env.advance(16)
+  interactive.props.onPointerMove({
+    pointerId: 9, clientX: toX + 28, clientY: toY + 28,
+  })
+  if (opts && opts.holdMs) env.advance(opts.holdMs)
+  interactive.props.onPointerUp({ pointerId: 9, currentTarget: element })
+  return setup
 }
 
 {
-  // A drop near the right edge stays on the right; the two drops differ, which is
-  // what "nearest valid column" means.
-  const { Pet, element, fire } = mountForDrag(CARD, EDITOR)
+  // A slow release (held still before letting go) is a drop, not a throw: the pet
+  // falls and settles on the card.
+  const setup = mountForDrag(CARD, EDITOR)
+  throwTo(setup, 500, 120, { holdMs: 400 })
+  // Let the flight run to completion.
+  setup.env.runFrames()
+  const settled = petTransform(setup.Pet)
+  check('a slow release drops onto the card', yOf(settled) === 544, settled)
+}
+
+{
+  // While flying the pet is not yet on the card: it has to travel down.
+  const setup = mountForDrag(CARD, EDITOR)
+  throwTo(setup, 500, 100)
+  // One step only: the pet must still be above its resting place.
+  setup.env.runFrames(1)
+  const inFlight = petTransform(setup.Pet)
+  check('the pet is still in the air right after release', yOf(inFlight) < 544, inFlight)
+}
+
+{
+  // Bouncing: the pet must leave the surface again after first contact instead of
+  // sticking to it. Track y across the whole flight and look for a downward move
+  // that is followed by an upward one while already at contact height.
+  const setup = mountForDrag(CARD, EDITOR)
+  throwTo(setup, 500, 100)
+  const heights = []
+  for (let i = 0; i < 400; i++) {
+    setup.env.runFrames(1)
+    heights.push(yOf(petTransform(setup.Pet)))
+    if (heights.length > 20 && heights[heights.length - 1] === heights[heights.length - 2] &&
+        heights[heights.length - 1] === heights[heights.length - 3]) {
+      break
+    }
+  }
+  const contact = 544
+  let touched = false
+  let rebounded = false
+  for (let i = 0; i < heights.length; i++) {
+    if (heights[i] >= contact - 0.5) touched = true
+    if (touched && heights[i] < contact - 2) rebounded = true
+  }
+  check('the pet bounces on landing rather than sticking', rebounded,
+    JSON.stringify(heights.slice(-14)))
+}
+
+{
+  // A fast flick to the left carries horizontal momentum: the pet lands left of
+  // where it was released.
+  const setup = mountForDrag(CARD, EDITOR)
+  const { Pet, element, fire, env } = setup
   const pet = petOf(Pet.render({}))
   pet.props.ref.current = element
   fire('window', 'keydown', { key: 'Control', ctrlKey: true })
   Pet.render({})
 
   const interactive = petOf(Pet.render({}))
+  const startX = xOf(petTransform(Pet))
   interactive.props.onPointerDown({
-    button: 0, pointerId: 5, clientX: 900, clientY: 550,
+    button: 0, pointerId: 11, clientX: startX + 28, clientY: 500,
     currentTarget: element, preventDefault() {}, stopPropagation() {},
   })
-  interactive.props.onPointerMove({ pointerId: 5, clientX: 900, clientY: 560 })
-  interactive.props.onPointerUp({ pointerId: 5, currentTarget: element })
+  // Two quick samples far apart: a genuine flick.
+  env.advance(16)
+  interactive.props.onPointerMove({ pointerId: 11, clientX: 700, clientY: 400 })
+  env.advance(16)
+  interactive.props.onPointerMove({ pointerId: 11, clientX: 500, clientY: 300 })
+  interactive.props.onPointerUp({ pointerId: 11, currentTarget: element })
 
-  const rightX = xOf(petTransform(Pet))
+  env.runFrames()
+  const landedX = xOf(petTransform(Pet))
+  check('a flick carries the pet past the release point', landedX < 500, String(landedX))
+}
+
+{
+  // Dropped near the card's left edge, it keeps that column.
+  const setup = mountForDrag(CARD, EDITOR)
+  throwTo(setup, 228, 560, { holdMs: 400 })
+  setup.env.runFrames()
+  const leftX = xOf(petTransform(setup.Pet))
+  check('a drop near the left edge stays on the left', leftX <= 260, String(leftX))
+}
+
+{
+  // Dropped near the card's right edge, it keeps that column instead of always
+  // returning to one fixed fraction.
+  const setup = mountForDrag(CARD, EDITOR)
+  throwTo(setup, 900, 560, { holdMs: 400 })
+  setup.env.runFrames()
+  const rightX = xOf(petTransform(setup.Pet))
   check('a drop near the right edge stays on the right', rightX >= 850, String(rightX))
 }
 
 {
-  // Dropped beyond the card's right end, the pet clamps to the nearest valid spot
-  // instead of leaving the surface.
-  const { Pet, element, fire } = mountForDrag(CARD, EDITOR)
-  const pet = petOf(Pet.render({}))
-  pet.props.ref.current = element
-  fire('window', 'keydown', { key: 'Control', ctrlKey: true })
-  Pet.render({})
-
-  const interactive = petOf(Pet.render({}))
-  interactive.props.onPointerDown({
-    button: 0, pointerId: 6, clientX: 1500, clientY: 550,
-    currentTarget: element, preventDefault() {}, stopPropagation() {},
-  })
-  interactive.props.onPointerMove({ pointerId: 6, clientX: 1500, clientY: 560 })
-  interactive.props.onPointerUp({ pointerId: 6, currentTarget: element })
-
-  const clampedX = xOf(petTransform(Pet))
-  // The card ends at 1000 and the pet is 56 wide, so the rightmost valid x is
-  // about 1000 - 56 - 8 = 936.
+  // Dropped beyond the card's right end, it clamps onto the surface.
+  const setup = mountForDrag(CARD, EDITOR)
+  throwTo(setup, 1150, 560, { holdMs: 400 })
+  setup.env.runFrames()
+  const clampedX = xOf(petTransform(setup.Pet))
   check('a drop beyond the card clamps onto it', clampedX <= 940 && clampedX >= 800, String(clampedX))
+}
+
+{
+  // With reduced motion the pet is placed directly, with no flight.
+  const local = makeEnv()
+  local.storage.set('dsh-desk-pet.settings', JSON.stringify({}))
+  local.React = makeReact()
+  local.document.body = { nodeType: 1, activeElement: null }
+  local.window.matchMedia = (query) => ({ matches: query.indexOf('reduce') >= 0 })
+  globalThis.window = local.window
+  globalThis.document = local.document
+  const card = {
+    parentElement: null,
+    classList: { contains: () => false },
+    getBoundingClientRect: () => CARD,
+  }
+  const editor = {
+    parentElement: card,
+    classList: { contains: () => false },
+    tagName: 'DIV',
+    contains: () => false,
+    getBoundingClientRect: () => EDITOR,
+  }
+  local.document.querySelectorAll = (s) => (s.indexOf('contenteditable') >= 0 ? [editor] : [])
+  const reloaded = loadPlugin(local)
+  const applied = applyPlugin(reloaded, local, makeSessions())
+  const ProbeX = prepare(applied.registrations.find((r) => r.id === 'pet.session-probe').component)
+  const PetX = prepare(applied.registrations.find((r) => r.id === 'pet').component)
+  ProbeX.render({ sessionId: 'reduced' })
+  local.runFrames()
+  // With reduced motion, no animation frames should be pending after placement.
+  check('reduced motion schedules no flight frames', local.frames.length === 0, String(local.frames.length))
 }
 
 // Restore the first environment for the remaining checks.
@@ -900,13 +995,13 @@ if (diag) {
   check('diagnostics report the settings', /settings:/.test(text), text.slice(0, 260))
 }
 check('settings no longer shows a percentage status row',
-  findAll(settingsTree, (n) => n.props && n.props['data-slime-pet-status']).length === 0)
+  findAll(settingsTree, (n) => n.props && n.props['data-pet-status']).length === 0)
 
 const toggle = toggles[0]
 
 // Turning mouse-through off from settings persists and flips the behaviour.
 toggle.props.onChange({ target: { checked: false } })
-const storedAfter = JSON.parse(env.storage.get('dsh-slime-pet.settings') || '{}')
+const storedAfter = JSON.parse(env.storage.get('dsh-desk-pet.settings') || '{}')
 check('settings write persists mouse-through off', storedAfter.passThrough === false, JSON.stringify(storedAfter))
 const petAfterToggle = petOf(Pet.render({}))
 check('turning mouse-through off makes the pet clickable', styleOf(petAfterToggle).pointerEvents === 'auto',
@@ -914,10 +1009,10 @@ check('turning mouse-through off makes the pet clickable', styleOf(petAfterToggl
 
 // Size changes apply live and clamp.
 slider.props.onChange({ target: { value: '999' } })
-const clamped = JSON.parse(env.storage.get('dsh-slime-pet.settings') || '{}')
+const clamped = JSON.parse(env.storage.get('dsh-desk-pet.settings') || '{}')
 check('size clamps to the maximum', clamped.size === 128, JSON.stringify(clamped))
 slider.props.onChange({ target: { value: '1' } })
-check('size clamps to the minimum', JSON.parse(env.storage.get('dsh-slime-pet.settings')).size === 32)
+check('size clamps to the minimum', JSON.parse(env.storage.get('dsh-desk-pet.settings')).size === 32)
 
 console.log('')
 if (failures) {

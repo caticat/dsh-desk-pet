@@ -1,17 +1,17 @@
 {
-  "name": "dsh-slime-pet",
+  "name": "dsh-desk-pet",
   "version": "0.1.0",
-  "description": "An original slime desktop pet for DeepSeek Harness that mirrors the selected Session's context pressure and never blocks the UI.",
+  "description": "An original pet desktop pet for DeepSeek Harness that mirrors the selected Session's context pressure and never blocks the UI.",
   "type": "module",
   "author": "caticat",
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/caticat/dsh-slime-pet.git"
+    "url": "git+https://github.com/caticat/dsh-desk-pet.git"
   },
-  "homepage": "https://github.com/caticat/dsh-slime-pet#readme",
+  "homepage": "https://github.com/caticat/dsh-desk-pet#readme",
   "bugs": {
-    "url": "https://github.com/caticat/dsh-slime-pet/issues"
+    "url": "https://github.com/caticat/dsh-desk-pet/issues"
   },
   "exports": {
     ".": "./index.js",
@@ -51,7 +51,7 @@
     "dsh",
     "dsh-plugin",
     "desktop-pet",
-    "slime",
+    "pet",
     "context-meter"
   ]
 }
