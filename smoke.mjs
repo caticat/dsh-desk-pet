@@ -716,6 +716,102 @@ const card = {
   check('a bordered panel is a card', withBorder.indexOf('344px') > 0, withBorder)
 }
 
+// ---------------------------------------------------------------------------
+// Anchor: the pet stands on the composer card the probe lives inside
+// ---------------------------------------------------------------------------
+
+console.log('')
+console.log('composer anchor')
+
+// A probe mounted inside a painted card: the ancestor walk must find that card
+// and the pet must stand on its top edge, regardless of what else is on the page.
+{
+  const local = makeEnv()
+  local.storage.set('dsh-slime-pet.settings', JSON.stringify({}))
+  local.React = makeReact()
+  local.window.getComputedStyle = (node) => ({
+    backgroundColor: node.__bg || 'rgba(0, 0, 0, 0)',
+    backgroundImage: node.__image || 'none',
+    visibility: 'visible',
+    display: 'block',
+    opacity: '1',
+    borderRadius: node.__radius || '0px',
+    boxShadow: node.__shadow || 'none',
+    borderTopWidth: node.__borderWidth || '0',
+    borderTopStyle: node.__borderStyle || 'none',
+    backdropFilter: 'none',
+  })
+
+  // The composer card sits low in the window, exactly where the pet should rest.
+  const cardRect = { left: 200, top: 600, right: 1000, bottom: 720, width: 800, height: 120 }
+  const cardNode = {
+    parentElement: null,
+    classList: { contains: () => false },
+    __bg: 'rgb(250, 250, 250)',
+    __radius: '16px',
+    getBoundingClientRect: () => cardRect,
+  }
+  const midRect = { left: 200, top: 600, right: 1000, bottom: 720, width: 800, height: 120 }
+  const midNode = {
+    parentElement: cardNode,
+    classList: { contains: () => false },
+    __bg: 'rgba(0, 0, 0, 0)',
+    getBoundingClientRect: () => midRect,
+  }
+  const probeNode = {
+    parentElement: midNode,
+    classList: { contains: () => false },
+    __bg: 'rgba(0, 0, 0, 0)',
+    getBoundingClientRect: () => ({ left: 500, top: 690, right: 500, bottom: 690, width: 0, height: 0 }),
+  }
+
+  // An unrelated, far more tempting panel higher up must not win: the anchor is
+  // deterministic, not a best-scoring guess.
+  const decoy = pageElement('DIV', 'rgb(210, 210, 210)', {
+    left: 100, top: 120, right: 1100, bottom: 400, width: 1000, height: 280,
+  })
+  local.document.body = { nodeType: 1, __bg: 'rgb(255, 255, 255)' }
+  local.document.querySelectorAll = () => [decoy]
+
+  globalThis.window = local.window
+  globalThis.document = local.document
+  const reloaded = loadPlugin(local)
+  const applied = applyPlugin(reloaded, local, makeSessions())
+  const ProbeX = prepare(applied.registrations.find((r) => r.id === 'slime-pet.session-probe').component)
+  const PetX = prepare(applied.registrations.find((r) => r.id === 'slime-pet').component)
+
+  // The probe must render a real node so the ancestor walk has a starting point.
+  const probeProps = { sessionId: 'session-anchor' }
+  const probeTree = ProbeX.render(probeProps)
+  check('the probe renders an anchor node', !!probeTree && probeTree.props['data-slime-pet-anchor'] === 'session-anchor',
+    probeTree && JSON.stringify(probeTree.props))
+  check('the anchor node is out of the way',
+    styleOf(probeTree).width === 0 && styleOf(probeTree).height === 0 && styleOf(probeTree).pointerEvents === 'none',
+    JSON.stringify(styleOf(probeTree)))
+  if (probeTree && probeTree.props.ref) probeTree.props.ref.current = probeNode
+
+  // The anchor is reported on the next frame, after the card has been laid out.
+  local.flushFrames()
+
+  const petTree = PetX.render({})
+  const transform = styleOf(petOf(petTree)).transform
+  // Standing on the card: y = 600 - 56 = 544.
+  check('the pet stands on the composer card, not a decoy panel', transform.indexOf('544px') > 0, transform)
+
+  // Horizontally it stays on the card and clear of the left controls.
+  const x = Number((transform.match(/translate3d\((-?[\d.]+)px/) || [])[1])
+  check('the pet stays within the composer card', x >= cardRect.left + 8 - 0.5 && x + 56 <= cardRect.right - 0.5 + 0.5,
+    String(x))
+}
+
+// With no anchor at all, the detected-panel path still applies.
+{
+  const transform = renderOnPage([pageElement('DIV', 'rgb(240, 240, 240)', {
+    left: 100, top: 400, right: 900, bottom: 700, width: 800, height: 300,
+  })], 'rgb(255, 255, 255)')
+  check('without an anchor the detected panel still works', transform.indexOf('344px') > 0, transform)
+}
+
 // Restore the first environment for the remaining checks.
 globalThis.window = env.window
 globalThis.document = env.document

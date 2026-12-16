@@ -60,6 +60,9 @@ window.__ModuleLoader__.load({
         pressure: null,
         level: 'calm',
         sessionId: null,
+        // The composer card the pet stands on, reported by the session probe.
+        // Null until the probe has measured one.
+        anchor: null,
       }
       var listeners = []
       return {
@@ -228,6 +231,9 @@ window.__ModuleLoader__.load({
       // percentage from being shown against the new one.
       publishNone()
       if (best) best.publish()
+      // The composer card belongs to the Conversation that is on screen, so the
+      // anchor is re-measured whenever the elected probe changes.
+      if (best && typeof best.reportAnchor === 'function') best.reportAnchor()
     }
 
     // The `sessions` service can arrive after a probe has already mounted (the
@@ -238,12 +244,17 @@ window.__ModuleLoader__.load({
       electProbe()
     }
 
-    // A renderless occupant of a Session-scoped slot: it renders exactly while
-    // the Conversation shows that Session, which is the "current Session" the
-    // pet must follow. Its `sessionId` standard prop is authoritative, so the
+    // A near-invisible occupant of a Session-scoped slot: it renders exactly
+    // while the Conversation shows that Session, which is the "current Session"
+    // the pet must follow. Its `sessionId` standard prop is authoritative, so the
     // pet never guesses from "most recently updated".
+    //
+    // It also *is* the anchor: this node sits inside the composer card, so the
+    // ancestor walk from it finds the real, always-visible surface the pet stands
+    // on. No page-wide scanning is involved.
     function SelectedSessionProbe(props) {
       var sessionId = props && props.sessionId ? props.sessionId : null
+      var hostRef = React.useRef(null)
 
       React.useEffect(function () {
         if (!sessionId) return undefined
@@ -251,6 +262,7 @@ window.__ModuleLoader__.load({
         var disposed = false
         var disposers = []
         var bound = false
+        var frame = 0
 
         function publish() {
           if (disposed) return
@@ -259,6 +271,21 @@ window.__ModuleLoader__.load({
           store.put({
             pressure: percent === undefined ? null : percent,
             level: levelOf(percent === undefined ? null : percent),
+          })
+        }
+
+        function reportAnchor() {
+          if (disposed) return
+          if (activeProbe !== entry) return
+          var anchor = composerAnchor(hostRef.current)
+          if (anchor) store.put({ anchor: anchor })
+        }
+
+        function scheduleAnchor() {
+          if (frame) return
+          frame = window.requestAnimationFrame(function () {
+            frame = 0
+            reportAnchor()
           })
         }
 
@@ -278,10 +305,34 @@ window.__ModuleLoader__.load({
             bind()
             publish()
           },
+          reportAnchor: function () {
+            bind()
+            publish()
+            reportAnchor()
+          },
         }
 
         probes.push(entry)
         electProbe()
+
+        // Measure once after the frame settles: the composer card has just been
+        // mounted, so its geometry is not final during the effect itself.
+        scheduleAnchor()
+
+        // The composer card moves when the window resizes, when the sidebar
+        // toggles and when the draft grows, so the anchor is re-read rather than
+        // cached once.
+        window.addEventListener('resize', scheduleAnchor)
+        window.addEventListener('scroll', scheduleAnchor, true)
+        var observer = null
+        if (typeof window.ResizeObserver === 'function' && hostRef.current) {
+          observer = new window.ResizeObserver(scheduleAnchor)
+          try {
+            observer.observe(hostRef.current)
+          } catch (error) {
+            observer = null
+          }
+        }
 
         // A Session still opening has no binding yet; the list snapshot is the
         // cheap signal that retries the binding exactly once it exists.
@@ -297,6 +348,7 @@ window.__ModuleLoader__.load({
               bind()
               if (activeProbe !== entry) return
               publish()
+              scheduleAnchor()
             })
           )
         }
@@ -311,6 +363,10 @@ window.__ModuleLoader__.load({
             }
           }
           disposers.length = 0
+          window.removeEventListener('resize', scheduleAnchor)
+          window.removeEventListener('scroll', scheduleAnchor, true)
+          if (frame) window.cancelAnimationFrame(frame)
+          if (observer) observer.disconnect()
           var index = probes.indexOf(entry)
           if (index >= 0) probes.splice(index, 1)
           if (activeProbe === entry) {
@@ -321,11 +377,89 @@ window.__ModuleLoader__.load({
         }
       }, [sessionId])
 
+      // The anchor node must exist in the page for the ancestor walk to work, so
+      // the probe renders a zero-size, non-interactive box instead of null.
+      return h('div', {
+        ref: hostRef,
+        'data-slime-pet-anchor': sessionId || '',
+        'aria-hidden': 'true',
+        style: { width: 0, height: 0, overflow: 'hidden', pointerEvents: 'none' },
+      })
+    }
+
+    // ---------------------------------------------------------------------
+    // Anchor: the composer card the probe already lives inside
+    // ---------------------------------------------------------------------
+    //
+    // Scanning the whole page for "a panel with a distinct background" was not
+    // reliable: it happily picked a wrapper whose top edge sat over unrelated
+    // text, so the pet looked unmoored. The probe is mounted inside the
+    // composer's own slot, so its ancestor chain contains the composer card
+    // itself — a real, always-visible surface whose geometry the pet can follow
+    // without guessing.
+    //
+    // The card is found by walking up from the probe until an element both has a
+    // painted background and is wide enough to stand on. Nothing outside the
+    // composer subtree is inspected.
+
+    var ANCHOR_MIN_WIDTH = 200
+    var ANCHOR_MAX_DEPTH = 12
+
+    function isPainted(style) {
+      if (!style) return false
+      var bg = parseColor(style.backgroundColor)
+      if (bg) return true
+      // A card may paint with a background image or a gradient, which reports a
+      // transparent colour but still covers the page.
+      if (style.backgroundImage && style.backgroundImage !== 'none') return true
+      if (style.boxShadow && style.boxShadow !== 'none') return true
+      if (style.backdropFilter && style.backdropFilter !== 'none') return true
+      return false
+    }
+
+    // Walk up from the probe to the nearest painted box wide enough to stand on.
+    //
+    // The walk starts at the probe element itself: a card can legitimately be the
+    // probe's direct parent, and intermediate nodes are usually zero-size
+    // wrappers that `display: contents` or `position: absolute` collapses. Those
+    // are skipped by the width check rather than by a fixed number of hops.
+    function composerAnchor(fromNode) {
+      if (!fromNode || typeof fromNode.getBoundingClientRect !== 'function') return null
+      var node = fromNode
+      for (var depth = 0; node && depth < ANCHOR_MAX_DEPTH; depth++) {
+        if (node.classList && typeof node.classList.contains === 'function' && node.classList.contains('dsh-slime-pet')) break
+        var style = null
+        try {
+          style = window.getComputedStyle(node)
+        } catch (error) {
+          style = null
+        }
+        var rect = null
+        try {
+          rect = node.getBoundingClientRect()
+        } catch (error) {
+          rect = null
+        }
+        if (style && rect && rect.width >= ANCHOR_MIN_WIDTH && rect.height > 0) {
+          if (isPainted(style)) {
+            return {
+              left: rect.left,
+              top: rect.top,
+              right: rect.right,
+              bottom: rect.bottom,
+              width: rect.width,
+              height: rect.height,
+              source: 'composer',
+            }
+          }
+        }
+        node = node.parentElement
+      }
       return null
     }
 
     // ---------------------------------------------------------------------
-    // Surface detection: find a visually distinct box to rest on
+    // Surface detection: a last-resort panel, only when no anchor exists
     // ---------------------------------------------------------------------
     //
     // DSH publishes no anchor API, so this reads only the elements already in
@@ -489,6 +623,10 @@ window.__ModuleLoader__.load({
 
     // Where the pet should sit on a surface: standing on its top edge, so the
     // silhouette touches the panel instead of hovering over unrelated text.
+    //
+    // `alignment` decides the horizontal placement. The composer card is wide and
+    // centred, so the pet sits near its right end, clear of the toolbar controls;
+    // a detected panel keeps the same rule.
     function restingPosition(surface, size) {
       var viewWidth = window.innerWidth
       var viewHeight = window.innerHeight
@@ -500,9 +638,7 @@ window.__ModuleLoader__.load({
           y: Math.min(maxY, Math.max(8, viewHeight - size - 24)),
         }
       }
-      var center = (surface.left + surface.right) / 2
-      // Sit near the right end of the surface, but stay fully on top of it.
-      var desiredX = Math.min(surface.right - size - 12, center + surface.width / 4)
+      var desiredX = Math.min(surface.right - size - 12, surface.left + surface.width * 0.78)
       // Contact: the pet's base meets the panel's top edge.
       var desiredY = surface.top - size
       return {
@@ -548,12 +684,12 @@ window.__ModuleLoader__.load({
       var passThrough = snapshot.settings.passThrough
       var snapToSurface = snapshot.settings.snapToSurface
 
-      // Where the pet rests. A dragged position wins; otherwise it settles on a
-      // visually distinct surface, and with no such surface on the viewport
-      // floor. `resting` is a ref because scrolling and layout changes rescan.
+      // Where the pet rests. A dragged position wins; otherwise it stands on the
+      // composer card reported by the session probe, and only when that anchor is
+      // missing does it fall back to a detected panel or the viewport floor.
       var savedX = snapshot.settings.x
       var savedY = snapshot.settings.y
-      var restingRef = React.useRef(null)
+      var anchor = snapshot.anchor
 
       React.useEffect(function () {
         var frame = 0
@@ -578,8 +714,14 @@ window.__ModuleLoader__.load({
             return
           }
 
-          var surface = snapToSurface ? findSurface(size) : null
-          restingRef.current = surface
+          if (!snapToSurface) {
+            apply(restingPosition(null, size))
+            return
+          }
+
+          // The composer card is the surface the pet stands on: it is always
+          // visible, always the same element, and moves with the layout.
+          var surface = anchor || findSurface(size)
           apply(restingPosition(surface, size))
         }
 
@@ -622,7 +764,7 @@ window.__ModuleLoader__.load({
           if (frame) window.cancelAnimationFrame(frame)
           if (observer) observer.disconnect()
         }
-      }, [size, savedX, savedY, snapToSurface])
+      }, [size, savedX, savedY, snapToSurface, anchor])
 
       // Ctrl is a modifier, never a toggle: a lost keyup, a window blur or a
       // hidden page always returns the pet to mouse-through.
