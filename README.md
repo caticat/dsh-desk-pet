@@ -115,7 +115,7 @@ Registers three Client entries and nothing else:
 ## Develop
 
 ```sh
-node smoke.mjs      # 66 headless checks: pointer modes, levels, artwork, surfaces, settings
+node smoke.mjs      # 70 headless checks: pointer modes, levels, artwork, surfaces, settings
 node --check client.js
 ```
 

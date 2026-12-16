@@ -434,7 +434,10 @@ pet = petOf(tree)
 check('releasing returns the pet to click-through', styleOf(pet).pointerEvents === 'none', styleOf(pet).pointerEvents)
 
 const saved = JSON.parse(env.storage.get('dsh-slime-pet.settings') || '{}')
-check('drag position persisted', saved.x === 800 && saved.y === 580, JSON.stringify(saved))
+// With "Rest on panels" on (the default) a drag is a temporary nudge: the stored
+// position must stay empty so the pet keeps following the composer card.
+check('a drag does not pin the pet while panel resting is on',
+  saved.x === null && saved.y === null, JSON.stringify(saved))
 
 // A lost key-up must not strand the pet as clickable: the pet is click-through
 // anyway here, but focus loss must also clear the Ctrl latch, so pressing Ctrl
@@ -588,12 +591,21 @@ check('a session with no reading is calm, not the previous value', petOf(Pet.ren
 console.log('')
 console.log('surface detection (composer anchor only)')
 
-// The pet stands on the composer card. There is no page-wide scan any more:
-// guessing a "panel with a distinct background" is what made the pet hover over
-// unrelated text, so the anchor is the only surface.
+// The pet stands on the composer card, located from the editing surface. There is
+// no page-wide scan any more: guessing a "panel with a distinct background" is
+// what made the pet hover over unrelated text.
 
-// Builds a probe/card DOM chain. `cardRect` is what the pet must stand on.
-function anchorChain(cardRect, probeRect, wrappers) {
+// Builds a page whose contenteditable editor sits inside `cardRect`, with the
+// given intermediate wrappers. Returns the pet transform.
+function renderWithEditor(cardRect, editorRect, wrappers, stored) {
+  const local = makeEnv()
+  local.storage.set('dsh-slime-pet.settings', JSON.stringify(stored || {}))
+  local.React = makeReact()
+  local.document.body = { nodeType: 1, activeElement: null }
+  globalThis.window = local.window
+  globalThis.document = local.document
+
+  // Chain: card <- wrappers... <- editor
   const card = {
     parentElement: null,
     classList: { contains: () => false },
@@ -608,90 +620,67 @@ function anchorChain(cardRect, probeRect, wrappers) {
     }
     node = wrapper
   }
-  return {
+  const editor = {
     parentElement: node,
     classList: { contains: () => false },
-    getBoundingClientRect: () => probeRect,
+    tagName: 'DIV',
+    contains: () => false,
+    getBoundingClientRect: () => editorRect,
   }
-}
 
-// Renders the probe and pet against a given chain and returns the pet transform.
-function renderWithAnchor(cardRect, probeRect, wrappers, stored) {
-  const local = makeEnv()
-  local.storage.set('dsh-slime-pet.settings', JSON.stringify(stored || {}))
-  local.React = makeReact()
-  local.window.getComputedStyle = () => ({
-    backgroundColor: 'rgba(0, 0, 0, 0)',
-    visibility: 'visible',
-    display: 'block',
-    opacity: '1',
-  })
-  local.document.body = { nodeType: 1 }
-  local.document.querySelectorAll = () => []
-  globalThis.window = local.window
-  globalThis.document = local.document
+  local.document.querySelectorAll = (selector) => {
+    return selector.indexOf('contenteditable') >= 0 ? [editor] : []
+  }
 
   const reloaded = loadPlugin(local)
   const applied = applyPlugin(reloaded, local, makeSessions())
   const ProbeX = prepare(applied.registrations.find((r) => r.id === 'slime-pet.session-probe').component)
   const PetX = prepare(applied.registrations.find((r) => r.id === 'slime-pet').component)
-
-  const probeTree = ProbeX.render({ sessionId: 'session-anchor' })
-  if (probeTree && probeTree.props.ref) {
-    probeTree.props.ref.current = anchorChain(cardRect, probeRect, wrappers)
-  }
-  // The anchor is measured on the next frame, after layout settles.
+  ProbeX.render({ sessionId: 'session-anchor' })
   local.flushFrames()
   return styleOf(petOf(PetX.render({}))).transform
 }
 
 const CARD = { left: 200, top: 600, right: 1000, bottom: 720, width: 800, height: 120 }
-const PROBE = { left: 500, top: 700, right: 560, bottom: 736, width: 60, height: 36 }
+const EDITOR = { left: 232, top: 612, right: 968, bottom: 672, width: 736, height: 60 }
 
 {
   // Contact: y = card.top - size = 600 - 56 = 544.
-  const transform = renderWithAnchor(CARD, PROBE)
+  const transform = renderWithEditor(CARD, EDITOR)
   check('the pet stands on the composer card top edge', transform.indexOf('544px') > 0, transform)
 }
 
 {
-  // A taller card (the draft grew) pushes the pet up.
-  const taller = { left: 200, top: 520, right: 1000, bottom: 720, width: 800, height: 200 }
-  const transform = renderWithAnchor(taller, PROBE)
+  // The draft grew: the card is taller and starts higher, so the pet rises.
+  const taller = { left: 200, top: 520, right: 1000, bottom: 740, width: 800, height: 220 }
+  const transform = renderWithEditor(taller, EDITOR)
   check('the pet rises when the composer grows', transform.indexOf('464px') > 0, transform)
 }
 
 {
-  // A shorter card (the draft shrank) lets the pet down. Still a card: the editor
-  // keeps it taller than the 64px floor.
+  // The draft shrank: the card is shorter and starts lower, so the pet lowers.
   const shorter = { left: 200, top: 660, right: 1000, bottom: 740, width: 800, height: 80 }
-  const transform = renderWithAnchor(shorter, PROBE)
+  const transform = renderWithEditor(shorter, EDITOR)
   check('the pet lowers when the composer shrinks', transform.indexOf('604px') > 0, transform)
 }
 
 {
-  // A short row is not a card: it must be stepped over, not stood on.
-  const row = { left: 200, top: 600, right: 1000, bottom: 640, width: 800, height: 40 }
-  const transform = renderWithAnchor(row, PROBE)
-  check('a short row is not a card', transform.indexOf('544px') < 0, transform)
-}
-
-{
-  // Zero-size wrappers between the probe and the card are stepped over.
-  const zero = (top) => ({ left: 500, top, right: 500, bottom: top, width: 0, height: 0 })
-  const transform = renderWithAnchor(CARD, PROBE, [zero(700), zero(700)])
+  // Zero-size wrappers between the editor and the card are stepped over.
+  const zero = (top) => ({ left: 232, top, right: 232, bottom: top, width: 0, height: 0 })
+  const transform = renderWithEditor(CARD, EDITOR, [zero(612), zero(612)])
   check('zero-size wrappers are skipped', transform.indexOf('544px') > 0, transform)
 }
 
 {
-  // A full-window wrapper must never be mistaken for the card.
+  // A full-window wrapper is never treated as the card.
   const huge = { left: 0, top: 0, right: 1200, bottom: 800, width: 1200, height: 800 }
-  const transform = renderWithAnchor(CARD, PROBE, [huge])
+  const transform = renderWithEditor(CARD, EDITOR, [huge])
   check('a full-window wrapper is rejected', transform.indexOf('544px') > 0, transform)
 }
 
 {
-  // With no anchor at all the pet sits on the window floor, never on a guess.
+  // No editor on the page means no anchor: the pet rests on the window floor
+  // rather than guessing at some other element.
   const local = makeEnv()
   local.storage.set('dsh-slime-pet.settings', JSON.stringify({}))
   local.React = makeReact()
@@ -704,14 +693,21 @@ const PROBE = { left: 500, top: 700, right: 560, bottom: 736, width: 60, height:
   const PetX = prepare(applied.registrations.find((r) => r.id === 'slime-pet').component)
   const transform = styleOf(petOf(PetX.render({}))).transform
   // 1200 - 56 - 24 = 1120, 800 - 56 - 24 = 720.
-  check('without an anchor the pet rests on the window floor',
+  check('without an editor the pet rests on the window floor',
     transform.indexOf('1120px') > 0 && transform.indexOf('720px') > 0, transform)
 }
 
 {
-  // Turning rest-on-panels off drops it to the floor even with a card present.
-  const transform = renderWithAnchor(CARD, PROBE, [], { snapToSurface: false })
-  check('rest-on-panels off ignores the composer', transform.indexOf('720px') > 0, transform)
+  // A stored drag position must not shadow the card: with "Rest on panels" on the
+  // anchor wins. This is the regression that hid every earlier placement fix.
+  const transform = renderWithEditor(CARD, EDITOR, [], { x: 700, y: 200 })
+  check('a stored drag position does not shadow the card', transform.indexOf('544px') > 0, transform)
+}
+
+{
+  // The same stored position still applies when "Rest on panels" is off.
+  const transform = renderWithEditor(CARD, EDITOR, [], { x: 700, y: 200, snapToSurface: false })
+  check('a stored position applies when panel resting is off', transform.indexOf('200px') > 0, transform)
 }
 
 // Restore the first environment for the remaining checks.
@@ -732,6 +728,17 @@ check('two toggles: mouse-through and rest-on-panels', toggles.length === 2, Str
 check('mouse-through toggle defaults on', toggles[0] && toggles[0].props.checked === true, toggles[0] && toggles[0].props.checked)
 check('rest-on-panels toggle defaults on', toggles[1] && toggles[1].props.checked === true, toggles[1] && toggles[1].props.checked)
 check('reset position button is present', !!reset)
+
+// The diagnostics block is rendered in the settings page so placement can be
+// read without a browser console, which the in-app desktop view does not expose.
+const diag = findAll(settingsTree, (n) => n.type === 'pre')[0]
+check('settings shows a placement diagnostics block', !!diag, diag && typeof diag.children)
+if (diag) {
+  const text = String(diag.children.join(''))
+  check('diagnostics report the anchor state', /anchor:/.test(text), text.slice(0, 120))
+  check('diagnostics report the pet position', /pet:/.test(text), text.slice(0, 200))
+  check('diagnostics report the settings', /settings:/.test(text), text.slice(0, 260))
+}
 check('settings no longer shows a percentage status row',
   findAll(settingsTree, (n) => n.props && n.props['data-slime-pet-status']).length === 0)
 

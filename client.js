@@ -44,6 +44,21 @@ window.__ModuleLoader__.load({
           next.x = parsed.x
           next.y = parsed.y
         }
+        // Positions saved by older builds were pinned by a drag and then shadowed
+        // every later placement change. With "Rest on panels" on, the pet stands on
+        // the composer card instead, so a stored position is discarded once.
+        if (next.snapToSurface && !parsed.surfaceMigration) {
+          next.x = null
+          next.y = null
+          try {
+            window.localStorage.setItem(
+              STORAGE_KEY,
+              JSON.stringify(Object.assign({}, next, { surfaceMigration: true }))
+            )
+          } catch (error) {
+            /* The in-memory value already applies for this session. */
+          }
+        }
       } catch (error) {
         /* A blocked or corrupt entry falls back to the defaults. */
       }
@@ -277,7 +292,7 @@ window.__ModuleLoader__.load({
         function reportAnchor() {
           if (disposed) return
           if (activeProbe !== entry) return
-          var anchor = composerAnchor(hostRef.current)
+          var anchor = composerAnchor()
           if (anchor) store.put({ anchor: anchor })
         }
 
@@ -388,25 +403,21 @@ window.__ModuleLoader__.load({
     }
 
     // ---------------------------------------------------------------------
-    // Anchor: the composer card the probe already lives inside
+    // Anchor: the composer card, found from the editing surface
     // ---------------------------------------------------------------------
     //
-    // Scanning the whole page for "a panel with a distinct background" was not
-    // reliable: it happily picked a wrapper whose top edge sat over unrelated
-    // text, so the pet looked unmoored. The probe is mounted inside the
-    // composer's own slot, so its ancestor chain contains the composer card
-    // itself — a real, always-visible surface whose geometry the pet can follow
-    // without guessing.
+    // The composer slot the probe occupies sits *below* the input card, so walking
+    // up from the probe reaches outer layout containers before it reaches the card.
+    // That is what kept selecting a tall page-level wrapper and leaving the pet in
+    // mid-air.
     //
-    // The card is found by walking up from the probe until an element both has a
-    // painted background and is wide enough to stand on. Nothing outside the
-    // composer subtree is inspected.
+    // The card is instead located from the editing surface itself: the page's
+    // contenteditable element is inside the composer card, and walking up from
+    // there reaches the card within a couple of hops. The first ancestor that is
+    // wide enough to stand on and is not the full window is the card.
 
     var ANCHOR_MIN_WIDTH = 240
-    var ANCHOR_MAX_DEPTH = 16
-    // The composer card is a tall box: the editor plus the tool row. Anything
-    // shorter than this is a row, a rail or a zero-size wrapper, never the card.
-    var ANCHOR_MIN_HEIGHT = 64
+    var ANCHOR_MAX_DEPTH = 8
 
     function rectOf(node) {
       try {
@@ -416,36 +427,58 @@ window.__ModuleLoader__.load({
       }
     }
 
-    // Walk up from the probe to the composer card, by geometry alone.
-    //
-    // The probe itself is a zero-size anchor node, so it cannot be used as a
-    // size baseline: its own height carries no information. The card is instead
-    // identified by absolute thresholds — tall enough to be the editor card, wide
-    // enough to stand on, not the full window — and by being clearly wider than
-    // the strip the probe sits in.
-    //
-    // Background paint is deliberately not consulted: a card may paint on a child
-    // or a pseudo-element, and a paint test is what previously let this walk
-    // escape all the way out to a page container.
-    function composerAnchor(fromNode) {
-      if (!fromNode || typeof fromNode.getBoundingClientRect !== 'function') return null
+    // The page's editing surface: the composer editor is a contenteditable host.
+    // There may be several (a side conversation, a rename field); the one that is
+    // visible, focused or largest wins.
+    function editingSurface() {
+      var doc = window.document
+      if (!doc || typeof doc.querySelectorAll !== 'function') return null
+      var nodes
+      try {
+        nodes = doc.querySelectorAll('[contenteditable="true"],[contenteditable=""]')
+      } catch (error) {
+        return null
+      }
+      var best = null
+      var bestScore = -1
+      for (var i = 0; i < nodes.length; i++) {
+        var node = nodes[i]
+        if (node.closest && node.closest('.dsh-slime-pet')) continue
+        var rect = rectOf(node)
+        if (!rect || rect.width < 80 || rect.height < 8) continue
+        if (rect.top < 0 || rect.top > (window.innerHeight || 0)) continue
+        var score = rect.width * rect.height
+        var active = false
+        try {
+          active = doc.activeElement === node || (node.contains && node.contains(doc.activeElement))
+        } catch (error) {
+          active = false
+        }
+        if (active) score += 1e7
+        if (score > bestScore) {
+          bestScore = score
+          best = node
+        }
+      }
+      return best
+    }
+
+    // Walk up from the editing surface to the card that holds it.
+    function composerAnchor() {
+      var seed = editingSurface()
+      if (!seed) return null
 
       var viewWidth = window.innerWidth || 0
-      var node = fromNode
-      // Diagnostics for the ancestor chain. The pet's placement depends on the
-      // real DOM, which cannot be inspected from outside the page, so the walk
-      // records what it saw. Inspect it in the console with:
-      //   window.__DSH_SLIME_PET__.anchorTrace()
       var trace = []
       var result = null
+      var node = seed
       for (var depth = 0; node && depth < ANCHOR_MAX_DEPTH; depth++) {
-        var cls = node.classList && typeof node.classList.contains === 'function' && node.classList.contains('dsh-slime-pet')
-        if (cls) break
+        if (node.classList && typeof node.classList.contains === 'function' && node.classList.contains('dsh-slime-pet')) break
         var rect = rectOf(node)
         if (rect) {
           var wideEnough = rect.width >= ANCHOR_MIN_WIDTH
           var insideWindow = !viewWidth || rect.width <= viewWidth - 8
-          var tallEnough = rect.height >= ANCHOR_MIN_HEIGHT
+          var tallEnough = rect.height >= 16
           trace.push({
             depth: depth,
             tag: node.tagName || '',
@@ -455,7 +488,9 @@ window.__ModuleLoader__.load({
             top: Math.round(rect.top),
             ok: wideEnough && insideWindow && tallEnough,
           })
-          if (wideEnough && insideWindow && tallEnough) {
+          // Skip the editor itself: the card is the box that contains it, and the
+          // editor is never wide enough on its own in the docked layout.
+          if (depth > 0 && wideEnough && insideWindow && tallEnough) {
             result = {
               left: rect.left,
               top: rect.top,
@@ -477,6 +512,7 @@ window.__ModuleLoader__.load({
 
     var lastAnchorTrace = []
     var lastPetNode = null
+
 
     // `alignment` decides the horizontal placement. The composer card is wide and
     // centred, so the pet sits near its right end, clear of the toolbar controls;
@@ -567,8 +603,12 @@ window.__ModuleLoader__.load({
           var maxX = Math.max(8, window.innerWidth - size - 8)
           var maxY = Math.max(8, window.innerHeight - size - 8)
 
-          // A position the user chose by dragging always wins.
-          if (savedX !== null && savedY !== null) {
+          // A dragged position only applies while "Rest on panels" is off, or
+          // while there is no anchor to stand on. Otherwise a single drag would
+          // permanently pin the pet and every later anchor improvement would be
+          // invisible — which is exactly what happened before this was fixed.
+          var draggedWins = savedX !== null && savedY !== null && (!snapToSurface || !anchor)
+          if (draggedWins) {
             apply({
               x: Math.min(Math.max(8, savedX), maxX),
               y: Math.min(Math.max(8, savedY), maxY),
@@ -754,7 +794,15 @@ window.__ModuleLoader__.load({
           /* The capture may already be released. */
         }
         if (drag.moved && positionRef.current) {
-          writeSettings({ x: positionRef.current.x, y: positionRef.current.y })
+          // While "Rest on panels" is on, a drag is a temporary nudge: the next
+          // layout change returns the pet to the composer card. Storing it would
+          // pin the pet forever and hide every later placement fix, which is
+          // exactly what made earlier placement changes look ineffective.
+          if (snapToSurface) {
+            writeSettings({ x: null, y: null })
+          } else {
+            writeSettings({ x: positionRef.current.x, y: positionRef.current.y })
+          }
         }
         // Force one render so the clickable state drops with the drag; a ref
         // alone changes no React output.
@@ -992,6 +1040,19 @@ window.__ModuleLoader__.load({
       fontSize: '12px',
       lineHeight: '1.5',
     }
+    var MONO = {
+      fontFamily: 'var(--dsh-code-font-family, monospace)',
+      fontSize: '11px',
+      lineHeight: '1.5',
+      whiteSpace: 'pre-wrap',
+      color: 'var(--dsw-alias-label-secondary)',
+      background: 'var(--dsw-alias-bg-layer-2)',
+      border: '1px solid var(--dsw-alias-border-l1)',
+      borderRadius: '8px',
+      padding: '8px',
+      maxHeight: '220px',
+      overflow: 'auto',
+    }
 
     function makeSettingsSection(t) {
       return function SlimeSettings() {
@@ -1075,9 +1136,60 @@ window.__ModuleLoader__.load({
               },
               t('position.reset')
             )
+          ),
+          h(
+            'div',
+            { style: STACK },
+            h('span', { style: PRIMARY }, t('diag.label')),
+            h('span', { style: SECONDARY }, t('diag.hint')),
+            h('pre', { style: MONO }, diagnoseText())
           )
         )
       }
+    }
+
+    // A plain-text dump of what the placement logic measured. It is rendered in
+    // the settings page so the real DOM shape can be read without a browser
+    // console, which the in-app desktop view does not expose.
+    function diagnoseText() {
+      var lines = []
+      var snapshot = store.get()
+      var anchor = snapshot.anchor
+      lines.push('anchor: ' + (anchor
+        ? 'top=' + Math.round(anchor.top) +
+          ' h=' + Math.round(anchor.height) +
+          ' w=' + Math.round(anchor.width) +
+          ' depth=' + anchor.depth
+        : 'none (resting on the window floor)'))
+      var pet = lastPetNode
+      if (pet) {
+        var rect = rectOf(pet)
+        if (rect) {
+          lines.push('pet: x=' + Math.round(rect.left) + ' y=' + Math.round(rect.top) +
+            ' w=' + Math.round(rect.width) + ' h=' + Math.round(rect.height))
+        }
+      } else {
+        lines.push('pet: not mounted')
+      }
+      var settings = snapshot.settings
+      lines.push('settings: size=' + settings.size +
+        ' passThrough=' + settings.passThrough +
+        ' snapToSurface=' + settings.snapToSurface +
+        ' saved=' + (settings.x === null ? 'none' : settings.x + ',' + settings.y))
+      if (!lastAnchorTrace.length) {
+        lines.push('')
+        lines.push('No editing surface found. Start or open a Session so the')
+        lines.push('composer editor exists, then reopen this page.')
+      } else {
+        lines.push('')
+        lines.push('editor ancestors (depth tag w x h top ok):')
+        for (var i = 0; i < lastAnchorTrace.length; i++) {
+          var t = lastAnchorTrace[i]
+          lines.push('  ' + t.depth + '  ' + (t.tag || '?') + '  ' +
+            t.w + 'x' + t.h + '  top=' + t.top + '  ' + (t.ok ? 'OK' : '-'))
+        }
+      }
+      return lines.join('\n')
     }
 
     // ---------------------------------------------------------------------
@@ -1094,10 +1206,12 @@ window.__ModuleLoader__.load({
       'passThrough.hint':
         'Hovering hides the pet. Hold Ctrl to show, click and drag it. Turn this off to interact without Ctrl.',
       'size.label': 'Size',
-      'snapToSurface.label': 'Rest on panels',
+      'snapToSurface.label': 'Rest on the composer',
       'snapToSurface.hint':
-        'Places the pet on the top edge of a panel whose background stands out. When none is found it rests at the bottom of the window.',
+        'Stands the pet on the top edge of the input card and follows it as the draft grows or shrinks. Turn off to place it freely.',
       'position.reset': 'Reset position',
+      'diag.label': 'Placement diagnostics',
+      'diag.hint': 'What the pet measured. Include this if the pet does not sit on the input card.',
       'section.title': 'Slime pet',
       'section.intro': 'The pet mirrors the Session you are viewing. Switching Sessions switches its reading.',
     }
@@ -1109,9 +1223,11 @@ window.__ModuleLoader__.load({
       'passThrough.label': '鼠标穿透',
       'passThrough.hint': '开启后鼠标经过时宠物会隐藏；按住 Ctrl 可显示、点击和拖动。关闭后无需 Ctrl 即可操作。',
       'size.label': '尺寸',
-      'snapToSurface.label': '贴合面板',
-      'snapToSurface.hint': '把宠物放在背景明显不同的面板顶边；找不到合适面板时停在窗口底部。',
+      'snapToSurface.label': '贴合输入框',
+      'snapToSurface.hint': '让宠物站在输入框卡片顶边，并随输入框变高变矮自动上移或下移。关闭后可自由摆放。',
       'position.reset': '重置位置',
+      'diag.label': '定位诊断',
+      'diag.hint': '宠物实际测量到的数据。若宠物没有停在输入框上，请把这段内容发给我。',
       'section.title': '史莱姆宠物',
       'section.intro': '宠物显示的是你当前正在查看的会话；切换会话时读数随之变化。',
     }
