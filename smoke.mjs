@@ -186,6 +186,8 @@ function makeEnv() {
     removeEventListener: (type, fn) => env.removeListener('document', type, fn),
     visibilityState: 'visible',
   }
+  // The real page exposes `window.document`; the plugin reads it that way.
+  env.window.document = env.document
 
   env.window.__ModuleLoader__ = {
     load(definition) {
@@ -340,10 +342,6 @@ function styleOf(node) {
   return (node && node.props && node.props.style) || {}
 }
 
-function artOf(tree) {
-  return findAll(tree, (node) => node.props && node.props.className === 'dsh-slime-pet__art')[0]
-}
-
 // ---------------------------------------------------------------------------
 
 console.log('module loading')
@@ -394,24 +392,26 @@ function moveTo(x, y) {
 // A pointer far from the pet must not affect it.
 moveTo(200, 200)
 tree = Pet.render({})
-check('pointer far away leaves the pet solid', parseFloat(styleOf(artOf(tree)).width) === 56, styleOf(artOf(tree)).width)
+check('pointer far away leaves the pet visible', styleOf(petOf(tree)).opacity === 1, styleOf(petOf(tree)).opacity)
 
-// Pointer onto the pet: it stays click-through and collapses.
+// Pointer onto the pet: it stays click-through and fades out completely.
 moveTo(1020, 620)
 tree = Pet.render({})
 pet = petOf(tree)
 check('hover keeps the pet click-through', styleOf(pet).pointerEvents === 'none', styleOf(pet).pointerEvents)
-check('hover collapses the art', parseFloat(styleOf(artOf(tree)).width) < 56, styleOf(artOf(tree)).width)
+check('hover hides the pet completely', styleOf(pet).opacity === 0, styleOf(pet).opacity)
+check('hover does not resize the pet', styleOf(pet).width === 56, styleOf(pet).width)
 
-// Ctrl while hovering reveals it and lets it take the pointer.
+// Ctrl while hovering reveals it fully and lets it take the pointer.
 env.fire('window', 'keydown', { key: 'Control', ctrlKey: true })
 tree = Pet.render({})
 pet = petOf(tree)
-check('Ctrl reveals the pet', parseFloat(styleOf(artOf(tree)).width) === 56, styleOf(artOf(tree)).width)
+check('Ctrl reveals the pet', styleOf(pet).opacity === 1, styleOf(pet).opacity)
 check('Ctrl makes the pet clickable', styleOf(pet).pointerEvents === 'auto', styleOf(pet).pointerEvents)
 
-// Drag it. The pet starts at (1120, 576) for a 1200x800 viewport and size 56,
-// so grabbing at (1020, 620) holds an offset of (-100, +44).
+// Drag it. With no distinct panel in the test document the pet starts at the
+// window bottom right, (1120, 720) for 1200x800 and size 56; grabbing at
+// (1020, 620) therefore holds an offset of (-100, +100).
 pet.props.onPointerDown({
   button: 0,
   pointerId: 7,
@@ -425,7 +425,7 @@ pet.props.onPointerMove({ pointerId: 7, clientX: 700, clientY: 480 })
 tree = Pet.render({})
 pet = petOf(tree)
 const movedTransform = styleOf(pet).transform
-check('drag follows the pointer offset', movedTransform.indexOf('translate3d(800px,436px') === 0, movedTransform)
+check('drag follows the pointer offset', movedTransform.indexOf('translate3d(800px,580px') === 0, movedTransform)
 
 pet.props.onPointerUp({ pointerId: 7, currentTarget: element })
 env.fire('window', 'keyup', { key: 'Control' })
@@ -434,7 +434,7 @@ pet = petOf(tree)
 check('releasing returns the pet to click-through', styleOf(pet).pointerEvents === 'none', styleOf(pet).pointerEvents)
 
 const saved = JSON.parse(env.storage.get('dsh-slime-pet.settings') || '{}')
-check('drag position persisted', saved.x === 800 && saved.y === 436, JSON.stringify(saved))
+check('drag position persisted', saved.x === 800 && saved.y === 580, JSON.stringify(saved))
 
 // A lost key-up must not strand the pet as clickable: the pet is click-through
 // anyway here, but focus loss must also clear the Ctrl latch, so pressing Ctrl
@@ -457,13 +457,13 @@ const PetOff = prepare(appliedOff.registrations.find((r) => r.id === 'slime-pet'
 let treeOff = PetOff.render({})
 let petOff = petOf(treeOff)
 check('interactive without Ctrl', styleOf(petOff).pointerEvents === 'auto', styleOf(petOff).pointerEvents)
-check('saved size applied', parseFloat(styleOf(artOf(treeOff)).width) === 72, styleOf(artOf(treeOff)).width)
+check('saved size applied', styleOf(petOff).width === 72, styleOf(petOff).width)
 
 petOff.props.ref.current = element
 envOff.fire('window', 'pointermove', { clientX: 1020, clientY: 620 })
 envOff.flushFrames()
 treeOff = PetOff.render({})
-check('hovering does not collapse when mouse-through is off', parseFloat(styleOf(artOf(treeOff)).width) === 72, styleOf(artOf(treeOff)).width)
+check('hovering does not hide when mouse-through is off', styleOf(petOf(treeOff)).opacity === 1, styleOf(petOf(treeOff)).opacity)
 
 console.log('')
 console.log('occupancy mapping')
@@ -484,16 +484,16 @@ check('84% is anxious', levelFor(84, 100) === 'anxious', levelFor(84, 100))
 check('85% is critical', levelFor(85, 100) === 'critical', levelFor(85, 100))
 check('100% is critical', levelFor(100, 100) === 'critical', levelFor(100, 100))
 
-const captionTree = Pet.render({})
-const caption = findAll(captionTree, (n) => n.props && n.props.className === 'dsh-slime-pet__caption')[0]
-check('caption shows the percentage', !!caption && caption.children.join('') === '100%', caption && caption.children.join(''))
+// The percentage caption was removed from the pet on request: the pet shows
+// only the artwork, with no text.
+const artworkTree = Pet.render({})
+const captions = findAll(artworkTree, (n) => n.props && n.props.className === 'dsh-slime-pet__caption')
+check('pet shows no text caption', captions.length === 0, String(captions.length))
 
 // A Session with no recorded request has no projection value: treat it as 0%.
 Probe.render({ sessionId: 'session-without-reading' })
 const emptyTree = Pet.render({})
 check('missing reading is calm', petOf(emptyTree).props['data-slime-pet'] === 'calm', petOf(emptyTree).props['data-slime-pet'])
-const emptyCaption = findAll(emptyTree, (n) => n.props && n.props.className === 'dsh-slime-pet__caption')
-check('missing reading shows no percentage', emptyCaption.length === 0, String(emptyCaption.length))
 
 // A context window of 0 would divide by zero; it must read as calm, not NaN%.
 sessions.publish('session-zero-window', 500, 0)
@@ -513,19 +513,115 @@ Probe.render({ sessionId: 'session-c' })
 check('a session with no reading is calm, not the previous value', petOf(Pet.render({})).props['data-slime-pet'] === 'calm')
 
 console.log('')
+console.log('surface detection')
+
+// The document shim gains a queryable page so findSurface has something to
+// score. Elements are plain objects; getComputedStyle reads their props.
+function pageElement(tag, bg, rect, extra) {
+  return Object.assign(
+    {
+      tagName: tag,
+      __bg: bg,
+      closest: () => null,
+      getBoundingClientRect: () => rect,
+    },
+    extra || {}
+  )
+}
+
+// A page with one body colour, the given elements, and a pet rendered against
+// it. Each case gets its own module instance so the setting under test applies.
+function renderOnPage(elements, bodyColor, stored) {
+  const local = makeEnv()
+  local.storage.set('dsh-slime-pet.settings', JSON.stringify(stored || {}))
+  local.React = makeReact()
+  local.window.getComputedStyle = (node) => ({
+    backgroundColor: node.__bg || 'rgba(0, 0, 0, 0)',
+    visibility: 'visible',
+    display: 'block',
+    opacity: '1',
+  })
+  local.document.body = { nodeType: 1, __bg: bodyColor }
+  local.document.querySelectorAll = () => elements
+  globalThis.window = local.window
+  globalThis.document = local.document
+  const reloaded = loadPlugin(local)
+  const applied = applyPlugin(reloaded, local, makeSessions())
+  const PetX = prepare(applied.registrations.find((r) => r.id === 'slime-pet').component)
+  return styleOf(petOf(PetX.render({}))).transform
+}
+
+// A distinct card well below the top: the pet must sit on its top edge.
+const card = {
+  left: 100, top: 400, right: 900, bottom: 700, width: 800, height: 300,
+}
+{
+  // Expected: y = surface.top - size + 4 = 400 - 56 + 4 = 348.
+  const transform = renderOnPage([pageElement('DIV', 'rgb(240, 240, 240)', card)], 'rgb(255, 255, 255)')
+  check('pet rests on the top edge of a distinct panel', transform.indexOf('348px') > 0, transform)
+}
+
+// With no distinct panel, the pet falls back to the bottom-right of the window.
+{
+  // 1200 - 56 - 24 = 1120, 800 - 56 - 24 = 720.
+  const transform = renderOnPage([], 'rgb(255, 255, 255)')
+  check('no panel: the pet rests at the window bottom right',
+    transform.indexOf('1120px') > 0 && transform.indexOf('720px') > 0, transform)
+}
+
+// Turning rest-on-panels off ignores panels entirely.
+{
+  const transform = renderOnPage([pageElement('DIV', 'rgb(240, 240, 240)', card)], 'rgb(255, 255, 255)',
+    { snapToSurface: false })
+  check('rest-on-panels off ignores panels', transform.indexOf('348px') < 0 && transform.indexOf('720px') > 0, transform)
+}
+
+// A transparent wrapper must never qualify as a surface.
+{
+  const transform = renderOnPage([
+    pageElement('DIV', 'rgba(0, 0, 0, 0)', {
+      left: 0, top: 100, right: 1200, bottom: 800, width: 1200, height: 700,
+    }),
+    pageElement('DIV', 'rgba(240, 240, 240, 0.02)', {
+      left: 0, top: 120, right: 1200, bottom: 800, width: 1200, height: 680,
+    }),
+  ], 'rgb(255, 255, 255)')
+  check('transparent wrappers are not surfaces', transform.indexOf('720px') > 0, transform)
+}
+
+// A panel that is on screen but smaller than the pet's minimum standing width
+// is skipped too.
+{
+  const transform = renderOnPage([
+    pageElement('DIV', 'rgb(230, 230, 230)', {
+      left: 1000, top: 300, right: 1040, bottom: 700, width: 40, height: 400,
+    }),
+  ], 'rgb(255, 255, 255)')
+  check('narrow slivers are not surfaces', transform.indexOf('720px') > 0, transform)
+}
+
+// Restore the first environment for the remaining checks.
+globalThis.window = env.window
+globalThis.document = env.document
+
+console.log('')
 console.log('settings surface')
 
 const settingsTree = Settings.render({})
 const slider = findAll(settingsTree, (n) => n.props && n.props.type === 'range')[0]
-const toggle = findAll(settingsTree, (n) => n.props && n.props.type === 'checkbox')[0]
+const toggles = findAll(settingsTree, (n) => n.props && n.props.type === 'checkbox')
 const reset = findAll(settingsTree, (n) => n.props && typeof n.props.onClick === 'function')[0]
-const status = findAll(settingsTree, (n) => n.props && n.props['data-slime-pet-status'])[0]
 
 check('size slider is present and bounded', !!slider && slider.props.min === 32 && slider.props.max === 128,
   slider && JSON.stringify(slider.props))
-check('mouse-through toggle is present and on', !!toggle && toggle.props.checked === true, toggle && toggle.props.checked)
+check('two toggles: mouse-through and rest-on-panels', toggles.length === 2, String(toggles.length))
+check('mouse-through toggle defaults on', toggles[0] && toggles[0].props.checked === true, toggles[0] && toggles[0].props.checked)
+check('rest-on-panels toggle defaults on', toggles[1] && toggles[1].props.checked === true, toggles[1] && toggles[1].props.checked)
 check('reset position button is present', !!reset)
-check('status row reports a level', !!status, status && JSON.stringify(status.props))
+check('settings no longer shows a percentage status row',
+  findAll(settingsTree, (n) => n.props && n.props['data-slime-pet-status']).length === 0)
+
+const toggle = toggles[0]
 
 // Turning mouse-through off from settings persists and flips the behaviour.
 toggle.props.onChange({ target: { checked: false } })

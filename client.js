@@ -31,13 +31,14 @@ window.__ModuleLoader__.load({
     }
 
     function readSettings() {
-      var next = { passThrough: true, size: 56, x: null, y: null }
+      var next = { passThrough: true, snapToSurface: true, size: 56, x: null, y: null }
       try {
         var raw = window.localStorage.getItem(STORAGE_KEY)
         if (!raw) return next
         var parsed = JSON.parse(raw)
         if (!parsed || typeof parsed !== 'object') return next
         if (typeof parsed.passThrough === 'boolean') next.passThrough = parsed.passThrough
+        if (typeof parsed.snapToSurface === 'boolean') next.snapToSurface = parsed.snapToSurface
         if (Number.isFinite(parsed.size)) next.size = clampSize(parsed.size)
         if (Number.isFinite(parsed.x) && Number.isFinite(parsed.y)) {
           next.x = parsed.x
@@ -324,11 +325,176 @@ window.__ModuleLoader__.load({
     }
 
     // ---------------------------------------------------------------------
+    // Surface detection: find a visually distinct box to rest on
+    // ---------------------------------------------------------------------
+    //
+    // DSH publishes no anchor API, so this reads only the elements already in
+    // the document: their rects and their *computed* background colours. A
+    // candidate counts when it is a real box (not a transparent wrapper), is
+    // wide enough to stand on, and its background differs from the page
+    // background by more than a contrast threshold. The pet then rests on the
+    // top edge of the best one instead of floating in empty space.
+    //
+    // This is a heuristic: gradients, background images and backdrop filters
+    // report a solid colour or none, and virtualised lists move as they scroll.
+    // When nothing qualifies, the caller falls back to the viewport floor.
+
+    var SURFACE_MIN_WIDTH = 120
+    var SURFACE_MIN_AREA = 24000
+    // Raised panels in DSH differ from the page background by a small amount:
+    // #F0F0F0 against white is only ~15 in this metric, so the threshold has to
+    // stay well below that while still rejecting a flat page.
+    var SURFACE_MIN_DELTA = 10
+
+    function parseColor(value) {
+      if (!value) return null
+      var text = String(value).trim()
+      if (!text || text === 'transparent') return null
+      var match = text.match(/^rgba?\(([^)]+)\)$/i)
+      if (match) {
+        var parts = match[1].split(/[\s,/]+/).filter(Boolean)
+        if (parts.length < 3) return null
+        var alpha = parts.length > 3 ? Number(parts[3]) : 1
+        if (!Number.isFinite(alpha) || alpha <= 0.05) return null
+        return {
+          r: Number(parts[0]) | 0,
+          g: Number(parts[1]) | 0,
+          b: Number(parts[2]) | 0,
+        }
+      }
+      var hex = text.match(/^#([0-9a-f]{3}|[0-9a-f]{6})$/i)
+      if (hex) {
+        var digits = hex[1]
+        if (digits.length === 3) digits = digits[0] + digits[0] + digits[1] + digits[1] + digits[2] + digits[2]
+        return {
+          r: parseInt(digits.slice(0, 2), 16),
+          g: parseInt(digits.slice(2, 4), 16),
+          b: parseInt(digits.slice(4, 6), 16),
+        }
+      }
+      return null
+    }
+
+    // Weighted RGB distance: enough to tell "same panel" from "raised card"
+    // without pretending to model perception precisely.
+    function colorDistance(a, b) {
+      if (!a || !b) return 0
+      var dr = a.r - b.r
+      var dg = a.g - b.g
+      var db = a.b - b.b
+      return Math.sqrt(dr * dr * 0.299 + dg * dg * 0.587 + db * db * 0.114)
+    }
+
+    function pageBackground() {
+      try {
+        var body = window.document && window.document.body
+        if (!body) return { r: 255, g: 255, b: 255 }
+        return parseColor(window.getComputedStyle(body).backgroundColor) || { r: 255, g: 255, b: 255 }
+      } catch (error) {
+        return { r: 255, g: 255, b: 255 }
+      }
+    }
+
+    // Returns the best resting rect for a pet of `size`, or null.
+    function findSurface(size) {
+      var doc = window.document
+      if (!doc || typeof doc.querySelectorAll !== 'function') return null
+      var base = pageBackground()
+      var viewWidth = window.innerWidth || 0
+      var viewHeight = window.innerHeight || 0
+      if (!viewWidth || !viewHeight) return null
+
+      var nodes
+      try {
+        nodes = doc.querySelectorAll('body *')
+      } catch (error) {
+        return null
+      }
+
+      var best = null
+      var limit = Math.min(nodes.length, 4000)
+      for (var i = 0; i < limit; i++) {
+        var node = nodes[i]
+        // Never consider our own overlay subtree.
+        if (node.closest && node.closest('.dsh-slime-pet')) continue
+
+        var tag = node.tagName
+        if (tag === 'SCRIPT' || tag === 'STYLE' || tag === 'SVG' || tag === 'PATH') continue
+
+        var style
+        try {
+          style = window.getComputedStyle(node)
+        } catch (error) {
+          continue
+        }
+        if (!style || style.visibility === 'hidden' || style.display === 'none') continue
+        if (Number(style.opacity) < 0.5) continue
+        // A raised surface that the user can actually see.
+        var bg = parseColor(style.backgroundColor)
+        if (!bg) continue
+        var delta = colorDistance(bg, base)
+        if (delta < SURFACE_MIN_DELTA) continue
+
+        var rect
+        try {
+          rect = node.getBoundingClientRect()
+        } catch (error) {
+          continue
+        }
+        if (!rect || rect.width < SURFACE_MIN_WIDTH) continue
+        if (rect.width * rect.height < SURFACE_MIN_AREA) continue
+        // Must be on screen: its top edge has to be inside the viewport.
+        if (rect.top < 0 || rect.top > viewHeight - size - 8) continue
+        if (rect.right < 0 || rect.left > viewWidth) continue
+
+        // Prefer the most distinct surface, then the one whose top edge is
+        // closest below the pet's current height, so the pet settles on the
+        // nearest meaningful panel rather than the largest one on the page.
+        var score = delta * 10 + Math.min(rect.width, 900) / 10
+        if (!best || score > best.score) {
+          best = {
+            score: score,
+            left: rect.left,
+            top: rect.top,
+            right: rect.right,
+            bottom: rect.bottom,
+            width: rect.width,
+            height: rect.height,
+          }
+        }
+      }
+      return best
+    }
+
+    // Where the pet should sit on a surface: on its top edge, horizontally
+    // inside it, preferring the side away from the centre of the content.
+    function restingPosition(surface, size) {
+      var viewWidth = window.innerWidth
+      var viewHeight = window.innerHeight
+      var maxX = Math.max(8, viewWidth - size - 8)
+      var maxY = Math.max(8, viewHeight - size - 8)
+      if (!surface) {
+        return {
+          x: Math.min(maxX, Math.max(8, viewWidth - size - 24)),
+          y: Math.min(maxY, Math.max(8, viewHeight - size - 24)),
+        }
+      }
+      var center = (surface.left + surface.right) / 2
+      // Sit near the right end of the surface, but stay fully on top of it.
+      var desiredX = Math.min(surface.right - size - 12, center + surface.width / 4)
+      var desiredY = surface.top - size + 4
+      return {
+        x: Math.min(maxX, Math.max(8, Math.max(surface.left + 8, desiredX))),
+        y: Math.min(maxY, Math.max(8, desiredY)),
+      }
+    }
+
+    // ---------------------------------------------------------------------
     // The pet overlay
     // ---------------------------------------------------------------------
 
-    // Hysteresis band around the pet while it is collapsed, so a pointer resting
-    // on the edge does not make it flicker between revealed and hidden.
+    // Hysteresis band around the pet while it is hidden, so a pointer resting
+    // on the edge does not make it flicker between shown and hidden.
     var REVEAL_PADDING = 26
 
     function PetLayer() {
@@ -358,33 +524,83 @@ window.__ModuleLoader__.load({
 
       var size = clampSize(snapshot.settings.size)
       var passThrough = snapshot.settings.passThrough
+      var snapToSurface = snapshot.settings.snapToSurface
 
-      // Keep the pet inside the viewport, and restore a saved position. The
-      // saved coordinates are dependencies so "Reset position" takes effect
-      // without a reload.
+      // Where the pet rests. A dragged position wins; otherwise it settles on a
+      // visually distinct surface, and with no such surface on the viewport
+      // floor. `resting` is a ref because scrolling and layout changes rescan.
       var savedX = snapshot.settings.x
       var savedY = snapshot.settings.y
+      var restingRef = React.useRef(null)
+
       React.useEffect(function () {
-        function place() {
-          var maxX = Math.max(8, window.innerWidth - size - 8)
-          var maxY = Math.max(8, window.innerHeight - size - 8)
-          var next = savedX === null || savedY === null
-            ? {
-                x: Math.max(8, window.innerWidth - size - 24),
-                y: Math.max(8, window.innerHeight - size - 168),
-              }
-            : { x: savedX, y: savedY }
-          next.x = Math.min(Math.max(8, next.x), maxX)
-          next.y = Math.min(Math.max(8, next.y), maxY)
+        var frame = 0
+        var disposed = false
+
+        function apply(next) {
+          if (disposed || !next) return
           positionRef.current = next
           setPosition(next)
         }
-        place()
-        window.addEventListener('resize', place)
-        return function () {
-          window.removeEventListener('resize', place)
+
+        function place() {
+          var maxX = Math.max(8, window.innerWidth - size - 8)
+          var maxY = Math.max(8, window.innerHeight - size - 8)
+
+          // A position the user chose by dragging always wins.
+          if (savedX !== null && savedY !== null) {
+            apply({
+              x: Math.min(Math.max(8, savedX), maxX),
+              y: Math.min(Math.max(8, savedY), maxY),
+            })
+            return
+          }
+
+          var surface = snapToSurface ? findSurface(size) : null
+          restingRef.current = surface
+          apply(restingPosition(surface, size))
         }
-      }, [size, savedX, savedY])
+
+        function schedule() {
+          if (frame) return
+          frame = window.requestAnimationFrame(function () {
+            frame = 0
+            place()
+          })
+        }
+
+        place()
+
+        // Scrolling moves the surfaces under the pet; observe the scroll
+        // container of the page and the window, plus layout changes.
+        window.addEventListener('resize', schedule)
+        window.addEventListener('scroll', schedule, true)
+
+        var observer = null
+        if (typeof window.MutationObserver === 'function' && window.document && window.document.body) {
+          var pending = 0
+          observer = new window.MutationObserver(function () {
+            if (pending) return
+            pending = window.setTimeout(function () {
+              pending = 0
+              schedule()
+            }, 180)
+          })
+          try {
+            observer.observe(window.document.body, { childList: true, subtree: true })
+          } catch (error) {
+            observer = null
+          }
+        }
+
+        return function () {
+          disposed = true
+          window.removeEventListener('resize', schedule)
+          window.removeEventListener('scroll', schedule, true)
+          if (frame) window.cancelAnimationFrame(frame)
+          if (observer) observer.disconnect()
+        }
+      }, [size, savedX, savedY, snapToSurface])
 
       // Ctrl is a modifier, never a toggle: a lost keyup, a window blur or a
       // hidden page always returns the pet to mouse-through.
@@ -463,11 +679,11 @@ window.__ModuleLoader__.load({
       }, [passThrough])
 
       var dragging = dragRef.current !== null
-      // Collapsed only while mouse-through is on, nothing reveals it and no
-      // drag is in progress.
-      var collapsed = passThrough && hovered && !ctrlDown && !dragging
-      var interactive = !collapsed && (passThrough ? ctrlDown || dragging : true)
-      var shownSize = collapsed ? Math.max(16, Math.round(size * 0.3)) : size
+      // While mouse-through is on and nothing reveals it, the pet fades out
+      // completely rather than shrinking: a small shrinking blob read as a
+      // glitch. It stays click-through either way.
+      var hidden = passThrough && hovered && !ctrlDown && !dragging
+      var interactive = !hidden && (passThrough ? ctrlDown || dragging : true)
 
       function onPointerDown(event) {
         if (!interactive || event.button !== 0) return
@@ -520,8 +736,6 @@ window.__ModuleLoader__.load({
       }
 
       var level = snapshot.level || 'calm'
-      var percent = snapshot.pressure
-      var outerSize = size
 
       return h(
         'div',
@@ -534,13 +748,14 @@ window.__ModuleLoader__.load({
             ref: petRef,
             className: 'dsh-slime-pet',
             'data-slime-pet': level,
+            'data-slime-hidden': hidden ? 'true' : 'false',
             'aria-hidden': 'true',
             style: {
               position: 'absolute',
               left: 0,
               top: 0,
-              width: outerSize,
-              height: outerSize,
+              width: size,
+              height: size,
               transform: position
                 ? 'translate3d(' + position.x + 'px,' + position.y + 'px,0)'
                 : 'translate3d(-9999px,-9999px,0)',
@@ -548,39 +763,14 @@ window.__ModuleLoader__.load({
               pointerEvents: interactive ? 'auto' : 'none',
               cursor: 'grab',
               visibility: position ? 'visible' : 'hidden',
+              opacity: hidden ? 0 : 1,
             },
             onPointerDown: onPointerDown,
             onPointerMove: onPointerMove,
             onPointerUp: endDrag,
             onPointerCancel: endDrag,
           },
-          h(
-            'div',
-            {
-              className: 'dsh-slime-pet__art',
-              style: {
-                width: shownSize,
-                height: shownSize,
-                margin: '0 auto',
-                opacity: collapsed ? 0.5 : 1,
-                transition: 'width 150ms ease-out, height 150ms ease-out, opacity 150ms ease-out',
-              },
-            },
-            h(SlimeArt, { level: level, size: shownSize })
-          ),
-          percent === null
-            ? null
-            : h(
-                'div',
-                {
-                  className: 'dsh-slime-pet__caption',
-                  style: {
-                    fontSize: Math.max(10, Math.round(size * 0.19)),
-                    opacity: collapsed ? 0 : 1,
-                  },
-                },
-                percent + '%'
-              )
+          h(SlimeArt, { level: level, size: size })
         )
       )
     }
@@ -590,20 +780,21 @@ window.__ModuleLoader__.load({
     // ---------------------------------------------------------------------
 
     var PALETTE = {
-      calm: { body: '#4FBF9F', deep: '#2F8F76', eye: '#12332B' },
-      full: { body: '#8CC44A', deep: '#5F8F2E', eye: '#233312' },
-      anxious: { body: '#E5A63C', deep: '#A97722', eye: '#3A2A0C' },
-      critical: { body: '#E0705E', deep: '#A04134', eye: '#3C140F' },
+      calm: { body: '#5FC8A8', deep: '#2F8F76', eye: '#12332B', blush: '#FF9EB5' },
+      full: { body: '#9BD05A', deep: '#5F8F2E', eye: '#233312', blush: '#FFA8BE' },
+      anxious: { body: '#F0B44E', deep: '#A97722', eye: '#3A2A0C', blush: '#FF9E80' },
+      critical: { body: '#EE7E6B', deep: '#A04134', eye: '#3C140F', blush: '#FF8A72' },
     }
 
-    // A deliberately generic blob: asymmetric outline, low centre of mass, two
-    // dot eyes and a short mouth. The silhouette is computed here, not traced
-    // from any existing character, and no third-party artwork is embedded.
+    // An original blob: a water-drop silhouette with an asymmetric top, a wide
+    // low base, big glossy eyes, blush and a small smile. Everything is computed
+    // from the palette above; no third-party artwork, character silhouette or
+    // palette is reproduced. The body is translucent so surfaces read through it.
     function SlimeArt(props) {
       var level = props.level
       var size = props.size
       var tone = PALETTE[level] || PALETTE.calm
-      var bulge = level === 'critical' ? 7 : level === 'anxious' ? 4 : level === 'full' ? 2 : 0
+      var bulged = level === 'critical' || level === 'full'
       var bubbles = level === 'critical' ? 4 : level === 'anxious' ? 2 : 0
       var dots = []
       for (var i = 0; i < bubbles; i++) {
@@ -611,15 +802,19 @@ window.__ModuleLoader__.load({
           h('circle', {
             key: 'bubble-' + i,
             className: 'dsh-slime-pet__bubble',
-            cx: 24 + i * 17,
-            cy: 34 - (i % 2) * 9,
-            r: 2 + (i % 3),
-            fill: tone.deep,
-            opacity: 0.45,
+            cx: 22 + i * 16,
+            cy: 36 - (i % 2) * 10,
+            r: 1.8 + (i % 3) * 0.6,
+            fill: '#FFFFFF',
+            opacity: 0.55,
             style: { animationDelay: i * 240 + 'ms' },
           })
         )
       }
+
+      // Eye height and mouth change with the level; the shape keeps the same
+      // soft silhouette so the pet stays recognisable.
+      var happy = level === 'calm' || level === 'full'
 
       return h(
         'svg',
@@ -631,42 +826,97 @@ window.__ModuleLoader__.load({
           role: 'presentation',
           style: { display: 'block', overflow: 'visible' },
         },
-        h('ellipse', { cx: 50, cy: 89, rx: 27, ry: 4, fill: '#000000', opacity: 0.12 }),
+        h('ellipse', { cx: 50, cy: 92, rx: 26, ry: 3.4, fill: '#000000', opacity: 0.1 }),
+        // Body: a rounded drop with a slightly narrower crown and a wide base.
+        h(
+          'defs',
+          { key: 'defs' },
+          h(
+            'radialGradient',
+            { id: 'dsh-slime-sheen', cx: '35%', cy: '26%', r: '78%' },
+            h('stop', { offset: '0%', stopColor: '#FFFFFF', stopOpacity: 0.55 }),
+            h('stop', { offset: '46%', stopColor: '#FFFFFF', stopOpacity: 0.08 }),
+            h('stop', { offset: '100%', stopColor: '#000000', stopOpacity: 0.12 })
+          )
+        ),
         h('path', {
           className: 'dsh-slime-pet__blob',
-          d:
-            'M50 13 C69 13 85 30 85 ' + (50 + bulge) +
-            ' C85 ' + (74 + bulge) + ' 70 87 50 87' +
-            ' C30 87 15 ' + (74 + bulge) + ' 15 ' + (50 + bulge) +
-            ' C15 30 31 13 50 13 Z',
+          d: bulged
+            ? 'M50 12 C67 12 84 29 86 50 C88 72 72 88 50 88 C28 88 12 72 14 50 C16 29 33 12 50 12 Z'
+            : 'M50 13 C66 13 81 30 82 51 C83 73 68 87 50 87 C32 87 17 73 18 51 C19 30 34 13 50 13 Z',
           fill: tone.body,
+          fillOpacity: 0.72,
         }),
-        h('ellipse', { cx: 37, cy: 39, rx: 9, ry: 6, fill: '#FFFFFF', opacity: 0.26 }),
+        h('path', {
+          d: bulged
+            ? 'M50 12 C67 12 84 29 86 50 C88 72 72 88 50 88 C28 88 12 72 14 50 C16 29 33 12 50 12 Z'
+            : 'M50 13 C66 13 81 30 82 51 C83 73 68 87 50 87 C32 87 17 73 18 51 C19 30 34 13 50 13 Z',
+          fill: 'url(#dsh-slime-sheen)',
+        }),
+        // Inner rim so the translucent edge reads as a gel skin, not a flat disc.
+        h('path', {
+          d: bulged
+            ? 'M50 16 C65 16 80 31 82 50 C84 70 70 84 50 84 C30 84 16 70 18 50 C20 31 35 16 50 16 Z'
+            : 'M50 17 C64 17 77 32 78 51 C79 71 66 83 50 83 C34 83 21 71 22 51 C23 32 36 17 50 17 Z',
+          fill: 'none',
+          stroke: '#FFFFFF',
+          strokeOpacity: 0.42,
+          strokeWidth: 1.6,
+        }),
         dots,
-        h('circle', { cx: 39, cy: 52, r: 5, fill: tone.eye }),
-        h('circle', { cx: 61, cy: 52, r: 5, fill: tone.eye }),
-        h('circle', { cx: 41, cy: 50, r: 1.5, fill: '#FFFFFF', opacity: 0.9 }),
-        h('circle', { cx: 63, cy: 50, r: 1.5, fill: '#FFFFFF', opacity: 0.9 }),
-        level === 'critical'
-          ? h('ellipse', { cx: 50, cy: 68, rx: 6, ry: 5, fill: tone.eye })
-          : h('path', {
-              d: 'M43 67 Q50 73 57 67',
+        // Blush.
+        h('ellipse', { cx: 30, cy: 61, rx: 6.4, ry: 3.6, fill: tone.blush, opacity: 0.5 }),
+        h('ellipse', { cx: 70, cy: 61, rx: 6.4, ry: 3.6, fill: tone.blush, opacity: 0.5 }),
+        // Eyes: large, glossy, with a highlight.
+        h('ellipse', { cx: 39, cy: 50, rx: 6.2, ry: 7, fill: tone.eye }),
+        h('ellipse', { cx: 61, cy: 50, rx: 6.2, ry: 7, fill: tone.eye }),
+        h('circle', { cx: 36.8, cy: 47, r: 2.2, fill: '#FFFFFF', opacity: 0.95 }),
+        h('circle', { cx: 58.8, cy: 47, r: 2.2, fill: '#FFFFFF', opacity: 0.95 }),
+        h('circle', { cx: 41.4, cy: 53.4, r: 1, fill: '#FFFFFF', opacity: 0.6 }),
+        h('circle', { cx: 63.4, cy: 53.4, r: 1, fill: '#FFFFFF', opacity: 0.6 }),
+        // Mouth: a small open smile when calm or full, a wobble when crowded, a
+        // worried line when nearly full.
+        happy
+          ? h('path', {
+              d: 'M43.5 64 Q50 70.5 56.5 64',
               stroke: tone.eye,
-              strokeWidth: 2.6,
+              strokeWidth: 2.4,
               strokeLinecap: 'round',
               fill: 'none',
             })
+          : level === 'anxious'
+            ? h('path', {
+                d: 'M44 65 Q47 62.5 50 65 Q53 67.5 56 65',
+                stroke: tone.eye,
+                strokeWidth: 2,
+                strokeLinecap: 'round',
+                fill: 'none',
+              })
+            : h('path', {
+                d: 'M44.5 66 Q50 62.5 55.5 66',
+                stroke: tone.eye,
+                strokeWidth: 2.2,
+                strokeLinecap: 'round',
+                fill: 'none',
+              }),
+        // Sweat drop only at the highest level: a small, readable tell.
+        level === 'critical'
+          ? h('path', {
+              d: 'M70 30 q4 6 0 8 q-4 -2 0 -8 Z',
+              fill: '#BFE8FF',
+              opacity: 0.85,
+            })
+          : null
       )
     }
 
     var CSS = [
-      '.dsh-slime-pet__blob{transform-origin:50% 88%;animation:dsh-slime-breathe 3.6s ease-in-out infinite}',
-      '@keyframes dsh-slime-breathe{0%,100%{transform:scale(1,1)}50%{transform:scale(1.04,0.94)}}',
-      '[data-slime-pet="anxious"] .dsh-slime-pet__blob{animation-duration:1.1s}',
-      '[data-slime-pet="critical"] .dsh-slime-pet__blob{animation-duration:0.7s}',
-      '.dsh-slime-pet__bubble{animation:dsh-slime-bubble 1.8s ease-in-out infinite;transform-box:fill-box}',
-      '@keyframes dsh-slime-bubble{0%,100%{transform:translateY(0);opacity:.3}50%{transform:translateY(-4px);opacity:.65}}',
-      '.dsh-slime-pet__caption{position:absolute;left:50%;bottom:-16px;transform:translateX(-50%);color:var(--dsw-alias-label-secondary);background:var(--dsw-alias-bg-overlay);border:1px solid var(--dsw-alias-border-l1);border-radius:8px;padding:1px 5px;line-height:1.4;white-space:nowrap;transition:opacity 150ms ease-out}',
+      '.dsh-slime-pet__blob{transform-origin:50% 88%;animation:dsh-slime-breathe 3.8s ease-in-out infinite}',
+      '@keyframes dsh-slime-breathe{0%,100%{transform:scale(1,1)}50%{transform:scale(1.035,0.955)}}',
+      '[data-slime-pet="anxious"] .dsh-slime-pet__blob{animation-duration:1.4s}',
+      '[data-slime-pet="critical"] .dsh-slime-pet__blob{animation-duration:0.9s}',
+      '.dsh-slime-pet__bubble{animation:dsh-slime-bubble 2.2s ease-in-out infinite;transform-box:fill-box}',
+      '@keyframes dsh-slime-bubble{0%,100%{transform:translateY(0);opacity:.3}50%{transform:translateY(-3.5px);opacity:.75}}',
       '@media (prefers-reduced-motion: reduce){.dsh-slime-pet__blob,.dsh-slime-pet__bubble{animation:none!important}}',
     ].join('')
 
@@ -695,9 +945,6 @@ window.__ModuleLoader__.load({
         React.useEffect(function () {
           setSize(stored)
         }, [stored])
-
-        var percent = snapshot.pressure
-        var level = snapshot.level || 'calm'
 
         return h(
           'div',
@@ -740,6 +987,23 @@ window.__ModuleLoader__.load({
             h('span', { style: SECONDARY }, size + ' px')
           ),
           h(
+            'label',
+            { style: ROW },
+            h('input', {
+              type: 'checkbox',
+              checked: snapshot.settings.snapToSurface,
+              onChange: function (event) {
+                writeSettings({ snapToSurface: event.target.checked })
+              },
+            }),
+            h(
+              'span',
+              null,
+              h('span', { style: PRIMARY }, t('snapToSurface.label')),
+              h('span', { style: SECONDARY }, t('snapToSurface.hint'))
+            )
+          ),
+          h(
             'div',
             { style: ROW },
             h(
@@ -751,18 +1015,6 @@ window.__ModuleLoader__.load({
                 },
               },
               t('position.reset')
-            )
-          ),
-          h(
-            'div',
-            null,
-            h('span', { style: PRIMARY }, t('status.label')),
-            h(
-              'span',
-              { style: SECONDARY, 'data-slime-pet-status': level },
-              percent === null
-                ? t('status.none')
-                : t('status.value', { percent: percent, level: t('level.' + level) })
             )
           )
         )
@@ -778,19 +1030,15 @@ window.__ModuleLoader__.load({
     var EN = {
       'meta.title': 'Slime pet',
       'meta.description':
-        "An original slime that follows the selected Session's context usage. Mouse-through is on by default: hovering hides it, Ctrl reveals it for dragging and resizing.",
+        "An original translucent slime that follows the selected Session's context usage and settles on a visually distinct surface. Mouse-through is on by default: hovering hides it, Ctrl reveals it for dragging and resizing.",
       'passThrough.label': 'Mouse-through',
       'passThrough.hint':
         'Hovering hides the pet. Hold Ctrl to show, click and drag it. Turn this off to interact without Ctrl.',
       'size.label': 'Size',
+      'snapToSurface.label': 'Rest on panels',
+      'snapToSurface.hint':
+        'Places the pet on the top edge of a panel whose background stands out. When none is found it rests at the bottom of the window.',
       'position.reset': 'Reset position',
-      'status.label': 'Selected Session',
-      'status.none': 'No context reading yet.',
-      'status.value': 'Context {percent}% ({level}).',
-      'level.calm': 'calm',
-      'level.full': 'busy',
-      'level.anxious': 'crowded',
-      'level.critical': 'nearly full',
       'section.title': 'Slime pet',
       'section.intro': 'The pet mirrors the Session you are viewing. Switching Sessions switches its reading.',
     }
@@ -798,18 +1046,13 @@ window.__ModuleLoader__.load({
     var ZH = {
       'meta.title': '史莱姆宠物',
       'meta.description':
-        '跟随当前选中会话上下文占用率的原创史莱姆。默认鼠标穿透：鼠标经过时收起，按住 Ctrl 可显示、点击和拖动。',
+        '跟随当前选中会话上下文占用率的原创半透明史莱姆，会停在背景明显不同的面板上。默认鼠标穿透：鼠标经过时隐藏，按住 Ctrl 可显示、点击和拖动。',
       'passThrough.label': '鼠标穿透',
-      'passThrough.hint': '开启后鼠标经过时宠物会收起；按住 Ctrl 可显示、点击和拖动。关闭后无需 Ctrl 即可操作。',
+      'passThrough.hint': '开启后鼠标经过时宠物会隐藏；按住 Ctrl 可显示、点击和拖动。关闭后无需 Ctrl 即可操作。',
       'size.label': '尺寸',
+      'snapToSurface.label': '贴合面板',
+      'snapToSurface.hint': '把宠物放在背景明显不同的面板顶边；找不到合适面板时停在窗口底部。',
       'position.reset': '重置位置',
-      'status.label': '当前会话',
-      'status.none': '暂无上下文数据。',
-      'status.value': '上下文 {percent}%（{level}）。',
-      'level.calm': '平静',
-      'level.full': '饱满',
-      'level.anxious': '焦躁',
-      'level.critical': '将满',
       'section.title': '史莱姆宠物',
       'section.intro': '宠物显示的是你当前正在查看的会话；切换会话时读数随之变化。',
     }

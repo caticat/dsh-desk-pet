@@ -1,27 +1,30 @@
 # dsh-slime-pet
 
 An original slime desktop pet for the **DeepSeek Harness** Web GUI. It mirrors the
-context usage of the Session you are currently viewing and never gets in the way of
-the interface.
+context usage of the Session you are currently viewing, rests on your panels, and
+never gets in the way of the interface.
 
 > The slime artwork is drawn procedurally in SVG inside this package. No sprites,
 > videos, sounds or designs from any game or other pet plugin are used.
 
 ## What it does
 
-- Shows the selected Session's context occupancy as a percentage under the pet.
-- Changes the pet's shape, colour, motion and face across four levels:
+- Shows the selected Session's context occupancy **through the pet alone** — no
+  percentage text, no caption, no popover.
+- Changes the pet's shape, colour, eyes, blush, mouth and motion across four levels:
 
   | Occupancy | Level | Look |
   |---|---|---|
-  | below 30%, or no reading yet | calm | slow breathing, translucent green |
-  | 30–59% | busy | slightly fuller, green |
+  | below 30%, or no reading yet | calm | slow breathing, translucent mint |
+  | 30–59% | busy | fuller body, green |
   | 60–84% | crowded | faster wobble, amber, small bubbles |
-  | 85% and above | nearly full | swollen, red, open mouth, denser bubbles |
+  | 85% and above | nearly full | swollen, coral, worried mouth, sweat drop |
 
 - Follows the Session you switch to. It does **not** keep showing the last Session
   that happened to be busy: the reading is bound to the Conversation that is on
   screen, and switching Sessions resets the reading before the new one arrives.
+- Rests on a panel. The pet sits on the top edge of a panel whose background stands
+  out from the page, and falls back to the window floor when nothing qualifies.
 
 ## Mouse-through, on by default
 
@@ -29,12 +32,25 @@ The pet must never steal a click from the app, so it has two explicit modes:
 
 | Mouse-through | Ctrl | Behaviour |
 |---|---|---|
-| on (default) | released | The pet ignores the pointer. Moving the pointer onto it collapses it to a small faded blob. |
+| on (default) | released | The pet ignores the pointer. Moving the pointer onto it fades it out completely. |
 | on | held | The pet appears and behaves normally: hover, drag, click. |
 | off | either | Same as the Ctrl state, with no modifier required. |
 
-Releasing Ctrl, switching window focus or hiding the page always returns the pet to
-mouse-through, so a lost key-up cannot leave it clickable.
+Fading out rather than shrinking keeps the interaction calm: a shrunken blob reads as
+a rendering glitch. Releasing Ctrl, switching window focus or hiding the page always
+returns the pet to mouse-through, so a lost key-up cannot leave it clickable.
+
+## Resting on a surface
+
+When **Rest on panels** is on (the default) the pet looks for a panel whose computed
+background differs from the page background, is wide enough to stand on, and is on
+screen. It settles on that panel's top edge, and rescans as the page scrolls or
+re-lays out. If nothing qualifies it rests at the window floor.
+
+This is a heuristic, not a layout contract: DSH publishes no anchor or colour API for
+page content, so gradients, background images and backdrop filters report a solid
+colour or none. Dragging the pet stores an explicit position, which always wins over
+detection; **Reset position** returns it to detection.
 
 ## Install
 
@@ -49,10 +65,8 @@ Requires DSH `^0.3.0-rc.2`.
 
 - **Mouse-through** — the switch described above.
 - **Size** — 32–128 px, keyboard operable slider.
-- **Reset position** — returns the pet to the bottom-right corner.
-- **Selected Session** — current percentage and level, with no animation-only states.
-
-The pet also shows this in a compact caption under the blob.
+- **Rest on panels** — the surface detection above.
+- **Reset position** — clears the dragged position and resumes detection.
 
 ## Where it lives
 
@@ -64,12 +78,25 @@ Registers three Client entries and nothing else:
 | `conversation.composer.dock` | a renderless probe supplying the Session the Conversation is showing |
 | `settings.section` | the **Slime pet** settings page |
 
+## Develop
+
+```sh
+node smoke.mjs      # 59 headless checks: pointer modes, levels, surfaces, settings
+node --check client.js
+```
+
+`smoke.mjs` loads `client.js` against a small React and DOM stand-in, so it runs
+without a browser. It is not a substitute for looking at the page.
+
 ## Data and privacy
 
 - Reads the existing `contextPressure` projection (`pressureTokens` / `contextWindow`)
   of one Session: the selected one.
+- Surface detection reads only `getBoundingClientRect()` and the computed
+  `background-color` of elements already in the page. Nothing is uploaded.
 - Adds no model request, tool, prompt section or Session event.
-- Preferences (pointer mode, size, position) live in this origin's `localStorage`.
+- Preferences (pointer mode, panel detection, size, position) live in this origin's
+  `localStorage`.
 - Nothing is sent anywhere.
 
 ## Limits
@@ -77,11 +104,11 @@ Registers three Client entries and nothing else:
 - The reading is the most recent recorded request's prompt size against the route's
   context window, not a live counter of the draft. A Session with no recorded request
   yet reads as 0% (calm), per design.
-- The pet stays where you drag it. It does not scan the page for visually distinct
-  panels to sit on: DSH exposes no stable anchor or colour contract for page content,
-  and pixel-sniffing the DOM would break on scrolling, themes and virtualised lists.
-  A future version can use a real anchor API if one is published.
-- The percentage appears only while a Session is selected.
+- Surface detection is a heuristic, as described above: gradients, images and
+  backdrop-filtered panels are invisible to it, and it re-scores on scroll and DOM
+  changes rather than tracking a specific element.
+- The pet is decorative: it has no focusable controls, exposes no text, and is
+  `aria-hidden`. Its settings page carries the only textual readout.
 
 ## Licence
 
