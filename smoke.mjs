@@ -934,6 +934,25 @@ function throwTo(setup, toX, toY, opts) {
 }
 
 {
+  // A runaway animation loop would freeze the page. Prove the flight terminates:
+  // the frame queue must drain on its own, well inside the step cap.
+  const setup = mountForDrag(CARD, EDITOR)
+  throwTo(setup, 900, 120)
+  const steps = setup.env.runFrames(2000)
+  check('the flight loop terminates instead of spinning forever', steps > 0 && steps < 2000, String(steps))
+  check('no animation frames are left pending after landing', setup.env.frames.length === 0,
+    String(setup.env.frames.length))
+}
+
+{
+  // The same must hold for a plain drop and for a throw into the far edge.
+  const drop = mountForDrag(CARD, EDITOR)
+  throwTo(drop, 400, 560, { holdMs: 400 })
+  const dropSteps = drop.env.runFrames(2000)
+  check('a drop also terminates', dropSteps > 0 && dropSteps < 2000, String(dropSteps))
+}
+
+{
   // With reduced motion the pet is placed directly, with no flight.
   const local = makeEnv()
   local.storage.set('dsh-desk-pet.settings', JSON.stringify({}))

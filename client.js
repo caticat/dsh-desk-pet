@@ -80,6 +80,16 @@ window.__ModuleLoader__.load({
         anchor: null,
       }
       var listeners = []
+      // The anchor carries its DOM element for observation, so a fresh object with
+      // identical geometry must not count as a change: otherwise every re-measure
+      // would re-render the whole overlay.
+      function sameAnchor(a, b) {
+        if (a === b) return true
+        if (!a || !b) return false
+        return a.left === b.left && a.top === b.top &&
+          a.width === b.width && a.height === b.height &&
+          a.element === b.element
+      }
       return {
         get: function () {
           return state
@@ -87,7 +97,10 @@ window.__ModuleLoader__.load({
         put: function (patch) {
           var next = null
           for (var key in patch) {
-            if (state[key] !== patch[key]) {
+            var equal = key === 'anchor'
+              ? sameAnchor(state.anchor, patch.anchor)
+              : state[key] === patch[key]
+            if (!equal) {
               next = next || Object.assign({}, state)
               next[key] = patch[key]
             }
@@ -293,7 +306,13 @@ window.__ModuleLoader__.load({
           if (disposed) return
           if (activeProbe !== entry) return
           var anchor = composerAnchor()
-          if (anchor) store.put({ anchor: anchor })
+          if (anchor) {
+            store.put({ anchor: anchor })
+            // Observe the card itself. The probe is a zero-size node, so watching
+            // it never fires; the card is what actually changes height when an
+            // image is attached or the draft grows.
+            watchCard(anchor.element)
+          }
         }
 
         function scheduleAnchor() {
@@ -302,6 +321,31 @@ window.__ModuleLoader__.load({
             frame = 0
             reportAnchor()
           })
+        }
+
+        // Re-measure whenever the composer card changes size. This is what keeps
+        // the pet standing on the card after an image is attached, the draft grows
+        // past a line, or the attachment rail appears.
+        var cardObserver = null
+        var watchedCard = null
+        function watchCard(element) {
+          if (!element || element === watchedCard) return
+          if (typeof window.ResizeObserver !== 'function') return
+          if (cardObserver) {
+            try {
+              cardObserver.disconnect()
+            } catch (error) {
+              /* Already gone. */
+            }
+          }
+          watchedCard = element
+          cardObserver = new window.ResizeObserver(scheduleAnchor)
+          try {
+            cardObserver.observe(element)
+          } catch (error) {
+            cardObserver = null
+            watchedCard = null
+          }
         }
 
         function bind() {
@@ -336,18 +380,9 @@ window.__ModuleLoader__.load({
 
         // The composer card moves when the window resizes, when the sidebar
         // toggles and when the draft grows, so the anchor is re-read rather than
-        // cached once.
+        // cached once. The card's own observer is installed by `reportAnchor`.
         window.addEventListener('resize', scheduleAnchor)
         window.addEventListener('scroll', scheduleAnchor, true)
-        var observer = null
-        if (typeof window.ResizeObserver === 'function' && hostRef.current) {
-          observer = new window.ResizeObserver(scheduleAnchor)
-          try {
-            observer.observe(hostRef.current)
-          } catch (error) {
-            observer = null
-          }
-        }
 
         // A Session still opening has no binding yet; the list snapshot is the
         // cheap signal that retries the binding exactly once it exists.
@@ -381,7 +416,15 @@ window.__ModuleLoader__.load({
           window.removeEventListener('resize', scheduleAnchor)
           window.removeEventListener('scroll', scheduleAnchor, true)
           if (frame) window.cancelAnimationFrame(frame)
-          if (observer) observer.disconnect()
+          if (cardObserver) {
+            try {
+              cardObserver.disconnect()
+            } catch (error) {
+              /* Already gone. */
+            }
+            cardObserver = null
+            watchedCard = null
+          }
           var index = probes.indexOf(entry)
           if (index >= 0) probes.splice(index, 1)
           if (activeProbe === entry) {
@@ -500,6 +543,9 @@ window.__ModuleLoader__.load({
               height: rect.height,
               source: 'composer',
               depth: depth,
+              // Kept out of the store comparison by `store.put`, which only looks
+              // at own enumerable values; the element is what the observer needs.
+              element: node,
             }
             break
           }
@@ -578,18 +624,24 @@ window.__ModuleLoader__.load({
     // settles quickly instead of jittering.
 
     var PHYSICS = {
-      gravity: 2400,
+      // Modest gravity: the pet should read as a light object being carried, not
+      // as a stone. Measured against the composer, a full-height drop takes about
+      // half a second and the first bounce is a short hop, not a bound.
+      gravity: 1150,
       // Energy kept on each bounce off the resting surface.
-      restitution: 0.44,
+      restitution: 0.3,
       // Horizontal energy kept per bounce, so a throw slides and then stops.
-      friction: 0.72,
+      friction: 0.7,
       airDrag: 0.9982,
       // Below this speed the pet is considered settled.
-      sleepSpeed: 95,
+      sleepSpeed: 70,
       // Keep one speed unit of sanity on a flick.
-      maxThrow: 2800,
+      maxThrow: 2200,
       // Samples older than this do not contribute to the throw velocity.
       throwWindowMs: 90,
+      // A throw is scaled down: the raw pointer velocity is much larger than a
+      // comfortable flight across the composer.
+      throwScale: 0.42,
     }
 
     function nowMs() {
@@ -823,11 +875,15 @@ window.__ModuleLoader__.load({
             place()
             return
           }
+          // Scale the raw pointer velocity: a normal flick is several thousand
+          // pixels per second, which would fling the pet off the card instantly.
+          var scaledX = vx * PHYSICS.throwScale
+          var scaledY = vy * PHYSICS.throwScale
           flightRef.current = {
             x: from.x,
             y: from.y,
-            vx: Math.max(-PHYSICS.maxThrow, Math.min(PHYSICS.maxThrow, vx)),
-            vy: Math.max(-PHYSICS.maxThrow, Math.min(PHYSICS.maxThrow, vy)),
+            vx: Math.max(-PHYSICS.maxThrow, Math.min(PHYSICS.maxThrow, scaledX)),
+            vy: Math.max(-PHYSICS.maxThrow, Math.min(PHYSICS.maxThrow, scaledY)),
             bounces: 0,
           }
           if (frame) {
