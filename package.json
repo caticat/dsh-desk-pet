@@ -1,0 +1,57 @@
+{
+  "name": "dsh-slime-pet",
+  "version": "0.1.0",
+  "description": "An original slime desktop pet for DeepSeek Harness that mirrors the selected Session's context pressure and never blocks the UI.",
+  "type": "module",
+  "author": "caticat",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/caticat/dsh-slime-pet.git"
+  },
+  "homepage": "https://github.com/caticat/dsh-slime-pet#readme",
+  "bugs": {
+    "url": "https://github.com/caticat/dsh-slime-pet/issues"
+  },
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": [
+    "index.js",
+    "client.js",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "icon.svg",
+    "smoke.mjs",
+    "README.md",
+    "LICENSE"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true
+    }
+  },
+  "engines": {
+    "dsh": "^0.3.0-rc.2",
+    "node": ">=20"
+  },
+  "scripts": {
+    "check": "node --check client.js && node --check index.js",
+    "test": "node smoke.mjs"
+  },
+  "keywords": [
+    "deepseek-harness",
+    "dsh",
+    "dsh-plugin",
+    "desktop-pet",
+    "slime",
+    "context-meter"
+  ]
+}

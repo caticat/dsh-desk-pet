@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Slime pet",
+    "description": "An original slime drawn in the page that mirrors the selected Session's context usage. Mouse-through is on by default: hovering hides it, Ctrl reveals it for dragging and resizing. Add it from Plugins, then open Settings and pick Slime pet to change the size, the pointer mode, or reset the position. The pet reads only the selected Session's context pressure; it adds no model request, tool or Session event."
+  }
+}
