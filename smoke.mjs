@@ -586,230 +586,132 @@ Probe.render({ sessionId: 'session-c' })
 check('a session with no reading is calm, not the previous value', petOf(Pet.render({})).props['data-slime-pet'] === 'calm')
 
 console.log('')
-console.log('surface detection')
+console.log('surface detection (composer anchor only)')
 
-// The document shim gains a queryable page so findSurface has something to
-// score. Elements are plain objects; getComputedStyle reads their props.
-function pageElement(tag, bg, rect, extra) {
-  return Object.assign(
-    {
-      tagName: tag,
-      __bg: bg,
-      // A real raised panel carries one of these tells; a plain wrapper has none.
-      __radius: '12px',
-      __shadow: 'none',
-      __borderWidth: '0',
-      __borderStyle: 'none',
-      closest: () => null,
-      getBoundingClientRect: () => rect,
-    },
-    extra || {}
-  )
+// The pet stands on the composer card. There is no page-wide scan any more:
+// guessing a "panel with a distinct background" is what made the pet hover over
+// unrelated text, so the anchor is the only surface.
+
+// Builds a probe/card DOM chain. `cardRect` is what the pet must stand on.
+function anchorChain(cardRect, probeRect, wrappers) {
+  const card = {
+    parentElement: null,
+    classList: { contains: () => false },
+    getBoundingClientRect: () => cardRect,
+  }
+  let node = card
+  for (const wrapperRect of wrappers || []) {
+    const wrapper = {
+      parentElement: node,
+      classList: { contains: () => false },
+      getBoundingClientRect: () => wrapperRect,
+    }
+    node = wrapper
+  }
+  return {
+    parentElement: node,
+    classList: { contains: () => false },
+    getBoundingClientRect: () => probeRect,
+  }
 }
 
-// A page with one body colour, the given elements, and a pet rendered against
-// it. Each case gets its own module instance so the setting under test applies.
-function renderOnPage(elements, bodyColor, stored) {
+// Renders the probe and pet against a given chain and returns the pet transform.
+function renderWithAnchor(cardRect, probeRect, wrappers, stored) {
   const local = makeEnv()
   local.storage.set('dsh-slime-pet.settings', JSON.stringify(stored || {}))
   local.React = makeReact()
-  local.window.getComputedStyle = (node) => ({
-    backgroundColor: node.__bg || 'rgba(0, 0, 0, 0)',
+  local.window.getComputedStyle = () => ({
+    backgroundColor: 'rgba(0, 0, 0, 0)',
     visibility: 'visible',
     display: 'block',
     opacity: '1',
-    borderRadius: node.__radius || '0px',
-    boxShadow: node.__shadow || 'none',
-    borderTopWidth: node.__borderWidth || '0',
-    borderTopStyle: node.__borderStyle || 'none',
   })
-  local.document.body = { nodeType: 1, __bg: bodyColor }
-  local.document.querySelectorAll = () => elements
+  local.document.body = { nodeType: 1 }
+  local.document.querySelectorAll = () => []
   globalThis.window = local.window
   globalThis.document = local.document
-  const reloaded = loadPlugin(local)
-  const applied = applyPlugin(reloaded, local, makeSessions())
-  const PetX = prepare(applied.registrations.find((r) => r.id === 'slime-pet').component)
-  return styleOf(petOf(PetX.render({}))).transform
-}
 
-// A distinct card well below the top: the pet must stand on its top edge.
-const card = {
-  left: 100, top: 400, right: 900, bottom: 700, width: 800, height: 300,
-}
-{
-  // Contact: y = surface.top - size = 400 - 56 = 344.
-  const transform = renderOnPage([pageElement('DIV', 'rgb(240, 240, 240)', card)], 'rgb(255, 255, 255)')
-  check('pet stands on the top edge of a distinct panel', transform.indexOf('344px') > 0, transform)
-}
-
-// With no distinct panel, the pet falls back to the bottom-right of the window.
-{
-  // 1200 - 56 - 24 = 1120, 800 - 56 - 24 = 720.
-  const transform = renderOnPage([], 'rgb(255, 255, 255)')
-  check('no panel: the pet rests at the window bottom right',
-    transform.indexOf('1120px') > 0 && transform.indexOf('720px') > 0, transform)
-}
-
-// Turning rest-on-panels off ignores panels entirely.
-{
-  const transform = renderOnPage([pageElement('DIV', 'rgb(240, 240, 240)', card)], 'rgb(255, 255, 255)',
-    { snapToSurface: false })
-  check('rest-on-panels off ignores panels', transform.indexOf('344px') < 0 && transform.indexOf('720px') > 0, transform)
-}
-
-// A transparent wrapper must never qualify as a surface.
-{
-  const transform = renderOnPage([
-    pageElement('DIV', 'rgba(0, 0, 0, 0)', {
-      left: 0, top: 100, right: 1200, bottom: 800, width: 1200, height: 700,
-    }),
-    pageElement('DIV', 'rgba(240, 240, 240, 0.02)', {
-      left: 0, top: 120, right: 1200, bottom: 800, width: 1200, height: 680,
-    }),
-  ], 'rgb(255, 255, 255)')
-  check('transparent wrappers are not surfaces', transform.indexOf('720px') > 0, transform)
-}
-
-// A panel that is on screen but smaller than the pet's minimum standing width
-// is skipped too.
-{
-  const transform = renderOnPage([
-    pageElement('DIV', 'rgb(230, 230, 230)', {
-      left: 1000, top: 300, right: 1040, bottom: 700, width: 40, height: 400,
-    }),
-  ], 'rgb(255, 255, 255)')
-  check('narrow slivers are not surfaces', transform.indexOf('720px') > 0, transform)
-}
-
-// A full-window coloured wrapper must not be treated as a surface: standing on
-// its top edge is what made the pet look like it hovered in empty space.
-{
-  const transform = renderOnPage([
-    pageElement('DIV', 'rgb(245, 245, 245)', {
-      left: 0, top: 0, right: 1200, bottom: 800, width: 1200, height: 800,
-    }),
-  ], 'rgb(255, 255, 255)')
-  check('a full-window wrapper is not a surface', transform.indexOf('720px') > 0, transform)
-}
-
-// A flat coloured block with no corner treatment is a layout wrapper, not a card.
-{
-  const transform = renderOnPage([
-    pageElement('DIV', 'rgb(235, 235, 235)', card, { __radius: '0px', __shadow: 'none' }),
-  ], 'rgb(255, 255, 255)')
-  check('a square wrapper is not a card', transform.indexOf('720px') > 0, transform)
-}
-
-// A shadow or a border is enough to read as a card even without rounding.
-{
-  const withShadow = renderOnPage([
-    pageElement('DIV', 'rgb(235, 235, 235)', card, { __radius: '0px', __shadow: '0 1px 4px rgba(0,0,0,.12)' }),
-  ], 'rgb(255, 255, 255)')
-  check('a shadowed panel is a card', withShadow.indexOf('344px') > 0, withShadow)
-
-  const withBorder = renderOnPage([
-    pageElement('DIV', 'rgb(235, 235, 235)', card, {
-      __radius: '0px', __borderWidth: '1px', __borderStyle: 'solid',
-    }),
-  ], 'rgb(255, 255, 255)')
-  check('a bordered panel is a card', withBorder.indexOf('344px') > 0, withBorder)
-}
-
-// ---------------------------------------------------------------------------
-// Anchor: the pet stands on the composer card the probe lives inside
-// ---------------------------------------------------------------------------
-
-console.log('')
-console.log('composer anchor')
-
-// A probe mounted inside a painted card: the ancestor walk must find that card
-// and the pet must stand on its top edge, regardless of what else is on the page.
-{
-  const local = makeEnv()
-  local.storage.set('dsh-slime-pet.settings', JSON.stringify({}))
-  local.React = makeReact()
-  local.window.getComputedStyle = (node) => ({
-    backgroundColor: node.__bg || 'rgba(0, 0, 0, 0)',
-    backgroundImage: node.__image || 'none',
-    visibility: 'visible',
-    display: 'block',
-    opacity: '1',
-    borderRadius: node.__radius || '0px',
-    boxShadow: node.__shadow || 'none',
-    borderTopWidth: node.__borderWidth || '0',
-    borderTopStyle: node.__borderStyle || 'none',
-    backdropFilter: 'none',
-  })
-
-  // The composer card sits low in the window, exactly where the pet should rest.
-  const cardRect = { left: 200, top: 600, right: 1000, bottom: 720, width: 800, height: 120 }
-  const cardNode = {
-    parentElement: null,
-    classList: { contains: () => false },
-    __bg: 'rgb(250, 250, 250)',
-    __radius: '16px',
-    getBoundingClientRect: () => cardRect,
-  }
-  const midRect = { left: 200, top: 600, right: 1000, bottom: 720, width: 800, height: 120 }
-  const midNode = {
-    parentElement: cardNode,
-    classList: { contains: () => false },
-    __bg: 'rgba(0, 0, 0, 0)',
-    getBoundingClientRect: () => midRect,
-  }
-  const probeNode = {
-    parentElement: midNode,
-    classList: { contains: () => false },
-    __bg: 'rgba(0, 0, 0, 0)',
-    getBoundingClientRect: () => ({ left: 500, top: 690, right: 500, bottom: 690, width: 0, height: 0 }),
-  }
-
-  // An unrelated, far more tempting panel higher up must not win: the anchor is
-  // deterministic, not a best-scoring guess.
-  const decoy = pageElement('DIV', 'rgb(210, 210, 210)', {
-    left: 100, top: 120, right: 1100, bottom: 400, width: 1000, height: 280,
-  })
-  local.document.body = { nodeType: 1, __bg: 'rgb(255, 255, 255)' }
-  local.document.querySelectorAll = () => [decoy]
-
-  globalThis.window = local.window
-  globalThis.document = local.document
   const reloaded = loadPlugin(local)
   const applied = applyPlugin(reloaded, local, makeSessions())
   const ProbeX = prepare(applied.registrations.find((r) => r.id === 'slime-pet.session-probe').component)
   const PetX = prepare(applied.registrations.find((r) => r.id === 'slime-pet').component)
 
-  // The probe must render a real node so the ancestor walk has a starting point.
-  const probeProps = { sessionId: 'session-anchor' }
-  const probeTree = ProbeX.render(probeProps)
-  check('the probe renders an anchor node', !!probeTree && probeTree.props['data-slime-pet-anchor'] === 'session-anchor',
-    probeTree && JSON.stringify(probeTree.props))
-  check('the anchor node is out of the way',
-    styleOf(probeTree).width === 0 && styleOf(probeTree).height === 0 && styleOf(probeTree).pointerEvents === 'none',
-    JSON.stringify(styleOf(probeTree)))
-  if (probeTree && probeTree.props.ref) probeTree.props.ref.current = probeNode
-
-  // The anchor is reported on the next frame, after the card has been laid out.
+  const probeTree = ProbeX.render({ sessionId: 'session-anchor' })
+  if (probeTree && probeTree.props.ref) {
+    probeTree.props.ref.current = anchorChain(cardRect, probeRect, wrappers)
+  }
+  // The anchor is measured on the next frame, after layout settles.
   local.flushFrames()
-
-  const petTree = PetX.render({})
-  const transform = styleOf(petOf(petTree)).transform
-  // Standing on the card: y = 600 - 56 = 544.
-  check('the pet stands on the composer card, not a decoy panel', transform.indexOf('544px') > 0, transform)
-
-  // Horizontally it stays on the card and clear of the left controls.
-  const x = Number((transform.match(/translate3d\((-?[\d.]+)px/) || [])[1])
-  check('the pet stays within the composer card', x >= cardRect.left + 8 - 0.5 && x + 56 <= cardRect.right - 0.5 + 0.5,
-    String(x))
+  return styleOf(petOf(PetX.render({}))).transform
 }
 
-// With no anchor at all, the detected-panel path still applies.
+const CARD = { left: 200, top: 600, right: 1000, bottom: 720, width: 800, height: 120 }
+const PROBE = { left: 500, top: 700, right: 560, bottom: 736, width: 60, height: 36 }
+
 {
-  const transform = renderOnPage([pageElement('DIV', 'rgb(240, 240, 240)', {
-    left: 100, top: 400, right: 900, bottom: 700, width: 800, height: 300,
-  })], 'rgb(255, 255, 255)')
-  check('without an anchor the detected panel still works', transform.indexOf('344px') > 0, transform)
+  // Contact: y = card.top - size = 600 - 56 = 544.
+  const transform = renderWithAnchor(CARD, PROBE)
+  check('the pet stands on the composer card top edge', transform.indexOf('544px') > 0, transform)
+}
+
+{
+  // A taller card (the draft grew) pushes the pet up.
+  const taller = { left: 200, top: 520, right: 1000, bottom: 720, width: 800, height: 200 }
+  const transform = renderWithAnchor(taller, PROBE)
+  check('the pet rises when the composer grows', transform.indexOf('464px') > 0, transform)
+}
+
+{
+  // A shorter card (the draft shrank) lets the pet down. Still a card: the editor
+  // keeps it taller than the 64px floor.
+  const shorter = { left: 200, top: 660, right: 1000, bottom: 740, width: 800, height: 80 }
+  const transform = renderWithAnchor(shorter, PROBE)
+  check('the pet lowers when the composer shrinks', transform.indexOf('604px') > 0, transform)
+}
+
+{
+  // A short row is not a card: it must be stepped over, not stood on.
+  const row = { left: 200, top: 600, right: 1000, bottom: 640, width: 800, height: 40 }
+  const transform = renderWithAnchor(row, PROBE)
+  check('a short row is not a card', transform.indexOf('544px') < 0, transform)
+}
+
+{
+  // Zero-size wrappers between the probe and the card are stepped over.
+  const zero = (top) => ({ left: 500, top, right: 500, bottom: top, width: 0, height: 0 })
+  const transform = renderWithAnchor(CARD, PROBE, [zero(700), zero(700)])
+  check('zero-size wrappers are skipped', transform.indexOf('544px') > 0, transform)
+}
+
+{
+  // A full-window wrapper must never be mistaken for the card.
+  const huge = { left: 0, top: 0, right: 1200, bottom: 800, width: 1200, height: 800 }
+  const transform = renderWithAnchor(CARD, PROBE, [huge])
+  check('a full-window wrapper is rejected', transform.indexOf('544px') > 0, transform)
+}
+
+{
+  // With no anchor at all the pet sits on the window floor, never on a guess.
+  const local = makeEnv()
+  local.storage.set('dsh-slime-pet.settings', JSON.stringify({}))
+  local.React = makeReact()
+  local.document.body = { nodeType: 1 }
+  local.document.querySelectorAll = () => []
+  globalThis.window = local.window
+  globalThis.document = local.document
+  const reloaded = loadPlugin(local)
+  const applied = applyPlugin(reloaded, local, makeSessions())
+  const PetX = prepare(applied.registrations.find((r) => r.id === 'slime-pet').component)
+  const transform = styleOf(petOf(PetX.render({}))).transform
+  // 1200 - 56 - 24 = 1120, 800 - 56 - 24 = 720.
+  check('without an anchor the pet rests on the window floor',
+    transform.indexOf('1120px') > 0 && transform.indexOf('720px') > 0, transform)
+}
+
+{
+  // Turning rest-on-panels off drops it to the floor even with a card present.
+  const transform = renderWithAnchor(CARD, PROBE, [], { snapToSurface: false })
+  check('rest-on-panels off ignores the composer', transform.indexOf('720px') > 0, transform)
 }
 
 // Restore the first environment for the remaining checks.

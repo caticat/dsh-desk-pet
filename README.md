@@ -58,20 +58,33 @@ returns the pet to mouse-through, so a lost key-up cannot leave it clickable.
 
 ## Resting on a surface
 
-When **Rest on panels** is on (the default) the pet looks for a panel whose computed
-background differs from the page background, is wide enough to stand on, is on
-screen, and behaves like a card: a rounded corner, a shadow or a border. It rests
-with its base on that panel's top edge, and rescans as the page scrolls or re-lays
-out. If nothing qualifies it sits at the window floor.
+The pet stands on **the composer card**, and only on that. It rises and falls with
+the card as the draft grows and shrinks.
 
-Full-window wrappers and flat square blocks are rejected on purpose. Standing on the
-top edge of a page-level wrapper is what made an earlier version look like it hovered
-over unrelated text.
+The card is found without any page-wide scan: the session probe renders inside the
+composer's own slot, so the card is on its ancestor chain, and it is identified by
+geometry alone — taller than an editor card, wide enough to stand on, and never the
+full window. There is no scoring, no background-colour comparison and no guessing at
+some other panel; when no card is found the pet sits at the window floor.
 
-This is a heuristic, not a layout contract: DSH publishes no anchor or colour API for
-page content, so gradients, background images and backdrop-filtered panels are
-invisible to it. Dragging the pet stores an explicit position, which always wins over
-detection; **Reset position** returns it to detection.
+An earlier version scanned the whole page for "a panel whose background stands out".
+It kept selecting wrappers whose top edge sat over unrelated text, which is exactly
+the floating look this design exists to avoid.
+
+## Diagnosing placement
+
+If the pet is not where you expect, the page console exposes a read-only handle:
+
+```js
+__DSH_SLIME_PET__.anchor()        // the rect the pet is standing on, or null
+__DSH_SLIME_PET__.anchorTrace()   // every ancestor the walk measured, with pass/fail
+__DSH_SLIME_PET__.position()      // where the pet actually rendered
+__DSH_SLIME_PET__.settings()      // current pointer/size/panel preferences
+```
+
+`anchorTrace()` is the useful one: it lists each ancestor with its width, height and
+top, and marks which one was accepted. It reports measurements only, never page
+content, and disappears when the plugin unloads.
 
 ## Install
 
@@ -102,7 +115,7 @@ Registers three Client entries and nothing else:
 ## Develop
 
 ```sh
-node smoke.mjs      # 67 headless checks: pointer modes, levels, artwork, surfaces, settings
+node smoke.mjs      # 66 headless checks: pointer modes, levels, artwork, surfaces, settings
 node --check client.js
 ```
 

@@ -402,47 +402,61 @@ window.__ModuleLoader__.load({
     // painted background and is wide enough to stand on. Nothing outside the
     // composer subtree is inspected.
 
-    var ANCHOR_MIN_WIDTH = 200
-    var ANCHOR_MAX_DEPTH = 12
+    var ANCHOR_MIN_WIDTH = 240
+    var ANCHOR_MAX_DEPTH = 16
+    // The composer card is a tall box: the editor plus the tool row. Anything
+    // shorter than this is a row, a rail or a zero-size wrapper, never the card.
+    var ANCHOR_MIN_HEIGHT = 64
 
-    function isPainted(style) {
-      if (!style) return false
-      var bg = parseColor(style.backgroundColor)
-      if (bg) return true
-      // A card may paint with a background image or a gradient, which reports a
-      // transparent colour but still covers the page.
-      if (style.backgroundImage && style.backgroundImage !== 'none') return true
-      if (style.boxShadow && style.boxShadow !== 'none') return true
-      if (style.backdropFilter && style.backdropFilter !== 'none') return true
-      return false
+    function rectOf(node) {
+      try {
+        return node.getBoundingClientRect()
+      } catch (error) {
+        return null
+      }
     }
 
-    // Walk up from the probe to the nearest painted box wide enough to stand on.
+    // Walk up from the probe to the composer card, by geometry alone.
     //
-    // The walk starts at the probe element itself: a card can legitimately be the
-    // probe's direct parent, and intermediate nodes are usually zero-size
-    // wrappers that `display: contents` or `position: absolute` collapses. Those
-    // are skipped by the width check rather than by a fixed number of hops.
+    // The probe itself is a zero-size anchor node, so it cannot be used as a
+    // size baseline: its own height carries no information. The card is instead
+    // identified by absolute thresholds — tall enough to be the editor card, wide
+    // enough to stand on, not the full window — and by being clearly wider than
+    // the strip the probe sits in.
+    //
+    // Background paint is deliberately not consulted: a card may paint on a child
+    // or a pseudo-element, and a paint test is what previously let this walk
+    // escape all the way out to a page container.
     function composerAnchor(fromNode) {
       if (!fromNode || typeof fromNode.getBoundingClientRect !== 'function') return null
+
+      var viewWidth = window.innerWidth || 0
       var node = fromNode
+      // Diagnostics for the ancestor chain. The pet's placement depends on the
+      // real DOM, which cannot be inspected from outside the page, so the walk
+      // records what it saw. Inspect it in the console with:
+      //   window.__DSH_SLIME_PET__.anchorTrace()
+      var trace = []
+      var result = null
       for (var depth = 0; node && depth < ANCHOR_MAX_DEPTH; depth++) {
-        if (node.classList && typeof node.classList.contains === 'function' && node.classList.contains('dsh-slime-pet')) break
-        var style = null
-        try {
-          style = window.getComputedStyle(node)
-        } catch (error) {
-          style = null
-        }
-        var rect = null
-        try {
-          rect = node.getBoundingClientRect()
-        } catch (error) {
-          rect = null
-        }
-        if (style && rect && rect.width >= ANCHOR_MIN_WIDTH && rect.height > 0) {
-          if (isPainted(style)) {
-            return {
+        var cls = node.classList && typeof node.classList.contains === 'function' && node.classList.contains('dsh-slime-pet')
+        if (cls) break
+        var rect = rectOf(node)
+        if (rect) {
+          var wideEnough = rect.width >= ANCHOR_MIN_WIDTH
+          var insideWindow = !viewWidth || rect.width <= viewWidth - 8
+          var tallEnough = rect.height >= ANCHOR_MIN_HEIGHT
+          trace.push({
+            depth: depth,
+            tag: node.tagName || '',
+            cls: typeof node.className === 'string' ? node.className.slice(0, 80) : '',
+            w: Math.round(rect.width),
+            h: Math.round(rect.height),
+            top: Math.round(rect.top),
+            ok: wideEnough && insideWindow && tallEnough,
+          })
+          if (wideEnough && insideWindow && tallEnough) {
+            result = {
               left: rect.left,
               top: rect.top,
               right: rect.right,
@@ -450,180 +464,20 @@ window.__ModuleLoader__.load({
               width: rect.width,
               height: rect.height,
               source: 'composer',
+              depth: depth,
             }
+            break
           }
         }
         node = node.parentElement
       }
-      return null
+      lastAnchorTrace = trace
+      return result
     }
 
-    // ---------------------------------------------------------------------
-    // Surface detection: a last-resort panel, only when no anchor exists
-    // ---------------------------------------------------------------------
-    //
-    // DSH publishes no anchor API, so this reads only the elements already in
-    // the document: their rects and their *computed* background colours. A
-    // candidate counts when it is a real box (not a transparent wrapper), is
-    // wide enough to stand on, and its background differs from the page
-    // background by more than a contrast threshold. The pet then rests on the
-    // top edge of the best one instead of floating in empty space.
-    //
-    // This is a heuristic: gradients, background images and backdrop filters
-    // report a solid colour or none, and virtualised lists move as they scroll.
-    // When nothing qualifies, the caller falls back to the viewport floor.
+    var lastAnchorTrace = []
+    var lastPetNode = null
 
-    var SURFACE_MIN_WIDTH = 120
-    var SURFACE_MIN_AREA = 24000
-    // Raised panels in DSH differ from the page background by a small amount:
-    // #F0F0F0 against white is only ~15 in this metric, so the threshold has to
-    // stay well below that while still rejecting a flat page.
-    var SURFACE_MIN_DELTA = 10
-
-    function parseColor(value) {
-      if (!value) return null
-      var text = String(value).trim()
-      if (!text || text === 'transparent') return null
-      var match = text.match(/^rgba?\(([^)]+)\)$/i)
-      if (match) {
-        var parts = match[1].split(/[\s,/]+/).filter(Boolean)
-        if (parts.length < 3) return null
-        var alpha = parts.length > 3 ? Number(parts[3]) : 1
-        if (!Number.isFinite(alpha) || alpha <= 0.05) return null
-        return {
-          r: Number(parts[0]) | 0,
-          g: Number(parts[1]) | 0,
-          b: Number(parts[2]) | 0,
-        }
-      }
-      var hex = text.match(/^#([0-9a-f]{3}|[0-9a-f]{6})$/i)
-      if (hex) {
-        var digits = hex[1]
-        if (digits.length === 3) digits = digits[0] + digits[0] + digits[1] + digits[1] + digits[2] + digits[2]
-        return {
-          r: parseInt(digits.slice(0, 2), 16),
-          g: parseInt(digits.slice(2, 4), 16),
-          b: parseInt(digits.slice(4, 6), 16),
-        }
-      }
-      return null
-    }
-
-    // Weighted RGB distance: enough to tell "same panel" from "raised card"
-    // without pretending to model perception precisely.
-    function colorDistance(a, b) {
-      if (!a || !b) return 0
-      var dr = a.r - b.r
-      var dg = a.g - b.g
-      var db = a.b - b.b
-      return Math.sqrt(dr * dr * 0.299 + dg * dg * 0.587 + db * db * 0.114)
-    }
-
-    function pageBackground() {
-      try {
-        var body = window.document && window.document.body
-        if (!body) return { r: 255, g: 255, b: 255 }
-        return parseColor(window.getComputedStyle(body).backgroundColor) || { r: 255, g: 255, b: 255 }
-      } catch (error) {
-        return { r: 255, g: 255, b: 255 }
-      }
-    }
-
-    // Returns the best resting rect for a pet of `size`, or null.
-    function findSurface(size) {
-      var doc = window.document
-      if (!doc || typeof doc.querySelectorAll !== 'function') return null
-      var base = pageBackground()
-      var viewWidth = window.innerWidth || 0
-      var viewHeight = window.innerHeight || 0
-      if (!viewWidth || !viewHeight) return null
-
-      var nodes
-      try {
-        nodes = doc.querySelectorAll('body *')
-      } catch (error) {
-        return null
-      }
-
-      var best = null
-      var limit = Math.min(nodes.length, 4000)
-      for (var i = 0; i < limit; i++) {
-        var node = nodes[i]
-        // Never consider our own overlay subtree.
-        if (node.closest && node.closest('.dsh-slime-pet')) continue
-
-        var tag = node.tagName
-        if (tag === 'SCRIPT' || tag === 'STYLE' || tag === 'SVG' || tag === 'PATH') continue
-
-        var style
-        try {
-          style = window.getComputedStyle(node)
-        } catch (error) {
-          continue
-        }
-        if (!style || style.visibility === 'hidden' || style.display === 'none') continue
-        if (Number(style.opacity) < 0.5) continue
-        // A raised surface that the user can actually see.
-        var bg = parseColor(style.backgroundColor)
-        if (!bg) continue
-        var delta = colorDistance(bg, base)
-        if (delta < SURFACE_MIN_DELTA) continue
-
-        var rect
-        try {
-          rect = node.getBoundingClientRect()
-        } catch (error) {
-          continue
-        }
-        if (!rect || rect.width < SURFACE_MIN_WIDTH) continue
-        if (rect.width * rect.height < SURFACE_MIN_AREA) continue
-
-        // Reject page wrappers: a container that spans nearly the whole window is
-        // background, not something to stand on. Standing on its top edge is what
-        // made the pet look like it floated in empty space.
-        if (rect.width > viewWidth * 0.98) continue
-        if (rect.height > viewHeight * 0.62) continue
-        // A card carries one of the usual raised-surface tells.
-        if (!isCardLike(style)) continue
-
-        // Its top edge must be on screen, and the whole pet has to fit on it.
-        if (rect.top < 0 || rect.top > viewHeight - size - 8) continue
-        if (rect.right < 0 || rect.left > viewWidth) continue
-
-        // Prefer the most distinct surface and, among equals, the lowest one on
-        // screen: a desktop pet naturally rests near the composer rather than
-        // pinned under the header.
-        var score = delta * 2 + Math.min(rect.top, viewHeight) + Math.min(rect.width, 800) / 100
-        if (!best || score > best.score) {
-          best = {
-            score: score,
-            left: rect.left,
-            top: rect.top,
-            right: rect.right,
-            bottom: rect.bottom,
-            width: rect.width,
-            height: rect.height,
-          }
-        }
-      }
-      return best
-    }
-
-    // A raised surface almost always rounds a corner, casts a shadow or draws a
-    // border; a plain wrapper does none of those. This is what separates a real
-    // panel from the boxes that merely contain it.
-    function isCardLike(style) {
-      var radius = style.borderRadius
-      if (radius && radius !== '0px' && radius !== '0' && radius.indexOf('0px') !== 0) return true
-      if (style.boxShadow && style.boxShadow !== 'none') return true
-      var borderWidth = parseFloat(style.borderTopWidth || '0')
-      if (borderWidth > 0 && style.borderTopStyle && style.borderTopStyle !== 'none') return true
-      return false
-    }
-
-    // Where the pet should sit on a surface: standing on its top edge, so the
-    // silhouette touches the panel instead of hovering over unrelated text.
-    //
     // `alignment` decides the horizontal placement. The composer card is wide and
     // centred, so the pet sits near its right end, clear of the toolbar controls;
     // a detected panel keeps the same rule.
@@ -659,6 +513,14 @@ window.__ModuleLoader__.load({
       var snapshot = useSnapshot()
 
       var petRef = React.useRef(null)
+      // Kept for the diagnostic handle so placement can be inspected from the
+      // page console without opening devtools' element picker.
+      React.useEffect(function () {
+        lastPetNode = petRef.current
+        return function () {
+          if (lastPetNode === petRef.current) lastPetNode = null
+        }
+      }, [snapshot.anchor, snapshot.settings.size])
       var positionRef = React.useRef(null)
       var hoverRef = React.useRef(false)
       var ctrlRef = React.useRef(false)
@@ -719,10 +581,10 @@ window.__ModuleLoader__.load({
             return
           }
 
-          // The composer card is the surface the pet stands on: it is always
-          // visible, always the same element, and moves with the layout.
-          var surface = anchor || findSurface(size)
-          apply(restingPosition(surface, size))
+          // The composer card is the only surface the pet stands on. Without it
+          // the pet falls back to the window floor rather than guessing at some
+          // other element, which is what produced the floating look.
+          apply(restingPosition(anchor || null, size))
         }
 
         function schedule() {
@@ -1295,6 +1157,32 @@ window.__ModuleLoader__.load({
       inject: ['slots'],
       apply(ctx) {
         var t = makeTranslator(ctx)
+
+        // A small read-only handle for diagnosing placement from the page console.
+        // It exposes measurements only, never page content, and is removed on
+        // unload.
+        try {
+          window.__DSH_SLIME_PET__ = {
+            anchorTrace: function () {
+              return lastAnchorTrace.slice()
+            },
+            anchor: function () {
+              var snapshot = store.get()
+              return snapshot.anchor ? Object.assign({}, snapshot.anchor) : null
+            },
+            position: function () {
+              var node = lastPetNode
+              if (!node) return null
+              var rect = rectOf(node)
+              return rect ? { top: Math.round(rect.top), left: Math.round(rect.left), w: Math.round(rect.width), h: Math.round(rect.height) } : null
+            },
+            settings: function () {
+              return Object.assign({}, store.get().settings)
+            },
+          }
+        } catch (error) {
+          /* Diagnostics are optional. */
+        }
 
         // Every registration is an effect on this plugin's context, so
         // unloading the plugin removes the pet, its probe and the settings page
