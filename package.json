@@ -25,6 +25,8 @@
     "cordis.patch.yml",
     "assets/whale/*.png",
     "assets/whale-layers/**/*.png",
+    "assets/whale-layers/manifest.json",
+    "assets/skins/*.json",
     "locale/*.json",
     "icon.png",
     "icon.svg",

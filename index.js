@@ -1,8 +1,414 @@
 /**
  * Host half of dsh-desk-pet.
  *
- * The pet is drawn entirely by the Client module; this row exists so the bundle
- * can be installed and enabled from the Plugins page. It registers no Host
- * services, tools, or prompt content.
+ * Exposes a lightweight prefix route (`/dsh-desk-pet`) on `ctx.webServer` so
+ * the Client settings panel can list built-in, local (`~/.dsh/desk-pet-skins`),
+ * and catalog skins, serve layer assets safely, and download/remove catalog
+ * skins without browser CORS issues.
  */
-export function apply() {}
+import fs from 'node:fs'
+import fsp from 'node:fs/promises'
+import os from 'node:os'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+export const name = 'dsh-desk-pet'
+export const inject = ['webServer']
+
+const ROUTE_PREFIX = '/dsh-desk-pet'
+const SKIN_ID_RE = /^[a-z0-9][a-z0-9_-]{0,47}$/
+const BUILTIN_IDS = new Set(['whale', 'slime'])
+const ALLOWED_LAYERS = new Set(['body', 'ahoge', 'earL', 'earR', 'tail', 'fxL', 'fxR', 'blink'])
+const ALLOWED_EXT_MIME = {
+  '.png': 'image/png',
+  '.webp': 'image/webp',
+  '.svg': 'image/svg+xml',
+  '.gif': 'image/gif',
+}
+const MAX_BODY_BYTES = 64 * 1024
+const MAX_ASSET_BYTES = 4 * 1024 * 1024
+
+const PLUGIN_ROOT = path.dirname(fileURLToPath(import.meta.url))
+const BUILTIN_WHALE_DIR = path.join(PLUGIN_ROOT, 'assets', 'whale-layers')
+const CATALOG_PATH = path.join(PLUGIN_ROOT, 'assets', 'skins', 'catalog.json')
+const USER_SKINS_DIR = path.join(os.homedir(), '.dsh', 'desk-pet-skins')
+
+function isValidSkinId(id) {
+  return typeof id === 'string' && SKIN_ID_RE.test(id)
+}
+
+function isSafeRelPath(rel) {
+  if (typeof rel !== 'string' || !rel || rel.length > 180) return false
+  if (rel.startsWith('/') || rel.startsWith('\\') || rel.includes('..') || rel.includes('\\')) return false
+  const ext = path.extname(rel).toLowerCase()
+  return Object.prototype.hasOwnProperty.call(ALLOWED_EXT_MIME, ext)
+}
+
+function resolveInside(rootDir, rel) {
+  const resolved = path.resolve(rootDir, rel)
+  const prefix = path.resolve(rootDir) + path.sep
+  return resolved.startsWith(prefix) ? resolved : null
+}
+
+function sendJson(res, status, obj) {
+  const body = JSON.stringify(obj)
+  res.writeHead(status, {
+    'Content-Type': 'application/json; charset=utf-8',
+    'Cache-Control': 'no-store',
+    'Content-Length': Buffer.byteLength(body),
+  })
+  res.end(body)
+}
+
+function readBody(req) {
+  return new Promise((resolve, reject) => {
+    let size = 0
+    const chunks = []
+    req.on('data', (chunk) => {
+      size += chunk.length
+      if (size > MAX_BODY_BYTES) {
+        const err = new Error('request body too large')
+        err.code = 'body-too-large'
+        reject(err)
+        req.destroy()
+        return
+      }
+      chunks.push(chunk)
+    })
+    req.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')))
+    req.on('error', reject)
+  })
+}
+
+async function readJsonFile(filePath) {
+  try {
+    const raw = await fsp.readFile(filePath, 'utf8')
+    return JSON.parse(raw)
+  } catch {
+    return null
+  }
+}
+
+function normalizeOverhang(value) {
+  const num = Number(value)
+  if (!Number.isFinite(num)) return 0.18
+  return Math.min(0.45, Math.max(0, num))
+}
+
+function normalizePoses(id, rawPoses) {
+  const poses = {}
+  if (!rawPoses || typeof rawPoses !== 'object') return poses
+  for (const [poseName, entry] of Object.entries(rawPoses)) {
+    if (!SKIN_ID_RE.test(poseName)) continue
+    if (typeof entry === 'string' && isSafeRelPath(entry)) {
+      poses[poseName] = { body: `${ROUTE_PREFIX}/skins/${encodeURIComponent(id)}/files/${entry}` }
+      continue
+    }
+    if (!entry || typeof entry !== 'object') continue
+    const mapped = {}
+    for (const [layerKey, relPath] of Object.entries(entry)) {
+      if (!ALLOWED_LAYERS.has(layerKey) || !isSafeRelPath(relPath)) continue
+      mapped[layerKey] = `${ROUTE_PREFIX}/skins/${encodeURIComponent(id)}/files/${relPath}`
+    }
+    if (mapped.body) poses[poseName] = mapped
+  }
+  return poses
+}
+
+function normalizeSkinManifest(manifest, source, baseId) {
+  if (!manifest || typeof manifest !== 'object') return null
+  const id = isValidSkinId(manifest.id) ? manifest.id : baseId
+  if (!isValidSkinId(id)) return null
+  const poses = normalizePoses(id, manifest.poses)
+  if (source !== 'builtin' && Object.keys(poses).length === 0) return null
+  return {
+    id,
+    name: manifest.name && typeof manifest.name === 'object' ? manifest.name : { zh: id, en: id },
+    description: manifest.description && typeof manifest.description === 'object' ? manifest.description : { zh: '', en: '' },
+    version: typeof manifest.version === 'string' ? manifest.version : '0.1.0',
+    builtin: source === 'builtin',
+    source,
+    installed: true,
+    renderer: manifest.renderer === 'slime' ? 'slime' : 'layers',
+    overhang: normalizeOverhang(manifest.overhang),
+    preview: isSafeRelPath(manifest.preview)
+      ? `${ROUTE_PREFIX}/skins/${encodeURIComponent(id)}/files/${manifest.preview}`
+      : (poses['idle-calm'] && poses['idle-calm'].body) || null,
+    poses,
+  }
+}
+
+function builtinSkins() {
+  return [
+    {
+      id: 'whale',
+      name: { zh: '像素大肥鱼', en: 'Pixel Whale Maid' },
+      description: {
+        zh: '女仆装大肥鱼，9 态分层动态精灵（呆毛/双耳/鲸尾/眨眼）',
+        en: 'Maid outfit pixel whale with 9 layered poses (ahoge, ears, tail, blink)',
+      },
+      version: '1.0.0',
+      builtin: true,
+      source: 'builtin',
+      installed: true,
+      renderer: 'layers',
+      overhang: 0.18,
+      preview: `${ROUTE_PREFIX}/skins/whale/files/idle-calm/body.png`,
+      poses: null,
+    },
+    {
+      id: 'slime',
+      name: { zh: '凝胶史莱姆（经典）', en: 'Gel Slime (Classic)' },
+      description: {
+        zh: '经典原创矢量凝胶史莱姆，随上下文占比例变色呼吸',
+        en: 'Original vector gel slime that shifts color and breathing with context usage',
+      },
+      version: '1.0.0',
+      builtin: true,
+      source: 'builtin',
+      installed: true,
+      renderer: 'slime',
+      overhang: 0,
+      preview: null,
+      poses: null,
+    },
+  ]
+}
+
+async function listUserSkins() {
+  let entries
+  try {
+    entries = await fsp.readdir(USER_SKINS_DIR, { withFileTypes: true })
+  } catch {
+    return []
+  }
+  const list = []
+  for (const entry of entries) {
+    if (!entry.isDirectory() || !isValidSkinId(entry.name) || BUILTIN_IDS.has(entry.name)) continue
+    const manifest = await readJsonFile(path.join(USER_SKINS_DIR, entry.name, 'manifest.json'))
+    const normalized = normalizeSkinManifest(manifest, 'user', entry.name)
+    if (normalized) list.push(normalized)
+  }
+  return list
+}
+
+async function readCatalog() {
+  const data = await readJsonFile(CATALOG_PATH)
+  if (!data || !Array.isArray(data.skins)) return []
+  return data.skins.filter((item) => item && isValidSkinId(item.id) && !BUILTIN_IDS.has(item.id))
+}
+
+function isAllowedDownloadUrl(urlStr) {
+  try {
+    const parsed = new URL(urlStr)
+    return parsed.protocol === 'https:' && parsed.hostname === 'raw.githubusercontent.com'
+  } catch {
+    return false
+  }
+}
+
+async function fetchBytes(urlStr) {
+  if (!isAllowedDownloadUrl(urlStr)) {
+    throw new Error('disallowed download host')
+  }
+  const resp = await fetch(urlStr, { redirect: 'error' })
+  if (!resp.ok) {
+    const err = new Error(`HTTP ${resp.status} for ${urlStr}`)
+    err.status = resp.status
+    throw err
+  }
+  const lenHeader = Number(resp.headers.get('content-length') || 0)
+  if (lenHeader > MAX_ASSET_BYTES) {
+    throw new Error('asset exceeds size limit')
+  }
+  const buf = Buffer.from(await resp.arrayBuffer())
+  if (buf.length > MAX_ASSET_BYTES) {
+    throw new Error('asset exceeds size limit')
+  }
+  return buf
+}
+
+async function downloadCatalogSkin(id) {
+  const catalog = await readCatalog()
+  const entry = catalog.find((item) => item.id === id)
+  if (!entry) {
+    const err = new Error('skin not found in catalog')
+    err.status = 404
+    throw err
+  }
+  if (!entry.manifestUrl || !isAllowedDownloadUrl(entry.manifestUrl)) {
+    const err = new Error('skin is not yet published')
+    err.status = 404
+    throw err
+  }
+  const manifestBuf = await fetchBytes(entry.manifestUrl)
+  const manifest = JSON.parse(manifestBuf.toString('utf8'))
+  const baseDirUrl = entry.manifestUrl.slice(0, entry.manifestUrl.lastIndexOf('/') + 1)
+  const relFiles = new Set()
+  if (isSafeRelPath(manifest.preview)) relFiles.add(manifest.preview)
+  if (manifest.poses && typeof manifest.poses === 'object') {
+    for (const val of Object.values(manifest.poses)) {
+      if (typeof val === 'string' && isSafeRelPath(val)) relFiles.add(val)
+      else if (val && typeof val === 'object') {
+        for (const [layerKey, rel] of Object.entries(val)) {
+          if (ALLOWED_LAYERS.has(layerKey) && isSafeRelPath(rel)) relFiles.add(rel)
+        }
+      }
+    }
+  }
+  if (relFiles.size === 0) {
+    throw new Error('skin manifest has no valid assets')
+  }
+
+  const targetDir = path.join(USER_SKINS_DIR, id)
+  const tmpDir = path.join(USER_SKINS_DIR, `.tmp-${id}-${Date.now()}`)
+  await fsp.mkdir(tmpDir, { recursive: true })
+  try {
+    await fsp.writeFile(path.join(tmpDir, 'manifest.json'), JSON.stringify({ ...manifest, id }, null, 2))
+    for (const rel of relFiles) {
+      const bytes = await fetchBytes(baseDirUrl + rel)
+      const dest = resolveInside(tmpDir, rel)
+      if (!dest) throw new Error('unsafe path in manifest')
+      await fsp.mkdir(path.dirname(dest), { recursive: true })
+      await fsp.writeFile(dest, bytes)
+    }
+    await fsp.rm(targetDir, { recursive: true, force: true })
+    await fsp.rename(tmpDir, targetDir)
+  } catch (err) {
+    await fsp.rm(tmpDir, { recursive: true, force: true }).catch(() => {})
+    throw err
+  }
+  return normalizeSkinManifest({ ...manifest, id }, 'user', id)
+}
+
+function serveStaticFile(res, rootDir, relPath) {
+  if (!isSafeRelPath(relPath)) {
+    sendJson(res, 400, { error: 'invalid path' })
+    return
+  }
+  const full = resolveInside(rootDir, relPath)
+  if (!full) {
+    sendJson(res, 403, { error: 'forbidden' })
+    return
+  }
+  let stat
+  try {
+    stat = fs.statSync(full)
+  } catch {
+    sendJson(res, 404, { error: 'not found' })
+    return
+  }
+  if (!stat.isFile()) {
+    sendJson(res, 404, { error: 'not found' })
+    return
+  }
+  const ext = path.extname(full).toLowerCase()
+  const mime = ALLOWED_EXT_MIME[ext] || 'application/octet-stream'
+  res.writeHead(200, {
+    'Content-Type': mime,
+    'Content-Length': stat.size,
+    'Cache-Control': 'public, max-age=3600',
+  })
+  fs.createReadStream(full).pipe(res)
+}
+
+export async function handleDeskPetRequest(req, res) {
+  const url = new URL(req.url || '/', 'http://localhost')
+  const pathname = url.pathname
+  const rest = pathname.startsWith(ROUTE_PREFIX)
+    ? pathname.slice(ROUTE_PREFIX.length).replace(/^\/+/, '')
+    : ''
+  const method = (req.method || 'GET').toUpperCase()
+
+  if (rest === 'skins' && method === 'GET') {
+    const builtins = builtinSkins()
+    const userSkins = await listUserSkins()
+    const installedIds = new Set([...builtins, ...userSkins].map((s) => s.id))
+    const catalog = (await readCatalog()).map((item) => ({
+      ...item,
+      installed: installedIds.has(item.id),
+    }))
+    sendJson(res, 200, { skins: [...builtins, ...userSkins], catalog })
+    return
+  }
+
+  if (rest === 'skins/download' && method === 'POST') {
+    let body
+    try {
+      const raw = await readBody(req)
+      body = raw ? JSON.parse(raw) : {}
+    } catch (err) {
+      sendJson(res, err && err.code === 'body-too-large' ? 413 : 400, { error: 'invalid request body' })
+      return
+    }
+    const id = body && body.id
+    if (!isValidSkinId(id) || BUILTIN_IDS.has(id)) {
+      sendJson(res, 400, { error: 'invalid skin id' })
+      return
+    }
+    try {
+      const skin = await downloadCatalogSkin(id)
+      sendJson(res, 200, { ok: true, skin })
+    } catch (err) {
+      const status = err && Number.isInteger(err.status) ? err.status : 502
+      sendJson(res, status, { error: err instanceof Error ? err.message : 'download failed' })
+    }
+    return
+  }
+
+  const parts = rest.split('/')
+  if (parts[0] === 'skins' && parts[1] && parts[2] === 'files' && parts.length >= 4 && method === 'GET') {
+    const id = decodeURIComponent(parts[1])
+    const rel = decodeURIComponent(parts.slice(3).join('/'))
+    if (!isValidSkinId(id)) {
+      sendJson(res, 400, { error: 'invalid skin id' })
+      return
+    }
+    if (id === 'whale' || id === 'whale-layers') {
+      serveStaticFile(res, BUILTIN_WHALE_DIR, rel)
+      return
+    }
+    if (BUILTIN_IDS.has(id)) {
+      sendJson(res, 404, { error: 'not found' })
+      return
+    }
+    const userDir = path.join(USER_SKINS_DIR, id)
+    serveStaticFile(res, userDir, rel)
+    return
+  }
+
+  if (parts[0] === 'skins' && parts[1] && parts.length === 2 && method === 'DELETE') {
+    const id = decodeURIComponent(parts[1])
+    if (!isValidSkinId(id) || BUILTIN_IDS.has(id)) {
+      sendJson(res, 400, { error: 'cannot delete built-in or invalid skin' })
+      return
+    }
+    const target = path.join(USER_SKINS_DIR, id)
+    await fsp.rm(target, { recursive: true, force: true })
+    sendJson(res, 200, { ok: true, id })
+    return
+  }
+
+  sendJson(res, 404, { error: 'not found' })
+}
+
+export function apply(ctx) {
+  if (!ctx || !ctx.webServer || typeof ctx.webServer.register !== 'function') return
+  const register = () =>
+    ctx.webServer.register({
+      kind: 'prefix',
+      path: ROUTE_PREFIX,
+      handler: (req, res) => {
+        Promise.resolve(handleDeskPetRequest(req, res)).catch((err) => {
+          if (!res.headersSent && !res.writableEnded) {
+            sendJson(res, 500, { error: 'internal error' })
+          }
+        })
+      },
+    })
+  if (typeof ctx.effect === 'function') {
+    ctx.effect(register, 'dsh-desk-pet: skin route')
+  } else {
+    register()
+  }
+}

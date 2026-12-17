@@ -542,11 +542,26 @@ function svgOf(tree) {
 // The stand-in React does not instantiate child components, so a search over a
 // rendered tree stops at `<PetArt />`. Expand pure function components (the
 // artwork owns no hooks) before searching inside them.
+// Rendered function components (skin picker, artwork) can own hooks. Give each
+// one a runtime so expanding a tree never reads a null runtime; a WeakMap keeps
+// repeated expansions of the same component on the same slots.
+const componentRuntimes = new WeakMap()
+function mountOf(type) {
+  let prepared = componentRuntimes.get(type)
+  if (!prepared) {
+    prepared = (props) => type(props)
+    prepared.__runtime = createRuntime()
+    prepared.render = (props) => renderComponent(prepared, props)
+    componentRuntimes.set(type, prepared)
+  }
+  return prepared
+}
+
 function expand(node) {
   if (!node || typeof node !== 'object') return node
   if (Array.isArray(node)) return node.map(expand)
   if (typeof node.type === 'function') {
-    return expand(node.type(node.props || {}))
+    return expand(mountOf(node.type).render(node.props || {}))
   }
   if (!node.children || !node.children.length) return node
   return Object.assign({}, node, { children: node.children.map(expand) })
@@ -576,26 +591,27 @@ function blobPathOf(level) {
   check('default skin is whale and renders a sprite image',
     !!whaleImg && whaleImg.props.src.indexOf('data:image/png;base64,') === 0,
     whaleImg && whaleImg.props.src.slice(0, 40))
-  const whaleTail = findAll(whaleTree, (n) => n.type === 'img' && n.props.className === 'dsh-desk-pet__tail')[0]
-  const whaleEarL = findAll(whaleTree, (n) => n.type === 'img' && n.props.className === 'dsh-desk-pet__ear-l')[0]
-  check('whale renders independent ahoge, ears, tail, and blink layers without blank FX layers',
-    findAll(whaleTree, (n) => n.type === 'img' && n.props.className === 'dsh-desk-pet__ahoge').length === 1 &&
-    !!whaleEarL &&
-    findAll(whaleTree, (n) => n.type === 'img' && n.props.className === 'dsh-desk-pet__ear-r').length === 1 &&
-    !!whaleTail &&
+  const whaleAhoge = findAll(whaleTree, (n) => n.type === 'img' && n.props.className === 'dsh-desk-pet__ahoge')[0]
+  check('whale renders ahoge and blink as the only independently animated layers',
+    !!whaleAhoge &&
+    findAll(whaleTree, (n) => n.type === 'img' && n.props.className === 'dsh-desk-pet__blink').length === 1 &&
+    findAll(whaleTree, (n) => n.type === 'img' && n.props.className === 'dsh-desk-pet__tail').length === 0 &&
+    findAll(whaleTree, (n) => n.type === 'img' && n.props.className === 'dsh-desk-pet__ear-l').length === 0 &&
+    findAll(whaleTree, (n) => n.type === 'img' && n.props.className === 'dsh-desk-pet__ear-r').length === 0 &&
     findAll(whaleTree, (n) => n.type === 'img' && n.props.className === 'dsh-desk-pet__fx-l').length === 0 &&
-    findAll(whaleTree, (n) => n.type === 'img' && n.props.className === 'dsh-desk-pet__fx-r').length === 0 &&
-    findAll(whaleTree, (n) => n.type === 'img' && n.props.className === 'dsh-desk-pet__blink').length === 1)
-  check('body stacks in front of transformed tail and ear layers',
-    styleOf(whaleImg).zIndex > styleOf(whaleTail).zIndex &&
-    styleOf(whaleImg).zIndex > styleOf(whaleEarL).zIndex,
-    styleOf(whaleImg).zIndex + ' vs ' + styleOf(whaleTail).zIndex + '/' + styleOf(whaleEarL).zIndex)
+    findAll(whaleTree, (n) => n.type === 'img' && n.props.className === 'dsh-desk-pet__fx-r').length === 0)
+  check('body stacks in front of the ahoge layer',
+    styleOf(whaleImg).zIndex > styleOf(whaleAhoge).zIndex,
+    styleOf(whaleImg).zIndex + ' vs ' + styleOf(whaleAhoge).zIndex)
 
-  // Switch to classic slime skin via settings to verify classic SVG artwork too.
-  const sTree = Settings.render({})
-  const skinSelect = findAll(sTree, (n) => n.type === 'select')[0]
-  check('settings provides a skin selector', !!skinSelect)
-  skinSelect.props.onChange({ target: { value: 'slime' } })
+  // The skin picker replaced the old `<select>`: a downloaded skin is one more
+  // entry in the same list, so switching must not depend on a fixed option set.
+  const sTree = expand(Settings.render({}))
+  const skinCards = findAll(sTree, (n) => n.props && n.props['data-skin'] !== undefined && n.props.onClick)
+  check('settings provides a skin picker with cards', skinCards.length >= 2, String(skinCards.length))
+  const slimeCard = skinCards.find((n) => n.props['data-skin'] === 'slime')
+  check('the built-in slime is selectable', !!slimeCard, JSON.stringify(skinCards.map((n) => n.props['data-skin'])))
+  slimeCard.props.onClick()
 
   const calmPath = blobPathOf('calm')
   sessions.publish('session-critical-art', 90, 100)
@@ -634,7 +650,8 @@ function blobPathOf(level) {
     String(styleOf(outer).animation || '') === '', String(styleOf(outer).animation))
 
   // Restore whale skin for subsequent checks.
-  skinSelect.props.onChange({ target: { value: 'whale' } })
+  const whaleCard = findAll(expand(Settings.render({})), (n) => n.props && n.props['data-skin'] === 'whale' && n.props.onClick)[0]
+  whaleCard.props.onClick()
 }
 
 // A Session with no recorded request has no projection value: treat it as 0%.
@@ -1356,6 +1373,40 @@ check('size clamps to the maximum (256)', clamped.size === 256, JSON.stringify(c
 }
 slider.props.onChange({ target: { value: '1' } })
 check('size clamps to the minimum', JSON.parse(env.storage.get('dsh-desk-pet.settings')).size === 32)
+
+console.log('')
+console.log('skin registry')
+
+{
+  // The built-in list is available before any Host response arrives, so the pet
+  // never renders an empty picker while the skin route is still in flight.
+  const skinsTree = expand(Settings.render({}))
+  const cards = findAll(skinsTree, (n) => n.props && n.props['data-skin'] !== undefined && n.props.onClick)
+  const ids = cards.map((n) => n.props['data-skin'])
+  check('the picker lists the built-in skins without a Host response',
+    ids.indexOf('whale') >= 0 && ids.indexOf('slime') >= 0, JSON.stringify(ids))
+  check('exactly one built-in skin is marked active',
+    cards.filter((n) => n.props['data-skin-active'] === 'true').length === 1,
+    JSON.stringify(cards.filter((n) => n.props['data-skin-active'] === 'true').map((n) => n.props['data-skin'])))
+
+  // A Host failure must degrade to the built-ins rather than blank the panel.
+  const failing = makeEnv()
+  failing.React = makeReact()
+  failing.fetch = () => Promise.reject(new Error('offline'))
+  globalThis.window = failing.window
+  globalThis.document = failing.document
+  const offlinePlugin = loadPlugin(failing)
+  const offlineApplied = applyPlugin(offlinePlugin, failing, makeSessions())
+  const OfflineSettings = prepare(
+    offlineApplied.registrations.find((r) => r.slot === 'settings.section' && r.id === 'pet').component
+  )
+  const offlineIds = findAll(expand(OfflineSettings.render({})), (n) => n.props && n.props['data-skin'] !== undefined)
+    .map((n) => n.props['data-skin'])
+  check('a failing skin route still lists the built-ins',
+    offlineIds.indexOf('whale') >= 0 && offlineIds.indexOf('slime') >= 0, JSON.stringify(offlineIds))
+  globalThis.window = env.window
+  globalThis.document = env.document
+}
 
 console.log('')
 if (failures) {
