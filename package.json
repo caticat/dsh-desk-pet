@@ -24,6 +24,7 @@
     "client.js",
     "cordis.patch.yml",
     "assets/whale/*.png",
+    "assets/whale-layers/**/*.png",
     "locale/*.json",
     "icon.svg",
     "smoke.mjs",

@@ -1,18 +1,39 @@
-// Packs assets/whale/*.png into the WHALE_SPRITES block inside client.js so the
-// Client module stays self-contained with zero runtime HTTP fetches.
+// Packs assets/whale-layers/<pose>/*.png into the WHALE_SPRITES block inside
+// client.js so the Client module stays self-contained with zero runtime HTTP
+// fetches while supporting independently animated ahoge, tail, FX, and blink.
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
-const spritesDir = path.join(root, 'assets', 'whale')
+const layersRoot = path.join(root, 'assets', 'whale-layers')
 const clientPath = path.join(root, 'client.js')
 
 const keys = ['idle-calm', 'idle-full', 'idle-anxious', 'idle-critical', 'working', 'grabbed']
+const layerMap = [
+  ['body', 'body.png'],
+  ['ahoge', 'ahoge.png'],
+  ['tail', 'tail.png'],
+  ['fxL', 'fx-l.png'],
+  ['fxR', 'fx-r.png'],
+  ['blink', 'blink.png'],
+]
+
 const entries = keys.map((key) => {
-  const buf = fs.readFileSync(path.join(spritesDir, key + '.png'))
-  const uri = 'data:image/png;base64,' + buf.toString('base64')
-  return "      '" + key + "': '" + uri + "',"
+  const poseDir = path.join(layersRoot, key)
+  const props = []
+  for (const [prop, file] of layerMap) {
+    const full = path.join(poseDir, file)
+    if (!fs.existsSync(full)) continue
+    const buf = fs.readFileSync(full)
+    const uri = 'data:image/png;base64,' + buf.toString('base64')
+    props.push('        ' + prop + ": '" + uri + "',")
+  }
+  return [
+    "      '" + key + "': {",
+    ...props,
+    '      },',
+  ].join('\n')
 })
 
 const startMarker = '    // <WHALE_SPRITES:START>'
@@ -34,4 +55,4 @@ const block = [
 
 const updated = src.slice(0, i0) + block + src.slice(i1 + endMarker.length)
 fs.writeFileSync(clientPath, updated, 'utf8')
-console.log('Packed', keys.length, 'sprites into client.js (' + Math.round(updated.length / 1024) + ' KB)')
+console.log('Packed', keys.length, 'layered sprites into client.js (' + Math.round(updated.length / 1024) + ' KB)')

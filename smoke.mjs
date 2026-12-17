@@ -564,13 +564,21 @@ function blobPathOf(level) {
 }
 
 {
-  // Verify the default Pixel Whale Maid skin renders its sprite img and switches
-  // to working when the current session is running.
+  // Verify the default Pixel Whale Maid skin renders layered sprites (body,
+  // ahoge, tail, surrounding FX, and blink on open-eye poses).
+  sessions.publish('session-whale-layers', 10, 100)
+  Probe.render({ sessionId: 'session-whale-layers' })
   const whaleTree = expand(Pet.render({}))
   const whaleImg = findAll(whaleTree, (n) => n.type === 'img' && n.props.className === 'dsh-desk-pet__sprite')[0]
   check('default skin is whale and renders a sprite image',
     !!whaleImg && whaleImg.props.src.indexOf('data:image/png;base64,') === 0,
     whaleImg && whaleImg.props.src.slice(0, 40))
+  check('whale renders independent ahoge, tail, FX, and blink layers',
+    findAll(whaleTree, (n) => n.type === 'img' && n.props.className === 'dsh-desk-pet__ahoge').length === 1 &&
+    findAll(whaleTree, (n) => n.type === 'img' && n.props.className === 'dsh-desk-pet__tail').length === 1 &&
+    findAll(whaleTree, (n) => n.type === 'img' && n.props.className === 'dsh-desk-pet__fx-l').length === 1 &&
+    findAll(whaleTree, (n) => n.type === 'img' && n.props.className === 'dsh-desk-pet__fx-r').length === 1 &&
+    findAll(whaleTree, (n) => n.type === 'img' && n.props.className === 'dsh-desk-pet__blink').length === 1)
 
   // Switch to classic slime skin via settings to verify classic SVG artwork too.
   const sTree = Settings.render({})
