@@ -47,7 +47,7 @@
     "node": ">=20"
   },
   "scripts": {
-    "check": "node --check client.js && node --check index.js",
+    "check": "node --check client.js && node --check index.js && node scripts/check-bundle.mjs",
     "test": "node smoke.mjs",
     "check:skins": "node scripts/check-skins.mjs"
   },
