@@ -22,9 +22,7 @@
 | 思考中 (`thinking`) | 干活 · 轻松 (`working-calm`) | 干活 · 吃力 (`working-stressed`) | 等你确认 (`waiting`) | 拖拽拎起 (`grabbed`) |
 | :---: | :---: | :---: | :---: | :---: |
 | <img src="assets/whale/thinking.png" width="96" alt="thinking" /> | <img src="assets/whale/working-calm.png" width="96" alt="working-calm" /> | <img src="assets/whale/working-stressed.png" width="96" alt="working-stressed" /> | <img src="assets/whale/waiting.png" width="96" alt="waiting" /> | <img src="assets/whale/grabbed.png" width="96" alt="grabbed" /> |
-| 刚发消息 / 推理阶段<br>歪头托腮 `?` 气泡 | 运行中 & 上下文 `< 60%`<br>开心敲光条 + 金/蓝闪星 | 运行中 & 上下文 `≥ 60%`<br>慌张猛敲 + 汗滴/过热蒸汽 | 存在待答提问或审批<br>双手并拢张望 `!` 提示 | 按住 `Ctrl` 拖拽悬空<br>`O△O` 蹬腿 + 摆锤摇晃 |
-
-## 核心特性
+| 刚发消息 / 推理阶段<br>歪头托腮 `?` 气泡 | 运行中 & 上下文 `< 60%`<br>开心敲光条 + 金/蓝闪星 | 运行中 & 上下文 `≥ 60%`<br>慌张猛敲 + 汗滴/过热蒸汽 | 存在待答提问或审批<br>双手并拢张望 `!` 提示 | 按住 `Ctrl` 拖拽悬空<br>`O△O` 蹬腿 + 摆锤摇晃 |## 核心特性
 
 - **双形象随时切换**：默认 **像素大肥鱼（`whale`）**，同时保留经典矢量 **凝胶史莱姆（`slime`）**。
 - **分层局部微动**：大肥鱼 9 套姿态均拆分为独立图层（呆毛、左右鲸鳍耳、位于长发后方的单条鲸尾、眨眼层、左右装饰星），以不同节奏自然微动，遵循系统 `prefers-reduced-motion`。
@@ -54,15 +52,58 @@
 
 要求 DSH `>=0.2.0`。
 
+## 皮肤系统
+
+皮肤是**数据**，不是代码：新增一套皮肤不需要改 `client.js`。
+
+| 来源 | 位置 | 说明 |
+|---|---|---|
+| 内置 | `assets/whale-layers/` + 矢量化石 | **像素大肥鱼**、**凝胶史莱姆**，开箱即用、离线可用 |
+| 已下载 | `~/.dsh/desk-pet-skins/<id>/` | 从皮肤商店安装，升级插件不会覆盖 |
+| 商店 | `assets/skins/catalog.json` | 缩略图 + 名称 + 下载按钮，点击由 **Host 端**拉取 GitHub 原始文件并校验落盘 |
+
+设置页的皮肤区是一组卡片：点击即为切换，非内置皮肤提供「删除」，商店条目提供「下载 / 重新下载」。
+
+### 皮肤清单格式
+
+每个皮肤目录只需一个 `manifest.json`：
+
+```json
+{
+  "id": "whale-hoodie",
+  "name": { "zh": "卫衣大肥鱼", "en": "Hoodie Whale" },
+  "description": { "zh": "…", "en": "…" },
+  "renderer": "layers",
+  "overhang": 0.18,
+  "preview": "preview.png",
+  "poses": {
+    "idle-calm": { "body": "idle-calm/body.png", "ahoge": "idle-calm/ahoge.png" }
+  }
+}
+```
+
+- `renderer`：`layers`（分层精灵，复用全部 9 态动作与镜像/物理逻辑）或 `slime`（矢量）。
+- `overhang`：脚尖垂入输入框顶边的比例（`0.18` = 18%），决定站立高度。
+- `poses`：每态可用的图层键为 `body` / `ahoge` / `fxL` / `fxR` / `blink`，缺省的层直接跳过。
+- `preview`：设置页缩略图，缺省回落到 `idle-calm` 的 `body`。
+
+### 制作提示（重要）
+
+**不要把与头发共用轮廓的部位切成独立图层。** 尾巴、耳鳍这类边缘与头发相互咬合的部分一旦被切出来单独旋转，切口必然在转动时露出接缝——这在早期版本里表现为「尾巴带着一撮头发一起动，并在中间断开」。
+
+正确做法：这类部位**留在 `body` 里不动**，靠整体精灵的呼吸/摇摆动画表现；只有真正独立悬垂的部件（呆毛，根部有藏入后方的重叠）和纯覆盖层（`blink`）才单独切片。
+
 ## 开发与验证
 
 ```sh
 npm run check                 # 语法检查 client.js / index.js
-npm test                      # 运行无头冒烟测试（smoke.mjs）
-node scripts/pack-sprites.mjs # 将 assets/whale-layers/* 重新内联打包至 client.js
+npm test                      # 无头冒烟测试（smoke.mjs）
+node scripts/pack-sprites.mjs # 将 assets/whale-layers/* 内联打包进 client.js
 ```
 
 页面控制台提供只读诊断句柄 `__DSH_DESK_PET__`（`anchor()`、`anchorTrace()`、`position()`、`settings()`），插件卸载时自动清理。
+
+Host 路由 `GET /dsh-desk-pet/skins` 返回内置 + 已下载皮肤与商店清单；`POST /dsh-desk-pet/skins/download` 按需下载；`DELETE /dsh-desk-pet/skins/<id>` 移除已下载皮肤。所有路径参数都做 id 白名单与目录逃逸校验，拒绝内置皮肤删除与非 `raw.githubusercontent.com` 下载源。
 
 ## 隐私说明
 
