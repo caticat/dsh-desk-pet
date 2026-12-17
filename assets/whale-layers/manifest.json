@@ -43,9 +43,7 @@
     },
     "working-stressed": {
       "body": "working-stressed/body.png",
-      "ahoge": "working-stressed/ahoge.png",
-      "fxL": "working-stressed/fx-l.png",
-      "fxR": "working-stressed/fx-r.png"
+      "ahoge": "working-stressed/ahoge.png"
     },
     "waiting": {
       "body": "waiting/body.png",

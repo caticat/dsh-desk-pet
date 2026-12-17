@@ -1408,6 +1408,66 @@ console.log('skin registry')
   globalThis.document = env.document
 }
 
+{
+  // A downloaded skin arrives from the Host with asset paths rooted at the bare
+  // route segment. Under a sub-path deployment those must be re-rooted at the
+  // mount prefix, or every sprite 404s.
+  await (async () => {
+    const local = makeEnv()
+    local.React = makeReact()
+    local.document.baseURI = 'http://host/app/x/'
+    const fakeFetch = () =>
+      Promise.resolve({
+        ok: true,
+        status: 200,
+        json: () =>
+          Promise.resolve({
+            skins: [
+              {
+                id: 'whale',
+                renderer: 'layers',
+                builtin: true,
+                overhang: 0.18,
+                name: { en: 'Pixel Whale Maid' },
+                preview: '/dsh-desk-pet/skins/whale/files/idle-calm/body.png',
+                poses: null,
+              },
+              {
+                id: 'hoodie',
+                renderer: 'layers',
+                builtin: false,
+                overhang: 0.18,
+                name: { en: 'Hoodie Whale' },
+                preview: '/dsh-desk-pet/skins/hoodie/files/preview.png',
+                poses: {
+                  'idle-calm': { body: '/dsh-desk-pet/skins/hoodie/files/idle-calm/body.png' },
+                },
+              },
+            ],
+            catalog: [],
+          }),
+      })
+    local.window.fetch = fakeFetch
+    globalThis.window = local.window
+    globalThis.document = local.document
+    const prefixed = loadPlugin(local)
+    const applied = applyPlugin(prefixed, local, makeSessions())
+    const PrefixedSettings = prepare(
+      applied.registrations.find((r) => r.slot === 'settings.section' && r.id === 'pet').component
+    )
+    // The picker loads the catalogue in an effect; let the fetch settle first.
+    expand(PrefixedSettings.render({}))
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    const tree = expand(PrefixedSettings.render({}))
+    const hoodieThumb = findAll(tree, (n) => n.type === 'img' && String(n.props.src || '').indexOf('hoodie') >= 0)[0]
+    check('skin asset paths are re-rooted at the mount prefix',
+      !!hoodieThumb && hoodieThumb.props.src.indexOf('/app/x/dsh-desk-pet/') === 0,
+      hoodieThumb ? hoodieThumb.props.src : 'no hoodie thumb')
+    globalThis.window = env.window
+    globalThis.document = env.document
+  })()
+}
+
 console.log('')
 if (failures) {
   console.log(failures + ' check(s) failed')
