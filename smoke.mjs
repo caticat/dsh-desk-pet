@@ -866,6 +866,40 @@ const EDITOR = { left: 232, top: 612, right: 968, bottom: 672, width: 736, heigh
 }
 
 {
+  // When `[data-composer-card]` exists but the inner editor is temporarily
+  // non-editable (e.g. `contenteditable="false"` during streaming/disabled),
+  // direct `[data-composer-card]` lookup must keep the pet anchored on the card
+  // instead of dropping it to the window's bottom-right corner.
+  const local = makeEnv()
+  local.storage.set('dsh-desk-pet.settings', JSON.stringify({}))
+  local.React = makeReact()
+  local.document.body = { nodeType: 1, activeElement: null }
+  globalThis.window = local.window
+  globalThis.document = local.document
+
+  const cardRect = { left: 100, top: 500, right: 1100, bottom: 720, width: 1000, height: 220 }
+  const card = {
+    parentElement: null,
+    tagName: 'DIV',
+    classList: { contains: () => false },
+    hasAttribute: (name) => name === 'data-composer-card',
+    contains: () => false,
+    getBoundingClientRect: () => cardRect,
+  }
+  local.document.querySelectorAll = (selector) =>
+    selector.indexOf('data-composer-card') >= 0 ? [card] : []
+
+  const reloaded = loadPlugin(local)
+  const applied = applyPlugin(reloaded, local, makeSessions())
+  const PetX = prepare(applied.registrations.find((r) => r.id === 'pet').component)
+  PetX.render({})
+  local.flushFrames()
+  const transform = styleOf(petOf(PetX.render({}))).transform
+  check('stays anchored on [data-composer-card] even when editor is non-editable',
+    transform.indexOf('448px') > 0, transform)
+}
+
+{
   // Switching Sessions must not move the pet horizontally when the composer card
   // stays in the same place (regression: preferredX stored centre `x + size/2`
   // but restingPosition treated it as left edge, causing a 28px shift, and a
