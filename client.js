@@ -26,7 +26,7 @@ window.__ModuleLoader__.load({
     var SIZE_MIN = 32
     var SIZE_MAX = 256
     var VALID_SKINS = { whale: true, slime: true }
-    var DEFAULT_THRESHOLDS = { full: 30, anxious: 60, critical: 85 }
+    var DEFAULT_THRESHOLDS = { full: 15, anxious: 60, critical: 85 }
 
     function normalizeSkin(value) {
       return value && VALID_SKINS[value] ? value : 'whale'
@@ -63,7 +63,7 @@ window.__ModuleLoader__.load({
         passThrough: true,
         snapToSurface: true,
         skin: 'whale',
-        size: 64,
+        size: 128,
         thresholds: normalizeThresholds(null),
         x: null,
         y: null,

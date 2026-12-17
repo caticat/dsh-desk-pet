@@ -437,7 +437,7 @@ tree = Pet.render({})
 pet = petOf(tree)
 check('hover keeps the pet click-through', styleOf(pet).pointerEvents === 'none', styleOf(pet).pointerEvents)
 check('hover hides the pet completely', styleOf(pet).opacity === 0, styleOf(pet).opacity)
-check('hover does not resize the pet', styleOf(pet).width === 64, styleOf(pet).width)
+check('hover does not resize the pet', styleOf(pet).width === 128, styleOf(pet).width)
 
 // Ctrl while hovering reveals it fully and lets it take the pointer.
 env.fire('window', 'keydown', { key: 'Control', ctrlKey: true })
@@ -447,8 +447,8 @@ check('Ctrl reveals the pet', styleOf(pet).opacity === 1, styleOf(pet).opacity)
 check('Ctrl makes the pet clickable', styleOf(pet).pointerEvents === 'auto', styleOf(pet).pointerEvents)
 
 // Drag it. With no distinct panel in the test document the pet starts at the
-// window bottom right, (1112, 712) for 1200x800 and default size 64; grabbing
-// at (1020, 620) therefore holds an offset of (-92, +92).
+// window bottom right, (1048, 648) for 1200x800 and default size 128; grabbing
+// at (1020, 620) therefore holds an offset of (+28, +28).
 pet.props.onPointerDown({
   button: 0,
   pointerId: 7,
@@ -462,7 +462,7 @@ pet.props.onPointerMove({ pointerId: 7, clientX: 700, clientY: 480 })
 tree = Pet.render({})
 pet = petOf(tree)
 const movedTransform = styleOf(pet).transform
-check('drag follows the pointer offset', movedTransform.indexOf('translate3d(792px,572px') === 0, movedTransform)
+check('drag follows the pointer offset', movedTransform.indexOf('translate3d(728px,508px') === 0, movedTransform)
 check('dragging switches whale pose to grabbed', pet.props['data-pet-pose'] === 'grabbed', pet.props['data-pet-pose'])
 
 pet.props.onPointerUp({ pointerId: 7, currentTarget: element })
@@ -517,8 +517,8 @@ function levelFor(pressureTokens, contextWindow) {
 }
 
 check('0% is calm', levelFor(0, 100) === 'calm', levelFor(0, 100))
-check('29% is calm', levelFor(29, 100) === 'calm', levelFor(29, 100))
-check('30% is full', levelFor(30, 100) === 'full', levelFor(30, 100))
+check('14% is calm', levelFor(14, 100) === 'calm', levelFor(14, 100))
+check('15% is full', levelFor(15, 100) === 'full', levelFor(15, 100))
 check('59% is full', levelFor(59, 100) === 'full', levelFor(59, 100))
 check('60% is anxious', levelFor(60, 100) === 'anxious', levelFor(60, 100))
 check('84% is anxious', levelFor(84, 100) === 'anxious', levelFor(84, 100))
@@ -818,9 +818,9 @@ const EDITOR = { left: 232, top: 612, right: 968, bottom: 672, width: 736, heigh
   PetX.render({})
   local.flushFrames()
   const transform = styleOf(petOf(PetX.render({}))).transform
-  // Default whale skin (size 64, overhang round(64*0.18)=12): y = 220 - 64 + 12 = 168.
+  // Default whale skin (size 128, overhang round(128*0.18)=23): y = 220 - 128 + 23 = 115.
   check('blank New Session anchors onto hero composer with ledge overhang',
-    transform.indexOf('168px') > 0, transform)
+    transform.indexOf('115px') > 0, transform)
 }
 
 {
@@ -869,9 +869,9 @@ const EDITOR = { left: 232, top: 612, right: 968, bottom: 672, width: 736, heigh
   PetX.render({})
   local.flushFrames()
   const transform = styleOf(petOf(PetX.render({}))).transform
-  // Contact on outer card: default whale (size 64, overhang 12) -> y = 500 - 64 + 12 = 448.
+  // Contact on outer card: default whale (size 128, overhang 23) -> y = 500 - 128 + 23 = 395.
   check('anchors onto [data-composer-card] instead of inner editor scroll wrapper',
-    transform.indexOf('448px') > 0, transform)
+    transform.indexOf('395px') > 0, transform)
 }
 
 {
@@ -905,7 +905,7 @@ const EDITOR = { left: 232, top: 612, right: 968, bottom: 672, width: 736, heigh
   local.flushFrames()
   const transform = styleOf(petOf(PetX.render({}))).transform
   check('stays anchored on [data-composer-card] even when editor is non-editable',
-    transform.indexOf('448px') > 0, transform)
+    transform.indexOf('395px') > 0, transform)
 }
 
 {
@@ -1280,7 +1280,7 @@ check('settings no longer renders a raw diagnostics block', !diag)
 // Custom thresholds persist and update the live pet level immediately.
 sessions.publish('session-threshold-test', 45, 100)
 Probe.render({ sessionId: 'session-threshold-test' })
-check('45% is full under default thresholds (30/60/85)', petOf(Pet.render({})).props['data-pet'] === 'full')
+check('45% is full under default thresholds (15/60/85)', petOf(Pet.render({})).props['data-pet'] === 'full')
 const anxiousInput = thresholdInputs.find((n) => n.props['data-threshold'] === 'anxious')
 anxiousInput.props.onChange({ target: { value: '40' } })
 const storedThresholds = JSON.parse(env.storage.get('dsh-desk-pet.settings') || '{}').thresholds

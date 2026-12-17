@@ -1,164 +1,74 @@
-# dsh-desk-pet
+# 大肥鱼桌宠 (dsh-desk-pet)
 
-An original desktop pet for the **DeepSeek Harness** Web GUI. It mirrors the
-context usage of the Session you are currently viewing, stands on the composer, can
-be thrown around, and never gets in the way of the interface.
+<p align="left">
+  <img src="icon.png" width="64" alt="大肥鱼桌宠图标" />
+</p>
 
-> The artwork is drawn procedurally in SVG inside this package. No sprites, videos,
-> sounds or designs from any game or other pet plugin are used.
+适用于 **DeepSeek Harness (DSH)** Web GUI 的轻量像素桌宠插件。它趴在输入框卡片顶边，实时联动当前会话的**上下文占用率**与**工作状态**，支持拖拽抛起与物理弹跳，默认鼠标穿透不挡操作。
 
-## What it does
+## 动作与状态示例
 
-- Shows the selected Session's context occupancy **through the pet alone** — no
-  percentage text, no caption, no popover.
-- Keeps **one silhouette** at every level. Only the colour, the face and the tempo
-  change, so the pet stays the same creature as the reading moves:
+### 1. 发呆状态（随当前会话上下文占用率切换）
 
-  | Occupancy | Level | Look |
-  |---|---|---|
-  | below 30%, or no reading yet | calm | slow breathing, translucent mint, soft smile |
-  | 30–59% | busy | fuller green, same smile |
-  | 60–84% | crowded | amber, faster wobble, uneasy mouth, small bubbles |
-  | 85% and above | nearly full | coral, worried mouth, sweat drop, dense bubbles |
+默认切换阈值为 **15% / 60% / 85%**，可在设置面板中自由调整。
 
-- Body opacity ramps **from translucent at the crown to solid at the base**, so the
-  pet reads as a gel body resting on the page rather than a flat sticker.
-- Follows the Session you switch to. It does **not** keep showing the last Session
-  that happened to be busy: the reading is bound to the Conversation that is on
-  screen, and switching Sessions resets the reading before the new one arrives.
-- Stands on the composer card: it rests with its base on the card's top edge and
-  rises and falls as the draft grows and shrinks.
+| 悠闲 (`idle-calm`) | 饱饱 (`idle-full`) | 焦虑 (`idle-anxious`) | 过载 (`idle-critical`) |
+| :---: | :---: | :---: | :---: |
+| <img src="assets/whale/idle-calm.png" width="96" alt="idle-calm" /> | <img src="assets/whale/idle-full.png" width="96" alt="idle-full" /> | <img src="assets/whale/idle-anxious.png" width="96" alt="idle-anxious" /> | <img src="assets/whale/idle-critical.png" width="96" alt="idle-critical" /> |
+| 默认 `0–14%`（或空会话）<br>悠闲 `:3` 微笑、自然眨眼 | 默认 `15–59%`<br>抱大碗米饭眯眼大笑 | 默认 `60–84%`<br>挤眼 `>﹏<` 冒汗微抖 | 默认 `85–100%`<br>蚊香眼 `@_@` 吐舌冒蒸汽 |
 
-## Throwing and falling
+### 2. 工作与交互状态（实时跟随会话活动与手势）
 
-Releasing the pet hands it to a small physics simulation, not a CSS tween:
+| 思考中 (`thinking`) | 干活 · 轻松 (`working-calm`) | 干活 · 吃力 (`working-stressed`) | 等你确认 (`waiting`) | 拖拽拎起 (`grabbed`) |
+| :---: | :---: | :---: | :---: | :---: |
+| <img src="assets/whale/thinking.png" width="96" alt="thinking" /> | <img src="assets/whale/working-calm.png" width="96" alt="working-calm" /> | <img src="assets/whale/working-stressed.png" width="96" alt="working-stressed" /> | <img src="assets/whale/waiting.png" width="96" alt="waiting" /> | <img src="assets/whale/grabbed.png" width="96" alt="grabbed" /> |
+| 刚发消息 / 推理阶段<br>歪头托腮 `?` 气泡 | 运行中 & 上下文 `< 60%`<br>开心敲光条 + 金/蓝闪星 | 运行中 & 上下文 `≥ 60%`<br>慌张猛敲 + 汗滴/过热蒸汽 | 存在待答提问或审批<br>双手并拢张望 `!` 提示 | 按住 `Ctrl` 拖拽悬空<br>`O△O` 蹬腿 + 摆锤摇晃 |
 
-- It keeps the **momentum of the release**, so a flick throws it across the card and
-  a slow release simply drops it.
-- It falls under gravity and **bounces**, losing energy on each contact, until it
-  settles.
-- It only travels **along the composer card** horizontally, so a throw can never
-  leave it hanging beside its surface.
-- The column where it came to rest is remembered, so later re-placements keep it.
-- Velocity comes from the last ~90 ms of movement: holding the pet still before
-  letting go drops it instead of flinging it.
-- `prefers-reduced-motion` skips the flight and places the pet directly.
+## 核心特性
 
-## Idle animation
+- **双形象随时切换**：默认 **像素大肥鱼（`whale`）**，同时保留经典矢量 **凝胶史莱姆（`slime`）**。
+- **分层局部微动**：大肥鱼 9 套姿态均拆分为独立图层（呆毛、左右鲸鳍耳、位于长发后方的单条鲸尾、眨眼层、左右装饰星），以不同节奏自然微动，遵循系统 `prefers-reduced-motion`。
+- **立体趴边与自动镜像**：脚尖自然垂过输入框卡片顶边（`[data-composer-card]`），随输入框增高/变矮自动升降，新建对话页与会话页均可稳定锚定；移到输入框左半区时自动水平镜像。
+- **物理拖拽与抛掷**：松手后带初速度沿输入框抛物线弹跳回落，并记住落点水平列。
+- **默认鼠标穿透**：
+  - 开启时（默认）：鼠标移到宠物上方会淡出隐藏且完全穿透点击；按住 `Ctrl` 即可显形、点击与拖动，松开 `Ctrl` 或窗口失焦自动恢复穿透。
+  - 关闭时：无需 `Ctrl` 即可直接交互。
+- **中英文自适应**：自动跟随 DSH 界面语言切换中英文设置面板。
 
-Three layers run on separate rhythms so they never fight, and the positioning
-transform is never animated:
+## 设置项
 
-- **Float** — the whole pet bobs a few pixels.
-- **Breathe** — the body squashes and stretches.
-- **Blink** — the eyes and highlights squash together every few seconds.
+进入 **设置 → 大肥鱼桌宠**（**Settings → Desk Pet**）：
 
-The contact shadow widens and softens as the pet rises, which is what makes the bob
-read as hovering rather than sliding. All of it is disabled under
-`prefers-reduced-motion`.
-
-## Mouse-through, on by default
-
-The pet must never steal a click from the app, so it has two explicit modes:
-
-| Mouse-through | Ctrl | Behaviour |
+| 设置项 | 默认值 | 说明 |
 |---|---|---|
-| on (default) | released | The pet ignores the pointer. Moving the pointer onto it fades it out completely. |
-| on | held | The pet appears and behaves normally: hover, drag, click. |
-| off | either | Same as the Ctrl state, with no modifier required. |
+| 宠物形象 | 像素大肥鱼 | 在「像素大肥鱼」与「凝胶史莱姆（经典）」间切换 |
+| 尺寸 | `128 px` | `32–256 px` 滑块调节（`256×256` 原图内联，放大清晰不糊） |
+| 状态切换阈值 | `15% / 60% / 85%` | 自定义饱饱 / 焦虑 / 过载百分比，实时生效并支持一键恢复默认 |
+| 鼠标穿透 | 开启 | 鼠标经过时隐藏，按住 `Ctrl` 可显示和拖动 |
+| 贴合输入框 | 开启 | 自动站在输入框卡片顶边；关闭后可自由摆放到任意位置并记住坐标 |
+| 重置位置 | — | 清除手动摆放坐标，恢复默认贴边位置 |
 
-Fading out rather than shrinking keeps the interaction calm: a shrunken blob reads as
-a rendering glitch. Releasing Ctrl, switching window focus or hiding the page always
-returns the pet to mouse-through, so a lost key-up cannot leave it clickable.
+## 安装
 
-## Standing on the composer
+在 DeepSeek Harness **插件（Plugins）** 页面选择添加本地目录或通过 `plugin_manager` 安装本包，启用 **大肥鱼桌宠（dsh-desk-pet）** 即可。
 
-The pet stands on **the composer card**, and only on that. It rises and falls with
-the card as the draft grows and shrinks.
+要求 DSH `>=0.2.0`。
 
-The card is found without any page-wide scan: the composing editor is inside the
-card, and walking up from it reaches the card in a couple of hops. It is identified
-by geometry alone — wide enough to stand on and never the full window. When there is
-no editor there is no anchor, and the pet sits at the window floor rather than
-guessing at some other panel.
-
-Dragging the pet while resting is on is a temporary nudge: it is not stored, so the
-pet keeps following the card. Turn the setting off to place it freely and have that
-position remembered.
-
-## Diagnosing placement
-
-If the pet is not where you expect, the page console exposes a read-only handle:
-
-```js
-__DSH_DESK_PET__.anchor()        // the rect the pet is standing on, or null
-__DSH_DESK_PET__.anchorTrace()   // every ancestor the walk measured, with pass/fail
-__DSH_DESK_PET__.position()      // where the pet actually rendered
-__DSH_DESK_PET__.settings()      // current pointer/size/panel preferences
-```
-
-`anchorTrace()` is the useful one: it lists each ancestor with its width, height and
-top, and marks which one was accepted. It reports measurements only, never page
-content, and disappears when the plugin unloads.
-
-## Install
-
-From the DeepSeek Harness **Plugins** page: **Add plugin** → select this directory
-(or install the bundle with the plugin manager). Then enable **Desktop pet**.
-
-Requires DSH `^0.3.0-rc.2`.
-
-## Settings
-
-**Settings → Desktop pet**:
-
-- **Mouse-through** — the switch described above.
-- **Size** — 32–128 px, keyboard operable slider.
-- **Rest on panels** — the surface detection above.
-- **Reset position** — clears the dragged position and resumes detection.
-
-## Where it lives
-
-Registers three Client entries and nothing else:
-
-| Slot | Purpose |
-|---|---|
-| `shell.overlay` | the pet itself, inside the frame-wide click-through layer |
-| `conversation.composer.dock` | a renderless probe supplying the Session the Conversation is showing |
-| `settings.section` | the **Desktop pet** settings page |
-
-## Develop
+## 开发与验证
 
 ```sh
-node smoke.mjs      # 78 headless checks: pointer modes, levels, artwork, surfaces, settings
-node --check client.js
+npm run check                 # 语法检查 client.js / index.js
+npm test                      # 运行无头冒烟测试（smoke.mjs）
+node scripts/pack-sprites.mjs # 将 assets/whale-layers/* 重新内联打包至 client.js
 ```
 
-`smoke.mjs` loads `client.js` against a small React and DOM stand-in, so it runs
-without a browser. It is not a substitute for looking at the page.
+页面控制台提供只读诊断句柄 `__DSH_DESK_PET__`（`anchor()`、`anchorTrace()`、`position()`、`settings()`），插件卸载时自动清理。
 
-## Data and privacy
+## 隐私说明
 
-- Reads the existing `contextPressure` projection (`pressureTokens` / `contextWindow`)
-  of one Session: the selected one.
-- Surface detection reads only `getBoundingClientRect()` and the computed
-  `background-color` of elements already in the page. Nothing is uploaded.
-- Adds no model request, tool, prompt section or Session event.
-- Preferences (pointer mode, panel detection, size, position) live in this origin's
-  `localStorage`.
-- Nothing is sent anywhere.
+- 仅读取当前选中会话已有的 `contextPressure`、`userQuestions` 投影与运行事件流，不发起任何额外模型请求、工具调用或网络请求。
+- 所有偏好设置仅保存在本地 `localStorage`（`dsh-desk-pet.settings`）。
 
-## Limits
+## 开源协议
 
-- The reading is the most recent recorded request's prompt size against the route's
-  context window, not a live counter of the draft. A Session with no recorded request
-  yet reads as 0% (calm), per design.
-- Surface detection is a heuristic, as described above: gradients, images and
-  backdrop-filtered panels are invisible to it, and it re-scores on scroll and DOM
-  changes rather than tracking a specific element.
-- The pet is decorative: it has no focusable controls, exposes no text, and is
-  `aria-hidden`. Its settings page carries the only textual readout.
-
-## Licence
-
-MIT. See [LICENSE](LICENSE).
+MIT，详见 [LICENSE](LICENSE)。
