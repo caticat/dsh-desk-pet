@@ -253,11 +253,10 @@ for (const pose of poses) {
     body[i * 4 + 3] = 0
   }
 
-  // Tuck-in band: repeat the ahoge's lowest row downward. It sits behind the body,
-  // which stays intact there, so it hides the seam without ever showing. The row
-  // is sampled from the strand's own solid interior rather than its antialiased
-  // edge, so the band matches the strand's colour instead of looking like a pale
-  // strip.
+  // Tuck-in band: repeat the ahoge's lowest solid row downward so a swing never
+  // opens a gap against the head. It is only filled INSIDE the character's own
+  // footprint: outside the silhouette there is nothing to hide behind, so filling
+  // there would stick a flat blue block out beside the head.
   let tucked = 0
   for (let x = 76; x <= 124 && x < W; x++) {
     let bottom = -1
@@ -278,6 +277,9 @@ for (const pose of poses) {
       if (ty >= H) break
       const ti = ty * W + x
       if (clean[ti]) continue
+      // Only where the artwork actually has the character, so the band can never
+      // protrude past the silhouette.
+      if (alpha(orig, x, ty) <= OP) continue
       aho[ti * 4] = orig.data[src]
       aho[ti * 4 + 1] = orig.data[src + 1]
       aho[ti * 4 + 2] = orig.data[src + 2]
