@@ -13,6 +13,8 @@ const keys = ['idle-calm', 'idle-full', 'idle-anxious', 'idle-critical', 'workin
 const layerMap = [
   ['body', 'body.png'],
   ['ahoge', 'ahoge.png'],
+  ['earL', 'ear-l.png'],
+  ['earR', 'ear-r.png'],
   ['tail', 'tail.png'],
   ['fxL', 'fx-l.png'],
   ['fxR', 'fx-r.png'],

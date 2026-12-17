@@ -573,8 +573,10 @@ function blobPathOf(level) {
   check('default skin is whale and renders a sprite image',
     !!whaleImg && whaleImg.props.src.indexOf('data:image/png;base64,') === 0,
     whaleImg && whaleImg.props.src.slice(0, 40))
-  check('whale renders independent ahoge, tail, FX, and blink layers',
+  check('whale renders independent ahoge, ears, tail, FX, and blink layers',
     findAll(whaleTree, (n) => n.type === 'img' && n.props.className === 'dsh-desk-pet__ahoge').length === 1 &&
+    findAll(whaleTree, (n) => n.type === 'img' && n.props.className === 'dsh-desk-pet__ear-l').length === 1 &&
+    findAll(whaleTree, (n) => n.type === 'img' && n.props.className === 'dsh-desk-pet__ear-r').length === 1 &&
     findAll(whaleTree, (n) => n.type === 'img' && n.props.className === 'dsh-desk-pet__tail').length === 1 &&
     findAll(whaleTree, (n) => n.type === 'img' && n.props.className === 'dsh-desk-pet__fx-l').length === 1 &&
     findAll(whaleTree, (n) => n.type === 'img' && n.props.className === 'dsh-desk-pet__fx-r').length === 1 &&
