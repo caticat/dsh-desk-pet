@@ -573,14 +573,20 @@ function blobPathOf(level) {
   check('default skin is whale and renders a sprite image',
     !!whaleImg && whaleImg.props.src.indexOf('data:image/png;base64,') === 0,
     whaleImg && whaleImg.props.src.slice(0, 40))
+  const whaleTail = findAll(whaleTree, (n) => n.type === 'img' && n.props.className === 'dsh-desk-pet__tail')[0]
+  const whaleEarL = findAll(whaleTree, (n) => n.type === 'img' && n.props.className === 'dsh-desk-pet__ear-l')[0]
   check('whale renders independent ahoge, ears, tail, FX, and blink layers',
     findAll(whaleTree, (n) => n.type === 'img' && n.props.className === 'dsh-desk-pet__ahoge').length === 1 &&
-    findAll(whaleTree, (n) => n.type === 'img' && n.props.className === 'dsh-desk-pet__ear-l').length === 1 &&
+    !!whaleEarL &&
     findAll(whaleTree, (n) => n.type === 'img' && n.props.className === 'dsh-desk-pet__ear-r').length === 1 &&
-    findAll(whaleTree, (n) => n.type === 'img' && n.props.className === 'dsh-desk-pet__tail').length === 1 &&
+    !!whaleTail &&
     findAll(whaleTree, (n) => n.type === 'img' && n.props.className === 'dsh-desk-pet__fx-l').length === 1 &&
     findAll(whaleTree, (n) => n.type === 'img' && n.props.className === 'dsh-desk-pet__fx-r').length === 1 &&
     findAll(whaleTree, (n) => n.type === 'img' && n.props.className === 'dsh-desk-pet__blink').length === 1)
+  check('body stacks in front of transformed tail and ear layers',
+    styleOf(whaleImg).zIndex > styleOf(whaleTail).zIndex &&
+    styleOf(whaleImg).zIndex > styleOf(whaleEarL).zIndex,
+    styleOf(whaleImg).zIndex + ' vs ' + styleOf(whaleTail).zIndex + '/' + styleOf(whaleEarL).zIndex)
 
   // Switch to classic slime skin via settings to verify classic SVG artwork too.
   const sTree = Settings.render({})
