@@ -23,6 +23,29 @@ window.__ModuleLoader__.load({
     // ---------------------------------------------------------------------
 
     var STORAGE_KEY = 'dsh-desk-pet.settings'
+    // A hot reload re-evaluates this module, creating a fresh set of module-level
+    // singletons while the previous instance's component may still be mounted.
+    // Ownership therefore lives on `window`, not in this module, so the newest
+    // instance can retire a stale one instead of both painting a pet.
+    var OWNER_KEY = '__DSH_DESK_PET_OWNER__'
+    var MODULE_TOKEN = Math.random().toString(36).slice(2)
+
+    function claimOwnership() {
+      try {
+        window[OWNER_KEY] = MODULE_TOKEN
+      } catch (error) {
+        /* A frozen window still works, just without the hand-off. */
+      }
+    }
+
+    function superseded() {
+      try {
+        var owner = window[OWNER_KEY]
+        return typeof owner === 'string' && owner.length > 0 && owner !== MODULE_TOKEN
+      } catch (error) {
+        return false
+      }
+    }
     var SIZE_MIN = 32
     var SIZE_MAX = 256
     // Skins are data-driven: the built-in whale and slime plus any skin the
@@ -1234,6 +1257,13 @@ window.__ModuleLoader__.load({
       var snapshot = useSnapshot()
 
       var petRef = React.useRef(null)
+      // Claim the overlay for this module instance. Whichever instance mounted
+      // last owns it, so a reload takes over immediately; the instance it
+      // replaced then stops painting instead of drawing a second pet nearby.
+      React.useEffect(function () {
+        claimOwnership()
+        return undefined
+      }, [])
       // Kept for the diagnostic handle so placement can be inspected from the
       // page console without opening devtools' element picker.
       React.useEffect(function () {
@@ -1899,6 +1929,10 @@ window.__ModuleLoader__.load({
         }
       }
       var flipped = skinKind === 'layers' && facingLeftRef.current
+
+      // A reloaded module owns the overlay; the instance being replaced stops
+      // painting instead of fighting it over the position.
+      if (superseded()) return null
 
       return h(
         'div',

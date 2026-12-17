@@ -1469,6 +1469,39 @@ console.log('skin registry')
 }
 
 console.log('')
+console.log('hot reload')
+
+{
+  // A reload re-evaluates the module while the previous instance may still be
+  // mounted. Only the newest instance may paint, or two pets appear at two
+  // positions and visibly fight over the spot.
+  const local = makeEnv()
+  local.React = makeReact()
+  globalThis.window = local.window
+  globalThis.document = local.document
+  const before = loadPlugin(local)
+  const beforeApplied = applyPlugin(before, local, makeSessions())
+  const Before = prepare(beforeApplied.registrations.find((r) => r.id === 'pet').component)
+  check('the first instance renders a pet', !!petOf(Before.render({})))
+
+  const after = loadPlugin(local)
+  const afterApplied = applyPlugin(after, local, makeSessions())
+  const After = prepare(afterApplied.registrations.find((r) => r.id === 'pet').component)
+  check('the reloaded instance renders a pet', !!petOf(After.render({})))
+
+  // The stale instance must stop painting once a newer module has claimed the
+  // overlay.
+  const stale = Before.render({})
+  check('the superseded instance stops painting', stale === null, JSON.stringify(stale && stale.type))
+  check('exactly one pet is left on the page',
+    (stale === null ? 0 : 1) + (petOf(After.render({})) ? 1 : 0) === 1,
+    String((stale === null ? 0 : 1) + (petOf(After.render({})) ? 1 : 0)))
+
+  globalThis.window = env.window
+  globalThis.document = env.document
+}
+
+console.log('')
 if (failures) {
   console.log(failures + ' check(s) failed')
   process.exitCode = 1
