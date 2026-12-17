@@ -23,6 +23,7 @@
     "index.js",
     "client.js",
     "cordis.patch.yml",
+    "assets/whale/*.png",
     "locale/*.json",
     "icon.svg",
     "smoke.mjs",

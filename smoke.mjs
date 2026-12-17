@@ -296,6 +296,9 @@ function makeSessions() {
 
   return {
     summary: summary,
+    notifyList() {
+      for (const fn of subscribers.slice()) fn()
+    },
     list: {
       getSnapshot: () => summary,
       subscribe: (fn) => {
@@ -431,7 +434,7 @@ tree = Pet.render({})
 pet = petOf(tree)
 check('hover keeps the pet click-through', styleOf(pet).pointerEvents === 'none', styleOf(pet).pointerEvents)
 check('hover hides the pet completely', styleOf(pet).opacity === 0, styleOf(pet).opacity)
-check('hover does not resize the pet', styleOf(pet).width === 56, styleOf(pet).width)
+check('hover does not resize the pet', styleOf(pet).width === 64, styleOf(pet).width)
 
 // Ctrl while hovering reveals it fully and lets it take the pointer.
 env.fire('window', 'keydown', { key: 'Control', ctrlKey: true })
@@ -441,8 +444,8 @@ check('Ctrl reveals the pet', styleOf(pet).opacity === 1, styleOf(pet).opacity)
 check('Ctrl makes the pet clickable', styleOf(pet).pointerEvents === 'auto', styleOf(pet).pointerEvents)
 
 // Drag it. With no distinct panel in the test document the pet starts at the
-// window bottom right, (1120, 720) for 1200x800 and size 56; grabbing at
-// (1020, 620) therefore holds an offset of (-100, +100).
+// window bottom right, (1112, 712) for 1200x800 and default size 64; grabbing
+// at (1020, 620) therefore holds an offset of (-92, +92).
 pet.props.onPointerDown({
   button: 0,
   pointerId: 7,
@@ -456,7 +459,8 @@ pet.props.onPointerMove({ pointerId: 7, clientX: 700, clientY: 480 })
 tree = Pet.render({})
 pet = petOf(tree)
 const movedTransform = styleOf(pet).transform
-check('drag follows the pointer offset', movedTransform.indexOf('translate3d(800px,580px') === 0, movedTransform)
+check('drag follows the pointer offset', movedTransform.indexOf('translate3d(792px,572px') === 0, movedTransform)
+check('dragging switches whale pose to grabbed', pet.props['data-pet-pose'] === 'grabbed', pet.props['data-pet-pose'])
 
 pet.props.onPointerUp({ pointerId: 7, currentTarget: element })
 env.fire('window', 'keyup', { key: 'Control' })
@@ -560,6 +564,20 @@ function blobPathOf(level) {
 }
 
 {
+  // Verify the default Pixel Whale Maid skin renders its sprite img and switches
+  // to working when the current session is running.
+  const whaleTree = expand(Pet.render({}))
+  const whaleImg = findAll(whaleTree, (n) => n.type === 'img' && n.props.className === 'dsh-desk-pet__sprite')[0]
+  check('default skin is whale and renders a sprite image',
+    !!whaleImg && whaleImg.props.src.indexOf('data:image/png;base64,') === 0,
+    whaleImg && whaleImg.props.src.slice(0, 40))
+
+  // Switch to classic slime skin via settings to verify classic SVG artwork too.
+  const sTree = Settings.render({})
+  const skinSelect = findAll(sTree, (n) => n.type === 'select')[0]
+  check('settings provides a skin selector', !!skinSelect)
+  skinSelect.props.onChange({ target: { value: 'slime' } })
+
   const calmPath = blobPathOf('calm')
   sessions.publish('session-critical-art', 90, 100)
   Probe.render({ sessionId: 'session-critical-art' })
@@ -595,6 +613,9 @@ function blobPathOf(level) {
     styleOf(outer).transform)
   check('the float animation is not on the positioning node',
     String(styleOf(outer).animation || '') === '', String(styleOf(outer).animation))
+
+  // Restore whale skin for subsequent checks.
+  skinSelect.props.onChange({ target: { value: 'whale' } })
 }
 
 // A Session with no recorded request has no projection value: treat it as 0%.
@@ -628,9 +649,11 @@ console.log('surface detection (composer anchor only)')
 
 // Builds a page whose contenteditable editor sits inside `cardRect`, with the
 // given intermediate wrappers. Returns the pet transform.
+// Uses explicit slime skin + size 56 by default so existing geometry assertions
+// stay exact, while dedicated tests below verify the whale skin's ledge overhang.
 function renderWithEditor(cardRect, editorRect, wrappers, stored) {
   const local = makeEnv()
-  local.storage.set('dsh-desk-pet.settings', JSON.stringify(stored || {}))
+  local.storage.set('dsh-desk-pet.settings', JSON.stringify(Object.assign({ skin: 'slime', size: 56 }, stored || {})))
   local.React = makeReact()
   local.document.body = { nodeType: 1, activeElement: null }
   globalThis.window = local.window
@@ -713,7 +736,7 @@ const EDITOR = { left: 232, top: 612, right: 968, bottom: 672, width: 736, heigh
   // No editor on the page means no anchor: the pet rests on the window floor
   // rather than guessing at some other element.
   const local = makeEnv()
-  local.storage.set('dsh-desk-pet.settings', JSON.stringify({}))
+  local.storage.set('dsh-desk-pet.settings', JSON.stringify({ skin: 'slime', size: 56 }))
   local.React = makeReact()
   local.document.body = { nodeType: 1 }
   local.document.querySelectorAll = () => []
@@ -776,9 +799,9 @@ const EDITOR = { left: 232, top: 612, right: 968, bottom: 672, width: 736, heigh
   PetX.render({})
   local.flushFrames()
   const transform = styleOf(petOf(PetX.render({}))).transform
-  // Contact: y = 220 - 56 = 164.
-  check('blank New Session anchors onto hero composer without a session probe',
-    transform.indexOf('164px') > 0, transform)
+  // Default whale skin (size 64, overhang round(64*0.18)=12): y = 220 - 64 + 12 = 168.
+  check('blank New Session anchors onto hero composer with ledge overhang',
+    transform.indexOf('168px') > 0, transform)
 }
 
 {
@@ -827,9 +850,9 @@ const EDITOR = { left: 232, top: 612, right: 968, bottom: 672, width: 736, heigh
   PetX.render({})
   local.flushFrames()
   const transform = styleOf(petOf(PetX.render({}))).transform
-  // Contact on outer card: y = 500 - 56 = 444 (NOT 600 - 56 = 544).
+  // Contact on outer card: default whale (size 64, overhang 12) -> y = 500 - 64 + 12 = 448.
   check('anchors onto [data-composer-card] instead of inner editor scroll wrapper',
-    transform.indexOf('444px') > 0, transform)
+    transform.indexOf('448px') > 0, transform)
 }
 
 {
@@ -881,6 +904,18 @@ const EDITOR = { left: 232, top: 612, right: 968, bottom: 672, width: 736, heigh
 
   check('switching sessions with different pressure keeps exact pet position',
     before === after, before + ' vs ' + after)
+
+  // Session running state toggles pose between working and idle immediately.
+  sess.summary.byId['session-two'] = { id: 'session-two', running: true }
+  sess.notifyList()
+  const workingPet = petOf(PetX.render({}))
+  check('running session switches pet pose to working',
+    workingPet.props['data-pet-pose'] === 'working', workingPet.props['data-pet-pose'])
+  sess.summary.byId['session-two'] = { id: 'session-two', running: false }
+  sess.notifyList()
+  const idlePet = petOf(PetX.render({}))
+  check('idle session switches pet pose back to idle-<level>',
+    idlePet.props['data-pet-pose'] === 'idle-anxious', idlePet.props['data-pet-pose'])
 }
 
 // ---------------------------------------------------------------------------
@@ -893,7 +928,7 @@ console.log('drag settling and flight')
 // Sets up a page whose editor sits in `cardRect`, renders the probe and pet.
 function mountForDrag(cardRect, editorRect) {
   const local = makeEnv()
-  local.storage.set('dsh-desk-pet.settings', JSON.stringify({}))
+  local.storage.set('dsh-desk-pet.settings', JSON.stringify({ skin: 'slime', size: 56 }))
   local.React = makeReact()
   local.document.body = { nodeType: 1, activeElement: null }
   local.window.matchMedia = () => ({ matches: false })
