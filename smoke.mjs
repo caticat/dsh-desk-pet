@@ -1304,6 +1304,56 @@ check('turning mouse-through off makes the pet clickable', styleOf(petAfterToggl
 slider.props.onChange({ target: { value: '999' } })
 const clamped = JSON.parse(env.storage.get('dsh-desk-pet.settings') || '{}')
 check('size clamps to the maximum (256)', clamped.size === 256, JSON.stringify(clamped))
+
+{
+  // Regression: Cordis ReflectService throws when `apply(ctx)` reads a service
+  // property not declared in `inject` (such as `ctx.locale`). Verify the plugin
+  // activates cleanly under a strict Proxy context.
+  const local = makeEnv()
+  local.React = makeReact()
+  globalThis.window = local.window
+  globalThis.document = local.document
+  const reloaded = loadPlugin(local)
+  const declared = new Set(reloaded.inject || [])
+  const regs = []
+  const baseCtx = {
+    slots: {
+      inject(slot, fn) {
+        return fn()
+      },
+      register(meta, component) {
+        regs.push(meta)
+        return () => {}
+      },
+    },
+    effect(fn) {
+      fn()
+    },
+    inject(deps, fn) {
+      if (deps.includes('locale')) {
+        fn({ locale: { getLocale: () => ({ locale: 'zh-CN' }), subscribe: () => () => {} } })
+      }
+    },
+  }
+  const strictCtx = new Proxy(baseCtx, {
+    get(target, prop, receiver) {
+      if (prop in target || typeof prop === 'symbol') return Reflect.get(target, prop, receiver)
+      if (!declared.has(prop)) {
+        throw new Error('cannot get property "' + String(prop) + '" without inject')
+      }
+      return undefined
+    },
+  })
+  let threw = null
+  try {
+    reloaded.apply(strictCtx)
+  } catch (err) {
+    threw = err
+  }
+  check('activates cleanly under strict Cordis proxy without uninjected service reads',
+    threw === null && regs.some((r) => r.name === 'shell.overlay' && r.id === 'pet'),
+    threw ? threw.message : JSON.stringify(regs.map((r) => r.name)))
+}
 slider.props.onChange({ target: { value: '1' } })
 check('size clamps to the minimum', JSON.parse(env.storage.get('dsh-desk-pet.settings')).size === 32)
 

@@ -2563,16 +2563,30 @@ window.__ModuleLoader__.load({
         }
       }
 
-      var immediate = ctx.locale || (typeof ctx.get === 'function' ? ctx.get('locale') : null)
-      if (immediate) attachLocale(immediate)
-
+      // Do NOT read `ctx.locale` directly when `locale` is not in the plugin's
+      // required `inject` list: Cordis's ReflectService proxy throws
+      // `cannot get property "locale" without inject` and aborts `apply(ctx)`.
       if (typeof ctx.inject === 'function') {
         try {
           ctx.inject(['locale'], function (scope) {
-            if (scope && scope.locale) return attachLocale(scope.locale)
+            if (!scope || !scope.locale) return
+            if (typeof scope.effect === 'function') {
+              scope.effect(function () {
+                return attachLocale(scope.locale)
+              }, 'pet: locale')
+              return
+            }
+            return attachLocale(scope.locale)
           })
         } catch (error) {
           /* Optional locale injection. */
+        }
+      } else {
+        try {
+          var immediate = ctx.locale || (typeof ctx.get === 'function' ? ctx.get('locale') : null)
+          if (immediate) attachLocale(immediate)
+        } catch (error) {
+          /* Ignore unavailable locale service. */
         }
       }
 
