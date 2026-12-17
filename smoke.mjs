@@ -908,14 +908,41 @@ const EDITOR = { left: 232, top: 612, right: 968, bottom: 672, width: 736, heigh
   // Session running state toggles pose between working and idle immediately.
   sess.summary.byId['session-two'] = { id: 'session-two', running: true }
   sess.notifyList()
-  const workingPet = petOf(PetX.render({}))
+  const workingTree = expand(PetX.render({}))
+  const workingPet = petOf(workingTree)
   check('running session switches pet pose to working',
     workingPet.props['data-pet-pose'] === 'working', workingPet.props['data-pet-pose'])
+  const workingFx = findAll(workingTree, (n) => n.props && n.props['data-pet-fx'])[0]
+  check('working pose renders pressure-tiered pixel FX overlay',
+    !!workingFx && workingFx.props['data-pet-fx'] === 'anxious',
+    workingFx && workingFx.props['data-pet-fx'])
   sess.summary.byId['session-two'] = { id: 'session-two', running: false }
   sess.notifyList()
   const idlePet = petOf(PetX.render({}))
   check('idle session switches pet pose back to idle-<level>',
     idlePet.props['data-pet-pose'] === 'idle-anxious', idlePet.props['data-pet-pose'])
+
+  // Auto-mirror on left side: default right-side placement is unflipped,
+  // dragging to the left half of the card flips horizontally.
+  check('pet on right half of composer is not mirrored',
+    idlePet.props['data-pet-flipped'] === 'false', idlePet.props['data-pet-flipped'])
+  const el = { getBoundingClientRect: () => CARD, setPointerCapture() {}, releasePointerCapture() {} }
+  idlePet.props.ref.current = el
+  local.fire('window', 'keydown', { key: 'Control', ctrlKey: true })
+  const activePet = petOf(PetX.render({}))
+  activePet.props.onPointerDown({
+    button: 0, pointerId: 31, clientX: 850, clientY: 560,
+    currentTarget: el, preventDefault() {}, stopPropagation() {},
+  })
+  activePet.props.onPointerMove({ pointerId: 31, clientX: 250, clientY: 560 })
+  const leftTree = expand(PetX.render({}))
+  const leftPet = petOf(leftTree)
+  const mirrorNode = findAll(leftTree, (n) => n.props && n.props.className === 'dsh-desk-pet__mirror')[0]
+  check('moving pet to left half of composer mirrors it horizontally',
+    leftPet.props['data-pet-flipped'] === 'true' && styleOf(mirrorNode).transform === 'scaleX(-1)',
+    leftPet.props['data-pet-flipped'] + ' / ' + styleOf(mirrorNode).transform)
+  leftPet.props.onPointerUp({ pointerId: 31, currentTarget: el })
+  local.fire('window', 'keyup', { key: 'Control' })
 }
 
 // ---------------------------------------------------------------------------
