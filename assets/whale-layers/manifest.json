@@ -33,7 +33,6 @@
     "thinking": {
       "body": "thinking/body.png",
       "ahoge": "thinking/ahoge.png",
-      "fxR": "thinking/fx-r.png",
       "blink": "thinking/blink.png"
     },
     "working-calm": {
@@ -48,7 +47,6 @@
     "waiting": {
       "body": "waiting/body.png",
       "ahoge": "waiting/ahoge.png",
-      "fxR": "waiting/fx-r.png",
       "blink": "waiting/blink.png"
     },
     "grabbed": {

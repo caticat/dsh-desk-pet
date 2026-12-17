@@ -1473,8 +1473,8 @@ console.log('hot reload')
 
 {
   // A reload re-evaluates the module while the previous instance may still be
-  // mounted. Only the newest instance may paint, or two pets appear at two
-  // positions and visibly fight over the spot.
+  // mounted. Only the newest instance may paint, and any pet node left behind by
+  // the old one is removed from the DOM, or two pets appear at two positions.
   const local = makeEnv()
   local.React = makeReact()
   globalThis.window = local.window
@@ -1493,10 +1493,36 @@ console.log('hot reload')
   // overlay.
   const stale = Before.render({})
   check('the superseded instance stops painting', stale === null, JSON.stringify(stale && stale.type))
-  check('exactly one pet is left on the page',
-    (stale === null ? 0 : 1) + (petOf(After.render({})) ? 1 : 0) === 1,
-    String((stale === null ? 0 : 1) + (petOf(After.render({})) ? 1 : 0)))
 
+  // Every pet node names the module instance that owns it, so the newcomer can
+  // evict the previous one from the DOM even if it never renders again.
+  const petNode = petOf(After.render({}))
+  check('each pet node records its owning module instance',
+    !!petNode && typeof petNode.props['data-pet-owner'] === 'string' && petNode.props['data-pet-owner'].length > 0,
+    petNode && petNode.props['data-pet-owner'])
+
+  globalThis.window = env.window
+  globalThis.document = env.document
+}
+
+{
+  // The `?` and `!` glyphs live in the body artwork. Drawing a sprite FX layer on
+  // top of them painted the glyph twice, slightly offset.
+  const local = makeEnv()
+  local.React = makeReact()
+  globalThis.window = local.window
+  globalThis.document = local.document
+  const plugin = loadPlugin(local)
+  const applied = applyPlugin(plugin, local, makeSessions())
+  const PetX = prepare(applied.registrations.find((r) => r.id === 'pet').component)
+  const ProbeX = prepare(applied.registrations.find((r) => r.id === 'pet.session-probe').component)
+  for (const pose of ['thinking', 'waiting']) {
+    sessions.publish('session-glyph-' + pose, 10, 100)
+    ProbeX.render({ sessionId: 'session-glyph-' + pose })
+    const tree = expand(PetX.render({}))
+    const fxImages = findAll(tree, (n) => n.type === 'img' && n.props.className === 'dsh-desk-pet__fx-r')
+    check('the ' + pose + ' glyph is not drawn twice', fxImages.length === 0, String(fxImages.length))
+  }
   globalThis.window = env.window
   globalThis.document = env.document
 }

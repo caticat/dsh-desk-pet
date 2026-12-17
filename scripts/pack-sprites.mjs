@@ -23,8 +23,6 @@ const keys = [
 const layerMap = [
   ['body', 'body.png'],
   ['ahoge', 'ahoge.png'],
-  ['fxL', 'fx-l.png'],
-  ['fxR', 'fx-r.png'],
   ['blink', 'blink.png'],
 ]
 
