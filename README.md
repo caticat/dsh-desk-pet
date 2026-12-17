@@ -54,19 +54,26 @@
 
 ## 皮肤系统
 
-皮肤是**数据**，不是代码：新增一套皮肤不需要改 `client.js`。
+皮肤是**数据**，不是代码。`client.js` 不含任何图片（仅 122 KB）：所有素材都由 Host 路由 `GET /dsh-desk-pet/skins/...` 提供。
 
 | 来源 | 位置 | 说明 |
 |---|---|---|
-| 内置 | `assets/whale-layers/` + 矢量化石 | **像素大肥鱼**、**凝胶史莱姆**，开箱即用、离线可用 |
-| 已下载 | `~/.dsh/desk-pet-skins/<id>/` | 从皮肤商店安装，升级插件不会覆盖 |
-| 商店 | `assets/skins/catalog.json` | 缩略图 + 名称 + 下载按钮，点击由 **Host 端**拉取 GitHub 原始文件并校验落盘 |
+| 内置 | `assets/skins/<id>/` | **自动扫描**：丢一个目录进去就成为新皮肤，无需改代码 |
+| 已下载 | `~/.dsh/desk-pet-skins/<id>/` | 优先级高于同名内置皮肤，升级插件不会覆盖 |
+| 代码绘制 | — | 仅「凝胶史莱姆」为矢量实现，无素材目录 |
+| 商店 | `assets/skins/catalog.json` | 未安装皮肤的缩略图 + 下载按钮 |
 
-设置页的皮肤区是一组卡片：点击即为切换，非内置皮肤提供「删除」，商店条目提供「下载 / 重新下载」。
+设置页的皮肤区是一组卡片：点击即切换，已下载皮肤可删除，商店条目可下载 / 重新下载。
+
+### 新增一套皮肤（换装即可）
+
+1. 建目录 `assets/skins/<id>/`（`id` 只允许小写字母、数字、`-`、`_`）。
+2. 放入 9 态素材与 `manifest.json`。
+3. `npm run check:skins` 校验完整性。
+
+动作、阈值、物理、镜像全部复用，**只需替换美术**。
 
 ### 皮肤清单格式
-
-每个皮肤目录只需一个 `manifest.json`：
 
 ```json
 {
@@ -82,28 +89,35 @@
 }
 ```
 
-- `renderer`：`layers`（分层精灵，复用全部 9 态动作与镜像/物理逻辑）或 `slime`（矢量）。
+- `renderer`：`layers`（分层精灵，复用全部 9 态动作）或 `slime`（矢量）。
 - `overhang`：脚尖垂入输入框顶边的比例（`0.18` = 18%），决定站立高度。
-- `poses`：每态可用的图层键为 `body` / `ahoge` / `fxL` / `fxR` / `blink`，缺省的层直接跳过。
+- `poses`：**必须包含全部 9 态且每态有 `body`**，键为 `body` / `ahoge` / `blink`，缺省的层直接跳过。
 - `preview`：设置页缩略图，缺省回落到 `idle-calm` 的 `body`。
+
+9 个必需姿态：`idle-calm`、`idle-full`、`idle-anxious`、`idle-critical`、`thinking`、`working-calm`、`working-stressed`、`waiting`、`grabbed`。
 
 ### 制作提示（重要）
 
-**不要把与头发共用轮廓的部位切成独立图层。** 尾巴、耳鳍这类边缘与头发相互咬合的部分一旦被切出来单独旋转，切口必然在转动时露出接缝——这在早期版本里表现为「尾巴带着一撮头发一起动，并在中间断开」。
+**只切「真正独立运动」的部位。** 尾巴、耳鳍这类与头发共用轮廓的部分，一旦切成独立图层再旋转，切口必然露缝（早期版本表现为「尾巴带一撮头发一起动，中间断开」）。
 
-正确做法：这类部位**留在 `body` 里不动**，靠整体精灵的呼吸/摇摆动画表现；只有真正独立悬垂的部件（呆毛，根部有藏入后方的重叠）和纯覆盖层（`blink`）才单独切片。
+正确做法：
+- 尾巴、耳鳍 → 留在 `body` 内，靠整体呼吸/摇摆表现。
+- 呆毛 → 可独立（根部向下延伸的重叠带必须**裁在轮廓内**，否则会在头侧凸出色块）。
+- 眨眼 → 纯覆盖层，画在睁眼之上。
+- **静态星星不要画进素材**，交由代码动画渲染（`WorkingFx` 按等级/姿态自动配色）。
 
 ## 开发与验证
 
 ```sh
-npm run check                 # 语法检查 client.js / index.js
-npm test                      # 无头冒烟测试（smoke.mjs）
-node scripts/pack-sprites.mjs # 将 assets/whale-layers/* 内联打包进 client.js
+npm run check        # 语法检查 client.js / index.js
+npm test             # 无头冒烟测试（smoke.mjs）
+npm run check:skins  # 校验每个皮肤目录的 9 态素材是否完整
+node scripts/rebuild-ahoge.mjs  # 重建呆毛/主体分层（幂等）
 ```
 
 页面控制台提供只读诊断句柄 `__DSH_DESK_PET__`（`anchor()`、`anchorTrace()`、`position()`、`settings()`），插件卸载时自动清理。
 
-Host 路由 `GET /dsh-desk-pet/skins` 返回内置 + 已下载皮肤与商店清单；`POST /dsh-desk-pet/skins/download` 按需下载；`DELETE /dsh-desk-pet/skins/<id>` 移除已下载皮肤。所有路径参数都做 id 白名单与目录逃逸校验，拒绝内置皮肤删除与非 `raw.githubusercontent.com` 下载源。
+Host 路由：`GET /dsh-desk-pet/skins` 列表、`POST /dsh-desk-pet/skins/download` 下载、`DELETE /dsh-desk-pet/skins/<id>` 删除已下载皮肤。所有参数都做 id 白名单与目录逃逸校验，拒绝删除内置皮肤与非 `raw.githubusercontent.com` 下载源。
 
 ## 隐私说明
 

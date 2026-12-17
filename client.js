@@ -118,9 +118,10 @@ window.__ModuleLoader__.load({
     // `~/.dsh/desk-pet-skins`, so adding a skin never touches this file.
     //
     // Until that fetch settles (or when the Host half is unavailable) the pet
-    // still renders: the two built-ins below are fully described here, so the
-    // overlay never waits on the network to show something.
-
+    // Fallbacks used before the Host answers, and if it never does. Sprites are
+    // served by the Host, so a layer skin has no artwork until its pose URLs
+    // arrive: the placeholder below keeps the pet invisible rather than blank
+    // while that first fetch is in flight.
     var ROUTE_SEGMENT = '/dsh-desk-pet'
 
     var BUILTIN_SKINS = [
@@ -131,8 +132,8 @@ window.__ModuleLoader__.load({
         overhang: 0.18,
         name: { zh: '像素大肥鱼', en: 'Pixel Whale Maid' },
         description: {
-          zh: '女仆装大肥鱼，9 态分层动态精灵（呆毛/双耳/眨眼）',
-          en: 'Maid outfit pixel whale with 9 layered poses (ahoge, ears, blink)',
+          zh: '女仆装大肥鱼，9 态动态精灵（呆毛 / 眨眼 / 装饰星）',
+          en: 'Maid outfit pixel whale with 9 animated poses (ahoge, blink, sparkles)',
         },
       },
       {
@@ -213,8 +214,9 @@ window.__ModuleLoader__.load({
       return meta && meta.kind === 'slime' ? 'slime' : 'layers'
     }
 
-    // A skin without a pose table (the built-in whale) is rendered from the
-    // inlined sprites, so returning null here lets WhaleArt fall back.
+    // A skin without a pose table is the code-drawn slime, so returning null here
+    // lets WhaleArt fall through to PetArt. Layer skins always carry poses, which
+    // the Host resolves to asset URLs.
     function layersOf(id, pose) {
       var meta = skinMeta(id)
       var poses = meta && meta.poses
@@ -2246,6 +2248,16 @@ window.__ModuleLoader__.load({
           height: size,
           draggable: false,
           style: Object.assign({}, LAYER_STYLE, { zIndex: zIndex }),
+        })
+      }
+
+      // Sprites arrive with the Host's skin list, so the very first frames of a
+      // layer skin have no artwork. Hold the box empty instead of reserving a
+      // blank sticker: the pet simply appears once its pose URLs are known.
+      if (!layers || !layers.body) {
+        return h('div', {
+          className: 'dsh-desk-pet__sprite-box',
+          style: { position: 'relative', width: '100%', height: '100%', isolation: 'isolate' },
         })
       }
 

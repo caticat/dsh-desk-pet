@@ -12,7 +12,7 @@ import { readPng, writePng } from './png.mjs'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const srcDir = path.join(root, 'assets', 'whale')
-const layerDir = path.join(root, 'assets', 'whale-layers')
+const layerDir = path.join(root, 'assets', 'skins', 'whale')
 
 const poses = [
   'idle-calm',

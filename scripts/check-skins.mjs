@@ -1,0 +1,79 @@
+// Skin assets are served by the Host route from `assets/skins/<id>/`, so nothing
+// is inlined into client.js any more. This script reports what the route will
+// serve and fails if a pose is missing a body layer, which is the one layer the
+// renderer cannot fall back from.
+import fs from 'node:fs'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
+const skinsRoot = path.join(root, 'assets', 'skins')
+
+const requiredPoses = [
+  'idle-calm',
+  'idle-full',
+  'idle-anxious',
+  'idle-critical',
+  'thinking',
+  'working-calm',
+  'working-stressed',
+  'waiting',
+  'grabbed',
+]
+
+function readJson(file) {
+  try {
+    return JSON.parse(fs.readFileSync(file, 'utf8'))
+  } catch {
+    return null
+  }
+}
+
+let failures = 0
+const dirs = fs
+  .readdirSync(skinsRoot, { withFileTypes: true })
+  .filter((e) => e.isDirectory())
+  .map((e) => e.name)
+  .sort()
+
+if (!dirs.length) {
+  console.error('no skin directories under assets/skins')
+  process.exit(1)
+}
+
+for (const id of dirs) {
+  const manifest = readJson(path.join(skinsRoot, id, 'manifest.json'))
+  if (!manifest) {
+    console.error(id.padEnd(18), 'MISSING manifest.json')
+    failures++
+    continue
+  }
+  const poses = manifest.poses || {}
+  const names = Object.keys(poses)
+  const missing = requiredPoses.filter((p) => !poses[p] || !poses[p].body)
+  let assetCount = 0
+  for (const pose of names) {
+    const entry = poses[pose]
+    const layers = typeof entry === 'string' ? { body: entry } : entry
+    for (const rel of Object.values(layers)) {
+      if (typeof rel !== 'string') continue
+      if (!fs.existsSync(path.join(skinsRoot, id, rel))) {
+        console.error(id.padEnd(18), 'MISSING asset', pose, rel)
+        failures++
+      } else {
+        assetCount++
+      }
+    }
+  }
+  const state = missing.length ? 'incomplete poses: ' + missing.join(',') : 'ok'
+  console.log(id.padEnd(18), 'poses=' + String(names.length).padStart(2), 'assets=' + String(assetCount).padStart(3), state)
+  if (missing.length) failures++
+}
+
+console.log('')
+if (failures) {
+  console.log(failures + ' problem(s) found')
+  process.exitCode = 1
+} else {
+  console.log('all skins are complete')
+}

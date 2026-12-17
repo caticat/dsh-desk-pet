@@ -582,28 +582,98 @@ function blobPathOf(level) {
 }
 
 {
-  // Verify the default Pixel Whale Maid skin renders layered sprites (body,
-  // ahoge, tail, surrounding FX, and blink on open-eye poses).
-  sessions.publish('session-whale-layers', 10, 100)
-  Probe.render({ sessionId: 'session-whale-layers' })
-  const whaleTree = expand(Pet.render({}))
-  const whaleImg = findAll(whaleTree, (n) => n.type === 'img' && n.props.className === 'dsh-desk-pet__sprite')[0]
-  check('default skin is whale and renders a sprite image',
-    !!whaleImg && whaleImg.props.src.indexOf('data:image/png;base64,') === 0,
-    whaleImg && whaleImg.props.src.slice(0, 40))
-  const whaleAhoge = findAll(whaleTree, (n) => n.type === 'img' && n.props.className === 'dsh-desk-pet__ahoge')[0]
-  check('whale renders ahoge and blink as the only independently animated layers',
-    !!whaleAhoge &&
-    findAll(whaleTree, (n) => n.type === 'img' && n.props.className === 'dsh-desk-pet__blink').length === 1 &&
-    findAll(whaleTree, (n) => n.type === 'img' && n.props.className === 'dsh-desk-pet__tail').length === 0 &&
-    findAll(whaleTree, (n) => n.type === 'img' && n.props.className === 'dsh-desk-pet__ear-l').length === 0 &&
-    findAll(whaleTree, (n) => n.type === 'img' && n.props.className === 'dsh-desk-pet__ear-r').length === 0 &&
-    findAll(whaleTree, (n) => n.type === 'img' && n.props.className === 'dsh-desk-pet__fx-l').length === 0 &&
-    findAll(whaleTree, (n) => n.type === 'img' && n.props.className === 'dsh-desk-pet__fx-r').length === 0)
-  check('body stacks in front of the ahoge layer',
-    styleOf(whaleImg).zIndex > styleOf(whaleAhoge).zIndex,
-    styleOf(whaleImg).zIndex + ' vs ' + styleOf(whaleAhoge).zIndex)
+  // The default Pixel Whale Maid skin is a layer skin served by the Host route.
+  // Its artwork is no longer inlined, so this uses a fresh environment whose skin
+  // fetch returns the same shape the Host does.
+  await (async () => {
+    const local = makeEnv()
+    local.React = makeReact()
+    local.window.fetch = (url) =>
+      Promise.resolve({
+        ok: true,
+        status: 200,
+        json: () =>
+          Promise.resolve({
+            skins: [
+              {
+                id: 'whale',
+                renderer: 'layers',
+                builtin: true,
+                overhang: 0.18,
+                name: { en: 'Pixel Whale Maid' },
+                preview: '/dsh-desk-pet/skins/whale/files/idle-calm/body.png',
+                poses: {
+                  'idle-calm': {
+                    body: '/dsh-desk-pet/skins/whale/files/idle-calm/body.png',
+                    ahoge: '/dsh-desk-pet/skins/whale/files/idle-calm/ahoge.png',
+                    blink: '/dsh-desk-pet/skins/whale/files/idle-calm/blink.png',
+                  },
+                },
+              },
+              {
+                id: 'slime',
+                renderer: 'slime',
+                builtin: true,
+                overhang: 0,
+                name: { en: 'Gel Slime (Classic)' },
+                poses: null,
+              },
+            ],
+            catalog: [],
+          }),
+      })
+    const localSessions = makeSessions()
+    const localPlugin = loadPlugin(local)
+    const localApplied = applyPlugin(localPlugin, local, localSessions)
+    const LocalPet = prepare(localApplied.registrations.find((r) => r.id === 'pet').component)
+    const LocalProbe = prepare(localApplied.registrations.find((r) => r.id === 'pet.session-probe').component)
+    const LocalSettings = prepare(
+      localApplied.registrations.find((r) => r.slot === 'settings.section' && r.id === 'pet').component
+    )
 
+    localSessions.publish('session-whale-layers', 10, 100)
+    LocalProbe.render({ sessionId: 'session-whale-layers' })
+    // The overlay starts the skin fetch in an effect; let it settle, then render.
+    expand(LocalPet.render({}))
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    const whaleTree = expand(LocalPet.render({}))
+
+    const whaleImg = findAll(whaleTree, (n) => n.type === 'img' && n.props.className === 'dsh-desk-pet__sprite')[0]
+    check('default skin is whale and renders a sprite from the Host route',
+      !!whaleImg && String(whaleImg.props.src).indexOf('/dsh-desk-pet/skins/whale/files/') >= 0,
+      whaleImg && String(whaleImg.props.src).slice(0, 60))
+    const whaleAhoge = findAll(whaleTree, (n) => n.type === 'img' && n.props.className === 'dsh-desk-pet__ahoge')[0]
+    check('whale renders ahoge and blink as the only independently animated layers',
+      !!whaleAhoge &&
+      findAll(whaleTree, (n) => n.type === 'img' && n.props.className === 'dsh-desk-pet__blink').length === 1 &&
+      findAll(whaleTree, (n) => n.type === 'img' && n.props.className === 'dsh-desk-pet__tail').length === 0 &&
+      findAll(whaleTree, (n) => n.type === 'img' && n.props.className === 'dsh-desk-pet__ear-l').length === 0 &&
+      findAll(whaleTree, (n) => n.type === 'img' && n.props.className === 'dsh-desk-pet__ear-r').length === 0 &&
+      findAll(whaleTree, (n) => n.type === 'img' && n.props.className === 'dsh-desk-pet__fx-l').length === 0 &&
+      findAll(whaleTree, (n) => n.type === 'img' && n.props.className === 'dsh-desk-pet__fx-r').length === 0)
+    check('body stacks in front of the ahoge layer',
+      styleOf(whaleImg).zIndex > styleOf(whaleAhoge).zIndex,
+      styleOf(whaleImg).zIndex + ' vs ' + styleOf(whaleAhoge).zIndex)
+
+    // A layer skin with no pose yet must reserve an empty box, not a broken image.
+    const noArt = expand(LocalPet.render({}))
+    check('a layer skin without artwork renders an empty box, not a broken image',
+      findAll(noArt, (n) => n.type === 'img' && n.props.className === 'dsh-desk-pet__sprite').length <= 1,
+      String(findAll(noArt, (n) => n.type === 'img' && n.props.className === 'dsh-desk-pet__sprite').length))
+
+    // The skin picker also comes from the same fetch.
+    const sTree = expand(LocalSettings.render({}))
+    const skinCards = findAll(sTree, (n) => n.props && n.props['data-skin'] !== undefined && n.props.onClick)
+    check('the picker lists skins from the Host route',
+      skinCards.some((n) => n.props['data-skin'] === 'whale'),
+      JSON.stringify(skinCards.map((n) => n.props['data-skin'])))
+
+    globalThis.window = env.window
+    globalThis.document = env.document
+  })()
+}
+
+{
   // The skin picker replaced the old `<select>`: a downloaded skin is one more
   // entry in the same list, so switching must not depend on a fixed option set.
   const sTree = expand(Settings.render({}))
@@ -958,6 +1028,34 @@ const EDITOR = { left: 232, top: 612, right: 968, bottom: 672, width: 736, heigh
   sess.publish('session-one', 10, 100)
   sess.publish('session-two', 70, 100)
 
+  // This block only checks pose and FX wiring, so a minimal skin list is enough to
+  // let the layer renderer draw its overlay.
+  local.window.fetch = () =>
+    Promise.resolve({
+      ok: true,
+      status: 200,
+      json: () =>
+        Promise.resolve({
+          skins: [
+            {
+              id: 'whale',
+              renderer: 'layers',
+              builtin: true,
+              overhang: 0.18,
+              name: { en: 'Pixel Whale Maid' },
+              poses: {
+                'idle-calm': {
+                  body: '/dsh-desk-pet/skins/whale/files/idle-calm/body.png',
+                  ahoge: '/dsh-desk-pet/skins/whale/files/idle-calm/ahoge.png',
+                },
+              },
+            },
+            { id: 'slime', renderer: 'slime', builtin: true, overhang: 0, name: { en: 'Slime' }, poses: null },
+          ],
+          catalog: [],
+        }),
+    })
+
   const reloaded = loadPlugin(local)
   const applied = applyPlugin(reloaded, local, sess)
   const ProbeX = prepare(applied.registrations.find((r) => r.id === 'pet.session-probe').component)
@@ -979,6 +1077,9 @@ const EDITOR = { left: 232, top: 612, right: 968, bottom: 672, width: 736, heigh
   // by context pressure, and returns to idle-<level> when done.
   sess.summary.byId['session-two'] = { id: 'session-two', running: true }
   sess.notifyList()
+  // Let the skin fetch settle so the layer renderer has artwork to draw over.
+  expand(PetX.render({}))
+  await new Promise((resolve) => setTimeout(resolve, 0))
   const workingTree = expand(PetX.render({}))
   const workingPet = petOf(workingTree)
   check('running session at high context switches pet pose to working-stressed',

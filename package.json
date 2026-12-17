@@ -24,9 +24,8 @@
     "client.js",
     "cordis.patch.yml",
     "assets/whale/*.png",
-    "assets/whale-layers/**/*.png",
-    "assets/whale-layers/manifest.json",
-    "assets/skins/*.json",
+    "assets/skins/**/*.png",
+    "assets/skins/**/*.json",
     "locale/*.json",
     "icon.png",
     "icon.svg",
@@ -49,7 +48,8 @@
   },
   "scripts": {
     "check": "node --check client.js && node --check index.js",
-    "test": "node smoke.mjs"
+    "test": "node smoke.mjs",
+    "check:skins": "node scripts/check-skins.mjs"
   },
   "keywords": [
     "deepseek-harness",

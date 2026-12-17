@@ -17,7 +17,6 @@ export const inject = ['webServer']
 
 const ROUTE_PREFIX = '/dsh-desk-pet'
 const SKIN_ID_RE = /^[a-z0-9][a-z0-9_-]{0,47}$/
-const BUILTIN_IDS = new Set(['whale', 'slime'])
 const ALLOWED_LAYERS = new Set(['body', 'ahoge', 'earL', 'earR', 'tail', 'fxL', 'fxR', 'blink'])
 const ALLOWED_EXT_MIME = {
   '.png': 'image/png',
@@ -29,9 +28,14 @@ const MAX_BODY_BYTES = 64 * 1024
 const MAX_ASSET_BYTES = 4 * 1024 * 1024
 
 const PLUGIN_ROOT = path.dirname(fileURLToPath(import.meta.url))
-const BUILTIN_WHALE_DIR = path.join(PLUGIN_ROOT, 'assets', 'whale-layers')
-const CATALOG_PATH = path.join(PLUGIN_ROOT, 'assets', 'skins', 'catalog.json')
+// Every bundled skin lives in its own directory under `assets/skins/<id>/`, with
+// a `manifest.json` beside its pose folders. Adding a skin is dropping in a
+// directory: nothing here enumerates them by hand.
+const BUNDLED_SKINS_DIR = path.join(PLUGIN_ROOT, 'assets', 'skins')
+const CATALOG_PATH = path.join(BUNDLED_SKINS_DIR, 'catalog.json')
 const USER_SKINS_DIR = path.join(os.homedir(), '.dsh', 'desk-pet-skins')
+// The slime is drawn in code, so it has no directory.
+const CODE_SKINS = new Set(['slime'])
 
 function isValidSkinId(id) {
   return typeof id === 'string' && SKIN_ID_RE.test(id)
@@ -120,7 +124,7 @@ function normalizeSkinManifest(manifest, source, baseId) {
   const id = isValidSkinId(manifest.id) ? manifest.id : baseId
   if (!isValidSkinId(id)) return null
   const poses = normalizePoses(id, manifest.poses)
-  if (source !== 'builtin' && Object.keys(poses).length === 0) return null
+  if (source !== 'code' && Object.keys(poses).length === 0) return null
   return {
     id,
     name: manifest.name && typeof manifest.name === 'object' ? manifest.name : { zh: id, en: id },
@@ -138,41 +142,39 @@ function normalizeSkinManifest(manifest, source, baseId) {
   }
 }
 
-function builtinSkins() {
-  return [
-    {
-      id: 'whale',
-      name: { zh: '像素大肥鱼', en: 'Pixel Whale Maid' },
-      description: {
-        zh: '女仆装大肥鱼，9 态分层动态精灵（呆毛/双耳/鲸尾/眨眼）',
-        en: 'Maid outfit pixel whale with 9 layered poses (ahoge, ears, tail, blink)',
-      },
-      version: '1.0.0',
-      builtin: true,
-      source: 'builtin',
-      installed: true,
-      renderer: 'layers',
-      overhang: 0.18,
-      preview: `${ROUTE_PREFIX}/skins/whale/files/idle-calm/body.png`,
-      poses: null,
+// Bundled skins are discovered from disk, not listed by hand: each directory
+// under `assets/skins/` with a manifest is one skin. The slime stays in code.
+async function bundledSkins() {
+  const list = []
+  let entries = []
+  try {
+    entries = await fsp.readdir(BUNDLED_SKINS_DIR, { withFileTypes: true })
+  } catch {
+    entries = []
+  }
+  for (const entry of entries) {
+    if (!entry.isDirectory() || !isValidSkinId(entry.name)) continue
+    const manifest = await readJsonFile(path.join(BUNDLED_SKINS_DIR, entry.name, 'manifest.json'))
+    const normalized = normalizeSkinManifest(manifest, 'bundled', entry.name)
+    if (normalized) list.push(normalized)
+  }
+  list.push({
+    id: 'slime',
+    name: { zh: '凝胶史莱姆（经典）', en: 'Gel Slime (Classic)' },
+    description: {
+      zh: '经典原创矢量凝胶史莱姆，随上下文占用率变色呼吸',
+      en: 'Original vector gel slime that shifts colour and breathing with usage',
     },
-    {
-      id: 'slime',
-      name: { zh: '凝胶史莱姆（经典）', en: 'Gel Slime (Classic)' },
-      description: {
-        zh: '经典原创矢量凝胶史莱姆，随上下文占比例变色呼吸',
-        en: 'Original vector gel slime that shifts color and breathing with context usage',
-      },
-      version: '1.0.0',
-      builtin: true,
-      source: 'builtin',
-      installed: true,
-      renderer: 'slime',
-      overhang: 0,
-      preview: null,
-      poses: null,
-    },
-  ]
+    version: '1.0.0',
+    builtin: true,
+    source: 'code',
+    installed: true,
+    renderer: 'slime',
+    overhang: 0,
+    preview: null,
+    poses: null,
+  })
+  return list
 }
 
 async function listUserSkins() {
@@ -184,7 +186,7 @@ async function listUserSkins() {
   }
   const list = []
   for (const entry of entries) {
-    if (!entry.isDirectory() || !isValidSkinId(entry.name) || BUILTIN_IDS.has(entry.name)) continue
+    if (!entry.isDirectory() || !isValidSkinId(entry.name)) continue
     const manifest = await readJsonFile(path.join(USER_SKINS_DIR, entry.name, 'manifest.json'))
     const normalized = normalizeSkinManifest(manifest, 'user', entry.name)
     if (normalized) list.push(normalized)
@@ -195,7 +197,7 @@ async function listUserSkins() {
 async function readCatalog() {
   const data = await readJsonFile(CATALOG_PATH)
   if (!data || !Array.isArray(data.skins)) return []
-  return data.skins.filter((item) => item && isValidSkinId(item.id) && !BUILTIN_IDS.has(item.id))
+  return data.skins.filter((item) => item && isValidSkinId(item.id))
 }
 
 function isAllowedDownloadUrl(urlStr) {
@@ -321,14 +323,14 @@ export async function handleDeskPetRequest(req, res) {
   const method = (req.method || 'GET').toUpperCase()
 
   if (rest === 'skins' && method === 'GET') {
-    const builtins = builtinSkins()
+    const bundled = await bundledSkins()
     const userSkins = await listUserSkins()
-    const installedIds = new Set([...builtins, ...userSkins].map((s) => s.id))
+    const installedIds = new Set([...bundled, ...userSkins].map((s) => s.id))
     const catalog = (await readCatalog()).map((item) => ({
       ...item,
       installed: installedIds.has(item.id),
     }))
-    sendJson(res, 200, { skins: [...builtins, ...userSkins], catalog })
+    sendJson(res, 200, { skins: [...bundled, ...userSkins], catalog })
     return
   }
 
@@ -342,7 +344,7 @@ export async function handleDeskPetRequest(req, res) {
       return
     }
     const id = body && body.id
-    if (!isValidSkinId(id) || BUILTIN_IDS.has(id)) {
+    if (!isValidSkinId(id) || CODE_SKINS.has(id)) {
       sendJson(res, 400, { error: 'invalid skin id' })
       return
     }
@@ -364,26 +366,33 @@ export async function handleDeskPetRequest(req, res) {
       sendJson(res, 400, { error: 'invalid skin id' })
       return
     }
-    if (id === 'whale' || id === 'whale-layers') {
-      serveStaticFile(res, BUILTIN_WHALE_DIR, rel)
-      return
-    }
-    if (BUILTIN_IDS.has(id)) {
+    if (CODE_SKINS.has(id)) {
       sendJson(res, 404, { error: 'not found' })
       return
     }
+    // A downloaded skin shadows a bundled one of the same id, so a user can
+    // override a shipped skin without touching the plugin directory.
     const userDir = path.join(USER_SKINS_DIR, id)
-    serveStaticFile(res, userDir, rel)
+    if (fs.existsSync(userDir)) {
+      serveStaticFile(res, userDir, rel)
+      return
+    }
+    serveStaticFile(res, path.join(BUNDLED_SKINS_DIR, id), rel)
     return
   }
 
   if (parts[0] === 'skins' && parts[1] && parts.length === 2 && method === 'DELETE') {
     const id = decodeURIComponent(parts[1])
-    if (!isValidSkinId(id) || BUILTIN_IDS.has(id)) {
-      sendJson(res, 400, { error: 'cannot delete built-in or invalid skin' })
+    if (!isValidSkinId(id) || CODE_SKINS.has(id)) {
+      sendJson(res, 400, { error: 'cannot delete a code-drawn or invalid skin' })
       return
     }
+    // Only a downloaded copy can be deleted; the bundled directory is read-only.
     const target = path.join(USER_SKINS_DIR, id)
+    if (!fs.existsSync(target)) {
+      sendJson(res, 400, { error: 'only a downloaded skin can be removed' })
+      return
+    }
     await fsp.rm(target, { recursive: true, force: true })
     sendJson(res, 200, { ok: true, id })
     return
