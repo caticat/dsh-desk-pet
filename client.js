@@ -2454,11 +2454,9 @@ window.__ModuleLoader__.load({
       '.dsh-desk-pet__blink{opacity:0;animation:dsh-whale-blink 4.6s linear infinite}',
       '[data-pet-pose="working-calm"] .dsh-desk-pet__blink,[data-pet-pose="thinking"] .dsh-desk-pet__blink,[data-pet-pose="waiting"] .dsh-desk-pet__blink{animation-duration:3.8s}',
       '@keyframes dsh-whale-blink{0%,92%,96.5%,100%{opacity:0}93%,95.5%{opacity:1}}',
-      '.dsh-desk-pet__fx-l{transform-origin:12% 38%;animation:dsh-whale-fx-l 2.2s ease-in-out infinite}',
-      '@keyframes dsh-whale-fx-l{0%,100%{transform:translateY(0) scale(1);opacity:1}50%{transform:translateY(-2.5px) scale(1.06);opacity:.7}}',
       '.dsh-desk-pet__fx-r{transform-origin:86% 38%;animation:dsh-whale-fx-r 2.6s ease-in-out -1.1s infinite}',
       '@keyframes dsh-whale-fx-r{0%,100%{transform:translateY(0) scale(1);opacity:.74}50%{transform:translateY(-2.5px) scale(1.06);opacity:1}}',
-      '@media (prefers-reduced-motion: reduce){.dsh-desk-pet__float,.dsh-desk-pet__blob,.dsh-desk-pet__face,.dsh-desk-pet__bubble,.dsh-desk-pet__shadow,.dsh-desk-pet__sprite-box,.dsh-desk-pet__fx-spark,.dsh-desk-pet__fx-sweat,.dsh-desk-pet__fx-steam,.dsh-desk-pet__ahoge,.dsh-desk-pet__blink,.dsh-desk-pet__fx-l,.dsh-desk-pet__fx-r{animation:none!important}}',
+      '@media (prefers-reduced-motion: reduce){.dsh-desk-pet__float,.dsh-desk-pet__blob,.dsh-desk-pet__face,.dsh-desk-pet__bubble,.dsh-desk-pet__shadow,.dsh-desk-pet__sprite-box,.dsh-desk-pet__fx-spark,.dsh-desk-pet__fx-sweat,.dsh-desk-pet__fx-steam,.dsh-desk-pet__ahoge,.dsh-desk-pet__blink,.dsh-desk-pet__fx-r{animation:none!important}}',
     ].join('')
 
     // ---------------------------------------------------------------------
