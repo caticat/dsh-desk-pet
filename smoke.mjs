@@ -393,7 +393,7 @@ check('injects three slots', applied.slots.length === 3, applied.slots.join(',')
 check('shell.overlay occupant', applied.registrations.some((r) => r.slot === 'shell.overlay' && r.id === 'pet'))
 check('session probe occupant', applied.registrations.some((r) => r.slot === 'conversation.composer.dock' && r.id === 'pet.session-probe'))
 check('settings occupant', applied.registrations.some((r) => r.slot === 'settings.section' && r.id === 'pet'))
-check('registrations are owned effects', applied.effects.length === 3, applied.effects.join(' | '))
+check('registrations and diagnostics are owned effects', applied.effects.length === 4, applied.effects.join(' | '))
 check('sessions and locale are optional injections',
   applied.injections.some((deps) => deps[0] === 'sessions') &&
   applied.injections.some((deps) => deps[0] === 'locale'),
@@ -578,13 +578,13 @@ function blobPathOf(level) {
     whaleImg && whaleImg.props.src.slice(0, 40))
   const whaleTail = findAll(whaleTree, (n) => n.type === 'img' && n.props.className === 'dsh-desk-pet__tail')[0]
   const whaleEarL = findAll(whaleTree, (n) => n.type === 'img' && n.props.className === 'dsh-desk-pet__ear-l')[0]
-  check('whale renders independent ahoge, ears, tail, FX, and blink layers',
+  check('whale renders independent ahoge, ears, tail, and blink layers without blank FX layers',
     findAll(whaleTree, (n) => n.type === 'img' && n.props.className === 'dsh-desk-pet__ahoge').length === 1 &&
     !!whaleEarL &&
     findAll(whaleTree, (n) => n.type === 'img' && n.props.className === 'dsh-desk-pet__ear-r').length === 1 &&
     !!whaleTail &&
-    findAll(whaleTree, (n) => n.type === 'img' && n.props.className === 'dsh-desk-pet__fx-l').length === 1 &&
-    findAll(whaleTree, (n) => n.type === 'img' && n.props.className === 'dsh-desk-pet__fx-r').length === 1 &&
+    findAll(whaleTree, (n) => n.type === 'img' && n.props.className === 'dsh-desk-pet__fx-l').length === 0 &&
+    findAll(whaleTree, (n) => n.type === 'img' && n.props.className === 'dsh-desk-pet__fx-r').length === 0 &&
     findAll(whaleTree, (n) => n.type === 'img' && n.props.className === 'dsh-desk-pet__blink').length === 1)
   check('body stacks in front of transformed tail and ear layers',
     styleOf(whaleImg).zIndex > styleOf(whaleTail).zIndex &&
