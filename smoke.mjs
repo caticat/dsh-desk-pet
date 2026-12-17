@@ -394,7 +394,10 @@ check('shell.overlay occupant', applied.registrations.some((r) => r.slot === 'sh
 check('session probe occupant', applied.registrations.some((r) => r.slot === 'conversation.composer.dock' && r.id === 'pet.session-probe'))
 check('settings occupant', applied.registrations.some((r) => r.slot === 'settings.section' && r.id === 'pet'))
 check('registrations are owned effects', applied.effects.length === 3, applied.effects.join(' | '))
-check('sessions is an optional injection', applied.injections.length === 1 && applied.injections[0][0] === 'sessions')
+check('sessions and locale are optional injections',
+  applied.injections.some((deps) => deps[0] === 'sessions') &&
+  applied.injections.some((deps) => deps[0] === 'locale'),
+  JSON.stringify(applied.injections))
 
 const Pet = prepare(applied.registrations.find((r) => r.id === 'pet').component)
 const Probe = prepare(applied.registrations.find((r) => r.id === 'pet.session-probe').component)
@@ -1257,28 +1260,35 @@ console.log('settings surface')
 
 const settingsTree = Settings.render({})
 const slider = findAll(settingsTree, (n) => n.props && n.props.type === 'range')[0]
+const thresholdInputs = findAll(settingsTree, (n) => n.props && n.props.type === 'number')
 const toggles = findAll(settingsTree, (n) => n.props && n.props.type === 'checkbox')
-const reset = findAll(settingsTree, (n) => n.props && typeof n.props.onClick === 'function')[0]
+const resetThresholds = findAll(settingsTree, (n) => n.props && n.props['data-action'] === 'reset-thresholds')[0]
+const resetPosition = findAll(settingsTree, (n) => n.props && n.props['data-action'] === 'reset-position')[0]
 
-check('size slider is present and bounded', !!slider && slider.props.min === 32 && slider.props.max === 128,
+check('size slider is present and bounded up to 256', !!slider && slider.props.min === 32 && slider.props.max === 256,
   slider && JSON.stringify(slider.props))
+check('three custom threshold inputs are present', thresholdInputs.length === 3, String(thresholdInputs.length))
 check('two toggles: mouse-through and rest-on-panels', toggles.length === 2, String(toggles.length))
 check('mouse-through toggle defaults on', toggles[0] && toggles[0].props.checked === true, toggles[0] && toggles[0].props.checked)
 check('rest-on-panels toggle defaults on', toggles[1] && toggles[1].props.checked === true, toggles[1] && toggles[1].props.checked)
-check('reset position button is present', !!reset)
+check('reset thresholds and reset position buttons are present', !!resetThresholds && !!resetPosition)
 
-// The diagnostics block is rendered in the settings page so placement can be
-// read without a browser console, which the in-app desktop view does not expose.
+// Raw placement diagnostics block was removed from the settings page.
 const diag = findAll(settingsTree, (n) => n.type === 'pre')[0]
-check('settings shows a placement diagnostics block', !!diag, diag && typeof diag.children)
-if (diag) {
-  const text = String(diag.children.join(''))
-  check('diagnostics report the anchor state', /anchor:/.test(text), text.slice(0, 120))
-  check('diagnostics report the pet position', /pet:/.test(text), text.slice(0, 200))
-  check('diagnostics report the settings', /settings:/.test(text), text.slice(0, 260))
-}
-check('settings no longer shows a percentage status row',
-  findAll(settingsTree, (n) => n.props && n.props['data-pet-status']).length === 0)
+check('settings no longer renders a raw diagnostics block', !diag)
+
+// Custom thresholds persist and update the live pet level immediately.
+sessions.publish('session-threshold-test', 45, 100)
+Probe.render({ sessionId: 'session-threshold-test' })
+check('45% is full under default thresholds (30/60/85)', petOf(Pet.render({})).props['data-pet'] === 'full')
+const anxiousInput = thresholdInputs.find((n) => n.props['data-threshold'] === 'anxious')
+anxiousInput.props.onChange({ target: { value: '40' } })
+const storedThresholds = JSON.parse(env.storage.get('dsh-desk-pet.settings') || '{}').thresholds
+check('custom threshold persists', !!storedThresholds && storedThresholds.anxious === 40, JSON.stringify(storedThresholds))
+check('45% switches live to anxious after lowering anxious threshold to 40',
+  petOf(Pet.render({})).props['data-pet'] === 'anxious', petOf(Pet.render({})).props['data-pet'])
+resetThresholds.props.onClick()
+check('restoring default thresholds returns 45% to full', petOf(Pet.render({})).props['data-pet'] === 'full')
 
 const toggle = toggles[0]
 
@@ -1290,10 +1300,10 @@ const petAfterToggle = petOf(Pet.render({}))
 check('turning mouse-through off makes the pet clickable', styleOf(petAfterToggle).pointerEvents === 'auto',
   styleOf(petAfterToggle).pointerEvents)
 
-// Size changes apply live and clamp.
+// Size changes apply live and clamp up to 256.
 slider.props.onChange({ target: { value: '999' } })
 const clamped = JSON.parse(env.storage.get('dsh-desk-pet.settings') || '{}')
-check('size clamps to the maximum', clamped.size === 128, JSON.stringify(clamped))
+check('size clamps to the maximum (256)', clamped.size === 256, JSON.stringify(clamped))
 slider.props.onChange({ target: { value: '1' } })
 check('size clamps to the minimum', JSON.parse(env.storage.get('dsh-desk-pet.settings')).size === 32)
 

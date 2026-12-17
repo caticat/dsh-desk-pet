@@ -1,6 +1,6 @@
 {
   "meta": {
-    "title": "Desktop pet",
-    "description": "An original translucent pet drawn in the page. It mirrors the selected Session's context usage and stands on the composer card, rising and falling as the draft grows. Throw it with the mouse and it falls under gravity and bounces to rest. Mouse-through is on by default: hovering hides it, Ctrl reveals it for dragging and resizing. Add it from Plugins, then open Settings and pick Desktop pet to change the size, the pointer mode, or to reset the position. The pet reads only the selected Session's context pressure; it adds no model request, tool or Session event."
+    "title": "Desk Pet",
+    "description": "A lightweight pixel desktop pet (Pixel Whale Maid & Classic Gel Slime skins) perched on the composer card. Reacts live to the selected Session's activity and context usage with customizable thresholds, drag-and-throw physics, and mouse-through by default."
   }
 }

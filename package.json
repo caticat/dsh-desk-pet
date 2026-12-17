@@ -1,7 +1,7 @@
 {
   "name": "dsh-desk-pet",
   "version": "0.1.0",
-  "description": "An original desktop pet for DeepSeek Harness: it follows the selected Session's context pressure, stands on the composer, and can be thrown around without ever blocking the UI.",
+  "description": "Desktop pet for DeepSeek Harness: pixel whale maid and classic gel slime skins perched on the composer card, reacting live to context pressure and session activity.",
   "type": "module",
   "author": "caticat",
   "license": "MIT",
@@ -17,7 +17,7 @@
     ".": "./index.js",
     "./client": "./client.js",
     "./locale/*.json": "./locale/*.json",
-    "./icon": "./icon.svg"
+    "./icon": "./icon.png"
   },
   "files": [
     "index.js",
@@ -26,6 +26,7 @@
     "assets/whale/*.png",
     "assets/whale-layers/**/*.png",
     "locale/*.json",
+    "icon.png",
     "icon.svg",
     "smoke.mjs",
     "README.md",

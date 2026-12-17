@@ -24,11 +24,27 @@ window.__ModuleLoader__.load({
 
     var STORAGE_KEY = 'dsh-desk-pet.settings'
     var SIZE_MIN = 32
-    var SIZE_MAX = 128
+    var SIZE_MAX = 256
     var VALID_SKINS = { whale: true, slime: true }
+    var DEFAULT_THRESHOLDS = { full: 30, anxious: 60, critical: 85 }
 
     function normalizeSkin(value) {
       return value && VALID_SKINS[value] ? value : 'whale'
+    }
+
+    function normalizeThresholds(raw) {
+      var full = DEFAULT_THRESHOLDS.full
+      var anxious = DEFAULT_THRESHOLDS.anxious
+      var critical = DEFAULT_THRESHOLDS.critical
+      if (raw && typeof raw === 'object') {
+        if (Number.isFinite(raw.full)) full = Math.round(raw.full)
+        if (Number.isFinite(raw.anxious)) anxious = Math.round(raw.anxious)
+        if (Number.isFinite(raw.critical)) critical = Math.round(raw.critical)
+      }
+      full = Math.min(97, Math.max(1, full))
+      anxious = Math.min(98, Math.max(full + 1, anxious))
+      critical = Math.min(99, Math.max(anxious + 1, critical))
+      return { full: full, anxious: anxious, critical: critical }
     }
 
     function perchOverhang(skin, size) {
@@ -43,7 +59,15 @@ window.__ModuleLoader__.load({
     }
 
     function readSettings() {
-      var next = { passThrough: true, snapToSurface: true, skin: 'whale', size: 64, x: null, y: null }
+      var next = {
+        passThrough: true,
+        snapToSurface: true,
+        skin: 'whale',
+        size: 64,
+        thresholds: normalizeThresholds(null),
+        x: null,
+        y: null,
+      }
       try {
         var raw = window.localStorage.getItem(STORAGE_KEY)
         if (!raw) return next
@@ -53,6 +77,9 @@ window.__ModuleLoader__.load({
         if (typeof parsed.snapToSurface === 'boolean') next.snapToSurface = parsed.snapToSurface
         if (typeof parsed.skin === 'string') next.skin = normalizeSkin(parsed.skin)
         if (Number.isFinite(parsed.size)) next.size = clampSize(parsed.size)
+        if (parsed.thresholds && typeof parsed.thresholds === 'object') {
+          next.thresholds = normalizeThresholds(parsed.thresholds)
+        }
         if (Number.isFinite(parsed.x) && Number.isFinite(parsed.y)) {
           next.x = parsed.x
           next.y = parsed.y
@@ -141,13 +168,21 @@ window.__ModuleLoader__.load({
     })()
 
     function writeSettings(patch) {
-      var settings = Object.assign({}, store.get().settings, patch)
+      var current = store.get()
+      var settings = Object.assign({}, current.settings, patch)
+      if (patch && patch.thresholds !== undefined) {
+        settings.thresholds = normalizeThresholds(patch.thresholds)
+      }
       try {
-        window.localStorage.setItem(STORAGE_KEY, JSON.stringify(settings))
+        window.localStorage.setItem(STORAGE_KEY, JSON.stringify(Object.assign({}, settings, { surfaceMigration: true })))
       } catch (error) {
         /* Storage is best effort; the in-memory value still applies. */
       }
-      store.put({ settings: settings })
+      var nextPatch = { settings: settings }
+      if (patch && patch.thresholds !== undefined) {
+        nextPatch.level = levelOf(current.pressure, settings.thresholds)
+      }
+      store.put(nextPatch)
     }
 
     function useSnapshot() {
@@ -165,11 +200,12 @@ window.__ModuleLoader__.load({
     // Context pressure of the selected Session
     // ---------------------------------------------------------------------
 
-    function levelOf(percent) {
+    function levelOf(percent, thresholds) {
       if (percent === null || percent === undefined) return 'calm'
-      if (percent >= 85) return 'critical'
-      if (percent >= 60) return 'anxious'
-      if (percent >= 30) return 'full'
+      var t = thresholds || (store.get().settings && store.get().settings.thresholds) || DEFAULT_THRESHOLDS
+      if (percent >= t.critical) return 'critical'
+      if (percent >= t.anxious) return 'anxious'
+      if (percent >= t.full) return 'full'
       return 'calm'
     }
 
@@ -2153,36 +2189,74 @@ window.__ModuleLoader__.load({
       fontSize: '12px',
       lineHeight: '1.5',
     }
-    var MONO = {
-      fontFamily: 'var(--dsh-code-font-family, monospace)',
-      fontSize: '11px',
-      lineHeight: '1.5',
-      whiteSpace: 'pre-wrap',
-      color: 'var(--dsw-alias-label-secondary)',
-      background: 'var(--dsw-alias-bg-layer-2)',
+    var NUM_INPUT = {
+      width: '56px',
+      padding: '3px 6px',
+      fontSize: '12px',
+      borderRadius: '6px',
       border: '1px solid var(--dsw-alias-border-l1)',
-      borderRadius: '8px',
-      padding: '8px',
-      maxHeight: '220px',
-      overflow: 'auto',
+      background: 'var(--dsw-alias-bg-layer-2)',
+      color: 'var(--dsw-alias-label-primary)',
+    }
+    var THRESHOLD_ROW = {
+      display: 'flex',
+      flexWrap: 'wrap',
+      alignItems: 'center',
+      gap: '12px',
+    }
+    var THRESHOLD_ITEM = {
+      display: 'inline-flex',
+      alignItems: 'center',
+      gap: '6px',
     }
 
-    function makeSettingsSection(t) {
+    function makeSettingsSection(t, subscribeLocale) {
       return function PetSettings() {
         var snapshot = useSnapshot()
         var sizePair = React.useState(snapshot.settings.size)
         var size = sizePair[0]
         var setSize = sizePair[1]
         var stored = snapshot.settings.size
+        var localeTick = React.useState(0)
+        var bumpLocale = localeTick[1]
 
         React.useEffect(function () {
           setSize(stored)
         }, [stored])
 
+        React.useEffect(function () {
+          if (typeof subscribeLocale !== 'function') return undefined
+          return subscribeLocale(function () {
+            bumpLocale(function (value) { return value + 1 })
+          })
+        }, [])
+
+        var thresholds = normalizeThresholds(snapshot.settings.thresholds)
+
+        function updateThreshold(field, rawValue) {
+          var num = Number(rawValue)
+          if (!Number.isFinite(num)) return
+          var next = Object.assign({}, thresholds)
+          next[field] = Math.round(num)
+          if (field === 'full') {
+            next.full = Math.min(97, Math.max(1, next.full))
+            if (next.anxious <= next.full) next.anxious = Math.min(98, next.full + 1)
+            if (next.critical <= next.anxious) next.critical = Math.min(99, next.anxious + 1)
+          } else if (field === 'anxious') {
+            next.anxious = Math.min(98, Math.max(2, next.anxious))
+            if (next.full >= next.anxious) next.full = Math.max(1, next.anxious - 1)
+            if (next.critical <= next.anxious) next.critical = Math.min(99, next.anxious + 1)
+          } else if (field === 'critical') {
+            next.critical = Math.min(99, Math.max(3, next.critical))
+            if (next.anxious >= next.critical) next.anxious = Math.max(2, next.critical - 1)
+            if (next.full >= next.anxious) next.full = Math.max(1, next.anxious - 1)
+          }
+          writeSettings({ thresholds: normalizeThresholds(next) })
+        }
+
         return h(
           'div',
           { style: STACK },
-          h('p', { style: SECONDARY }, t('section.intro')),
           h(
             'label',
             { style: ROW },
@@ -2203,23 +2277,6 @@ window.__ModuleLoader__.load({
           h(
             'label',
             { style: ROW },
-            h('input', {
-              type: 'checkbox',
-              checked: snapshot.settings.passThrough,
-              onChange: function (event) {
-                writeSettings({ passThrough: event.target.checked })
-              },
-            }),
-            h(
-              'span',
-              null,
-              h('span', { style: PRIMARY }, t('passThrough.label')),
-              h('span', { style: SECONDARY }, t('passThrough.hint'))
-            )
-          ),
-          h(
-            'label',
-            { style: ROW },
             h('span', { style: PRIMARY }, t('size.label')),
             h('input', {
               type: 'range',
@@ -2235,6 +2292,103 @@ window.__ModuleLoader__.load({
               },
             }),
             h('span', { style: SECONDARY }, size + ' px')
+          ),
+          h(
+            'div',
+            { style: STACK },
+            h('span', { style: PRIMARY }, t('thresholds.label')),
+            h(
+              'div',
+              { style: THRESHOLD_ROW },
+              h(
+                'label',
+                { style: THRESHOLD_ITEM },
+                h('span', { style: SECONDARY }, t('thresholds.full')),
+                h('input', {
+                  type: 'number',
+                  min: 1,
+                  max: 97,
+                  value: thresholds.full,
+                  'data-threshold': 'full',
+                  'aria-label': t('thresholds.full'),
+                  style: NUM_INPUT,
+                  onChange: function (event) { updateThreshold('full', event.target.value) },
+                }),
+                h('span', { style: SECONDARY }, '%')
+              ),
+              h(
+                'label',
+                { style: THRESHOLD_ITEM },
+                h('span', { style: SECONDARY }, t('thresholds.anxious')),
+                h('input', {
+                  type: 'number',
+                  min: 2,
+                  max: 98,
+                  value: thresholds.anxious,
+                  'data-threshold': 'anxious',
+                  'aria-label': t('thresholds.anxious'),
+                  style: NUM_INPUT,
+                  onChange: function (event) { updateThreshold('anxious', event.target.value) },
+                }),
+                h('span', { style: SECONDARY }, '%')
+              ),
+              h(
+                'label',
+                { style: THRESHOLD_ITEM },
+                h('span', { style: SECONDARY }, t('thresholds.critical')),
+                h('input', {
+                  type: 'number',
+                  min: 3,
+                  max: 99,
+                  value: thresholds.critical,
+                  'data-threshold': 'critical',
+                  'aria-label': t('thresholds.critical'),
+                  style: NUM_INPUT,
+                  onChange: function (event) { updateThreshold('critical', event.target.value) },
+                }),
+                h('span', { style: SECONDARY }, '%')
+              ),
+              h(
+                'button',
+                {
+                  type: 'button',
+                  'data-action': 'reset-thresholds',
+                  onClick: function () {
+                    writeSettings({ thresholds: DEFAULT_THRESHOLDS })
+                  },
+                },
+                t('thresholds.reset')
+              )
+            ),
+            h(
+              'span',
+              { style: SECONDARY },
+              t('thresholds.summary', {
+                calmMax: thresholds.full - 1,
+                full: thresholds.full,
+                fullMax: thresholds.anxious - 1,
+                anxious: thresholds.anxious,
+                anxiousMax: thresholds.critical - 1,
+                critical: thresholds.critical,
+              })
+            )
+          ),
+          h(
+            'label',
+            { style: ROW },
+            h('input', {
+              type: 'checkbox',
+              checked: snapshot.settings.passThrough,
+              onChange: function (event) {
+                writeSettings({ passThrough: event.target.checked })
+              },
+            }),
+            h(
+              'span',
+              null,
+              h('span', { style: PRIMARY }, t('passThrough.label')),
+              h('span', { style: SECONDARY }, t('passThrough.hint'))
+            )
           ),
           h(
             'label',
@@ -2260,67 +2414,16 @@ window.__ModuleLoader__.load({
               'button',
               {
                 type: 'button',
+                'data-action': 'reset-position',
                 onClick: function () {
                   writeSettings({ x: null, y: null })
                 },
               },
               t('position.reset')
             )
-          ),
-          h(
-            'div',
-            { style: STACK },
-            h('span', { style: PRIMARY }, t('diag.label')),
-            h('span', { style: SECONDARY }, t('diag.hint')),
-            h('pre', { style: MONO }, diagnoseText())
           )
         )
       }
-    }
-
-    // A plain-text dump of what the placement logic measured. It is rendered in
-    // the settings page so the real DOM shape can be read without a browser
-    // console, which the in-app desktop view does not expose.
-    function diagnoseText() {
-      var lines = []
-      var snapshot = store.get()
-      var anchor = snapshot.anchor
-      lines.push('anchor: ' + (anchor
-        ? 'top=' + Math.round(anchor.top) +
-          ' h=' + Math.round(anchor.height) +
-          ' w=' + Math.round(anchor.width) +
-          ' depth=' + anchor.depth
-        : 'none (resting on the window floor)'))
-      var pet = lastPetNode
-      if (pet) {
-        var rect = rectOf(pet)
-        if (rect) {
-          lines.push('pet: x=' + Math.round(rect.left) + ' y=' + Math.round(rect.top) +
-            ' w=' + Math.round(rect.width) + ' h=' + Math.round(rect.height))
-        }
-      } else {
-        lines.push('pet: not mounted')
-      }
-      var settings = snapshot.settings
-      lines.push('settings: skin=' + normalizeSkin(settings.skin) +
-        ' size=' + settings.size +
-        ' passThrough=' + settings.passThrough +
-        ' snapToSurface=' + settings.snapToSurface +
-        ' saved=' + (settings.x === null ? 'none' : settings.x + ',' + settings.y))
-      if (!lastAnchorTrace.length) {
-        lines.push('')
-        lines.push('No editing surface found. Start or open a Session so the')
-        lines.push('composer editor exists, then reopen this page.')
-      } else {
-        lines.push('')
-        lines.push('editor ancestors (depth tag w x h top ok):')
-        for (var i = 0; i < lastAnchorTrace.length; i++) {
-          var t = lastAnchorTrace[i]
-          lines.push('  ' + t.depth + '  ' + (t.tag || '?') + '  ' +
-            t.w + 'x' + t.h + '  top=' + t.top + '  ' + (t.ok ? 'OK' : '-'))
-        }
-      }
-      return lines.join('\n')
     }
 
     // ---------------------------------------------------------------------
@@ -2330,9 +2433,9 @@ window.__ModuleLoader__.load({
     var NS = 'dsh-desk-pet'
 
     var EN = {
-      'meta.title': 'Desktop pet',
+      'meta.title': 'Desk Pet',
       'meta.description':
-        "An original translucent pet that follows the selected Session's context usage and settles on a visually distinct surface. Mouse-through is on by default: hovering hides it, Ctrl reveals it for dragging and resizing.",
+        'A lightweight pixel desktop pet perched on the composer card, reacting to context pressure and session activity.',
       'passThrough.label': 'Mouse-through',
       'passThrough.hint':
         'Hovering hides the pet. Hold Ctrl to show, click and drag it. Turn this off to interact without Ctrl.',
@@ -2340,33 +2443,41 @@ window.__ModuleLoader__.load({
       'skin.whale': 'Pixel Whale Maid',
       'skin.slime': 'Gel Slime (Classic)',
       'size.label': 'Size',
+      'thresholds.label': 'Context thresholds',
+      'thresholds.full': 'Full',
+      'thresholds.anxious': 'Anxious',
+      'thresholds.critical': 'Critical',
+      'thresholds.reset': 'Default',
+      'thresholds.summary':
+        'Calm 0–{calmMax}% · Full {full}–{fullMax}% · Anxious {anxious}–{anxiousMax}% · Critical {critical}–100%',
       'snapToSurface.label': 'Rest on the composer',
       'snapToSurface.hint':
         'Stands the pet on the top edge of the input card and follows it as the draft grows or shrinks. Turn off to place it freely.',
       'position.reset': 'Reset position',
-      'diag.label': 'Placement diagnostics',
-      'diag.hint': 'What the pet measured. Include this if the pet does not sit on the input card.',
-      'section.title': 'Desktop pet',
-      'section.intro': 'The pet mirrors the Session you are viewing. Switching Sessions switches its reading.',
+      'section.title': 'Desk Pet',
     }
 
     var ZH = {
-      'meta.title': '桌宠',
+      'meta.title': '大肥鱼桌宠',
       'meta.description':
-        '跟随当前选中会话上下文占用率的原创半透明桌宠，会停在背景明显不同的面板上。默认鼠标穿透：鼠标经过时隐藏，按住 Ctrl 可显示、点击和拖动。',
+        '贴在输入框顶边的轻量像素桌宠，实时联动当前会话的工作状态与上下文占用率。',
       'passThrough.label': '鼠标穿透',
       'passThrough.hint': '开启后鼠标经过时宠物会隐藏；按住 Ctrl 可显示、点击和拖动。关闭后无需 Ctrl 即可操作。',
       'skin.label': '宠物形象',
       'skin.whale': '像素大肥鱼',
       'skin.slime': '凝胶史莱姆（经典）',
       'size.label': '尺寸',
+      'thresholds.label': '状态切换阈值',
+      'thresholds.full': '饱饱',
+      'thresholds.anxious': '焦虑',
+      'thresholds.critical': '过载',
+      'thresholds.reset': '恢复默认',
+      'thresholds.summary':
+        '悠闲 0–{calmMax}% · 饱饱 {full}–{fullMax}% · 焦虑 {anxious}–{anxiousMax}% · 过载 {critical}–100%',
       'snapToSurface.label': '贴合输入框',
       'snapToSurface.hint': '让宠物站在输入框卡片顶边，并随输入框变高变矮自动上移或下移。关闭后可自由摆放。',
       'position.reset': '重置位置',
-      'diag.label': '定位诊断',
-      'diag.hint': '宠物实际测量到的数据。若宠物没有停在输入框上，请把这段内容发给我。',
-      'section.title': '桌宠',
-      'section.intro': '宠物显示的是你当前正在查看的会话；切换会话时读数随之变化。',
+      'section.title': '大肥鱼桌宠',
     }
 
     function interpolate(text, values) {
@@ -2376,30 +2487,121 @@ window.__ModuleLoader__.load({
       })
     }
 
-    function makeTranslator(ctx) {
-      var fallback = function (key, values) {
-        return interpolate(EN[key] || key, values)
-      }
-      var locale = ctx.get('locale')
-      if (!locale || typeof locale.register !== 'function' || typeof locale.bind !== 'function') {
-        return fallback
-      }
+    function detectFallbackLang(localeService) {
       try {
-        // The per-locale overload accepts arbitrary plugin namespaces; the
-        // namespace-map overload is reserved for built-in dictionary keys.
-        locale.register(NS, 'en', EN)
-        locale.register(NS, 'zh', ZH)
-        var translate = locale.bind(NS)
-        return function (key, values) {
-          try {
-            return translate(key, values)
-          } catch (error) {
-            return fallback(key, values)
-          }
+        if (localeService && typeof localeService.getLocale === 'function') {
+          var snap = localeService.getLocale()
+          var tag = typeof snap === 'string' ? snap : snap && (snap.locale || snap.tag || snap.language)
+          if (typeof tag === 'string' && tag.length) return tag.toLowerCase().indexOf('zh') === 0 ? 'zh' : 'en'
         }
       } catch (error) {
-        return fallback
+        /* Fall through to DOM/navigator language detection. */
       }
+      try {
+        var docLang = window.document && window.document.documentElement && window.document.documentElement.lang
+        if (typeof docLang === 'string' && docLang.length) {
+          return docLang.toLowerCase().indexOf('zh') === 0 ? 'zh' : 'en'
+        }
+      } catch (error) {
+        /* Ignore. */
+      }
+      try {
+        var navLang = window.navigator && window.navigator.language
+        if (typeof navLang === 'string' && navLang.length) {
+          return navLang.toLowerCase().indexOf('zh') === 0 ? 'zh' : 'en'
+        }
+      } catch (error) {
+        /* Ignore. */
+      }
+      return 'en'
+    }
+
+    function makeTranslator(ctx) {
+      var localeService = null
+      var boundTranslate = null
+      var localeListeners = []
+
+      function notifyLocale() {
+        var list = localeListeners.slice()
+        for (var i = 0; i < list.length; i++) list[i]()
+      }
+
+      function attachLocale(locale) {
+        if (!locale || locale === localeService) return null
+        localeService = locale
+        var cleanups = []
+        try {
+          if (typeof locale.register === 'function') {
+            var d1 = locale.register(NS, 'en', EN)
+            var d2 = locale.register(NS, 'zh', ZH)
+            if (typeof d1 === 'function') cleanups.push(d1)
+            if (typeof d2 === 'function') cleanups.push(d2)
+          }
+          if (typeof locale.bind === 'function') {
+            boundTranslate = locale.bind(NS)
+          }
+          if (typeof locale.subscribe === 'function') {
+            var unsub = locale.subscribe(notifyLocale)
+            if (typeof unsub === 'function') cleanups.push(unsub)
+          }
+        } catch (error) {
+          boundTranslate = null
+        }
+        notifyLocale()
+        return function () {
+          for (var i = 0; i < cleanups.length; i++) {
+            try {
+              cleanups[i]()
+            } catch (error) {
+              /* Already disposed. */
+            }
+          }
+          if (localeService === locale) {
+            localeService = null
+            boundTranslate = null
+          }
+        }
+      }
+
+      var immediate = ctx.locale || (typeof ctx.get === 'function' ? ctx.get('locale') : null)
+      if (immediate) attachLocale(immediate)
+
+      if (typeof ctx.inject === 'function') {
+        try {
+          ctx.inject(['locale'], function (scope) {
+            if (scope && scope.locale) return attachLocale(scope.locale)
+          })
+        } catch (error) {
+          /* Optional locale injection. */
+        }
+      }
+
+      function fallback(key, values) {
+        var dict = detectFallbackLang(localeService) === 'zh' ? ZH : EN
+        return interpolate(dict[key] || EN[key] || key, values)
+      }
+
+      function t(key, values) {
+        if (boundTranslate) {
+          try {
+            var out = boundTranslate(key, values)
+            if (typeof out === 'string' && out !== key) return out
+          } catch (error) {
+            /* Fall back to local dictionary. */
+          }
+        }
+        return fallback(key, values)
+      }
+
+      function subscribe(listener) {
+        localeListeners.push(listener)
+        return function () {
+          var idx = localeListeners.indexOf(listener)
+          if (idx >= 0) localeListeners.splice(idx, 1)
+        }
+      }
+
+      return { t: t, subscribe: subscribe }
     }
 
     // ---------------------------------------------------------------------
@@ -2409,7 +2611,8 @@ window.__ModuleLoader__.load({
     return {
       inject: ['slots'],
       apply(ctx) {
-        var t = makeTranslator(ctx)
+        var i18n = makeTranslator(ctx)
+        var t = i18n.t
 
         // A small read-only handle for diagnosing placement from the page console.
         // It exposes measurements only, never page content, and is removed on
@@ -2467,7 +2670,7 @@ window.__ModuleLoader__.load({
           })
         })
 
-        var Settings = makeSettingsSection(t)
+        var Settings = makeSettingsSection(t, i18n.subscribe)
         own('pet: settings', function () {
           return ctx.slots.inject('settings.section', function () {
             return ctx.slots.register(
