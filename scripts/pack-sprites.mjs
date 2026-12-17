@@ -9,7 +9,17 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const layersRoot = path.join(root, 'assets', 'whale-layers')
 const clientPath = path.join(root, 'client.js')
 
-const keys = ['idle-calm', 'idle-full', 'idle-anxious', 'idle-critical', 'working', 'grabbed']
+const keys = [
+  'idle-calm',
+  'idle-full',
+  'idle-anxious',
+  'idle-critical',
+  'thinking',
+  'working-calm',
+  'working-stressed',
+  'waiting',
+  'grabbed',
+]
 const layerMap = [
   ['body', 'body.png'],
   ['ahoge', 'ahoge.png'],

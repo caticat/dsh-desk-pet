@@ -955,19 +955,29 @@ const EDITOR = { left: 232, top: 612, right: 968, bottom: 672, width: 736, heigh
   check('switching sessions with different pressure keeps exact pet position',
     before === after, before + ' vs ' + after)
 
-  // Session running state toggles pose between working and idle immediately.
+  // Session running state toggles pose between working-calm / working-stressed
+  // by context pressure, and returns to idle-<level> when done.
   sess.summary.byId['session-two'] = { id: 'session-two', running: true }
   sess.notifyList()
   const workingTree = expand(PetX.render({}))
   const workingPet = petOf(workingTree)
-  check('running session switches pet pose to working',
-    workingPet.props['data-pet-pose'] === 'working', workingPet.props['data-pet-pose'])
+  check('running session at high context switches pet pose to working-stressed',
+    workingPet.props['data-pet-pose'] === 'working-stressed', workingPet.props['data-pet-pose'])
   const workingFx = findAll(workingTree, (n) => n.props && n.props['data-pet-fx'])[0]
   check('working pose renders pressure-tiered pixel FX overlay',
     !!workingFx && workingFx.props['data-pet-fx'] === 'anxious',
     workingFx && workingFx.props['data-pet-fx'])
+
+  // Switch to low-pressure running session -> working-calm pose.
+  sess.summary.byId['session-one'] = { id: 'session-one', running: true }
+  ProbeX.render({ sessionId: 'session-one' })
+  const calmWorkPet = petOf(PetX.render({}))
+  check('running session at low context switches pet pose to working-calm',
+    calmWorkPet.props['data-pet-pose'] === 'working-calm', calmWorkPet.props['data-pet-pose'])
+
+  // Return to session-two and stop running -> idle-anxious.
   sess.summary.byId['session-two'] = { id: 'session-two', running: false }
-  sess.notifyList()
+  ProbeX.render({ sessionId: 'session-two' })
   const idlePet = petOf(PetX.render({}))
   check('idle session switches pet pose back to idle-<level>',
     idlePet.props['data-pet-pose'] === 'idle-anxious', idlePet.props['data-pet-pose'])
