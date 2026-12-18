@@ -1,7 +1,7 @@
 {
   "name": "dsh-desk-pet",
-  "version": "0.1.0",
-  "description": "Desktop pet for DeepSeek Harness: a pixel whale perched on the composer with nine poses, three skins and turn completion notifications.",
+  "version": "0.2.0",
+  "description": "Desktop pet for DeepSeek Harness: a pixel whale perched on the composer with nine poses, three built-in skins, optional downloads and turn completion notifications.",
   "type": "module",
   "author": "caticat",
   "license": "MIT",
@@ -25,6 +25,7 @@
     "cordis.patch.yml",
     "screenshots.json",
     "assets/preview.png",
+    "assets/catalog/*.png",
     "assets/whale/*.png",
     "assets/skins/**/*.png",
     "assets/skins/**/*.json",

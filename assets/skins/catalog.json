@@ -1,6 +1,17 @@
 {
-  "repo": "caticat/dsh-desk-pet",
-  "branch": "master",
-  "baseUrl": "https://raw.githubusercontent.com/caticat/dsh-desk-pet/master/assets/skins",
-  "skins": []
+  "skins": [
+    {
+      "id": "sakiko",
+      "name": {
+        "zh": "丰川祥子（小祥）",
+        "en": "Sakiko Togawa"
+      },
+      "description": {
+        "zh": "校服小祥 · 喝茶、思考、弹琴",
+        "en": "School uniform · tea, thinking and piano"
+      },
+      "preview": "/dsh-desk-pet/catalog/sakiko.png",
+      "manifestUrl": "https://raw.githubusercontent.com/caticat/dsh-desk-pet-skins/95b588b41e1a875b14b64807fe0b50351c92c4dd/sakiko/manifest.json"
+    }
+  ]
 }

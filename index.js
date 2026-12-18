@@ -229,7 +229,7 @@ function normalizeSkinManifest(manifest, source, baseId) {
     name: manifest.name && typeof manifest.name === 'object' ? manifest.name : { zh: id, en: id },
     description: manifest.description && typeof manifest.description === 'object' ? manifest.description : { zh: '', en: '' },
     version: typeof manifest.version === 'string' ? manifest.version : '0.1.0',
-    builtin: source === 'builtin',
+    builtin: source === 'bundled',
     source,
     installed: true,
     renderer: manifest.renderer === 'slime' ? 'slime' : 'layers',
@@ -312,7 +312,7 @@ async function fetchBytes(urlStr) {
   if (!isAllowedDownloadUrl(urlStr)) {
     throw new Error('disallowed download host')
   }
-  const resp = await fetch(urlStr, { redirect: 'error' })
+  const resp = await fetch(urlStr, { redirect: 'error', signal: AbortSignal.timeout(20000) })
   if (!resp.ok) {
     const err = new Error(`HTTP ${resp.status} for ${urlStr}`)
     err.status = resp.status
@@ -344,6 +344,12 @@ async function downloadCatalogSkin(id) {
   }
   const manifestBuf = await fetchBytes(entry.manifestUrl)
   const manifest = JSON.parse(manifestBuf.toString('utf8'))
+  const required = ['idle-calm', 'idle-full', 'idle-anxious', 'idle-critical',
+    'thinking', 'working-calm', 'working-stressed', 'waiting', 'grabbed']
+  const skin = normalizeSkinManifest(manifest, 'user', id)
+  if (!skin || manifest.id !== id || skin.renderer !== 'layers' || required.some(key => !skin.poses[key]?.body)) {
+    throw new Error('incomplete skin manifest')
+  }
   const baseDirUrl = entry.manifestUrl.slice(0, entry.manifestUrl.lastIndexOf('/') + 1)
   const relFiles = new Set()
   if (isSafeRelPath(manifest.preview)) relFiles.add(manifest.preview)
@@ -368,18 +374,29 @@ async function downloadCatalogSkin(id) {
     await fsp.writeFile(path.join(tmpDir, 'manifest.json'), JSON.stringify({ ...manifest, id }, null, 2))
     for (const rel of relFiles) {
       const bytes = await fetchBytes(baseDirUrl + rel)
+      if (!bytes.length || (/\.png$/i.test(rel) && !bytes.subarray(0, 8).equals(Buffer.from('89504e470d0a1a0a', 'hex')))) {
+        throw new Error('invalid skin image: ' + rel)
+      }
       const dest = resolveInside(tmpDir, rel)
       if (!dest) throw new Error('unsafe path in manifest')
       await fsp.mkdir(path.dirname(dest), { recursive: true })
       await fsp.writeFile(dest, bytes)
     }
-    await fsp.rm(targetDir, { recursive: true, force: true })
-    await fsp.rename(tmpDir, targetDir)
+    const previous = tmpDir + '.old'
+    const replacing = fs.existsSync(targetDir)
+    if (replacing) await fsp.rename(targetDir, previous)
+    try {
+      await fsp.rename(tmpDir, targetDir)
+    } catch (err) {
+      if (replacing) await fsp.rename(previous, targetDir)
+      throw err
+    }
+    if (replacing) await fsp.rm(previous, { recursive: true, force: true }).catch(() => {})
   } catch (err) {
     await fsp.rm(tmpDir, { recursive: true, force: true }).catch(() => {})
     throw err
   }
-  return normalizeSkinManifest({ ...manifest, id }, 'user', id)
+  return skin
 }
 
 function serveStaticFile(res, rootDir, relPath) {
@@ -420,6 +437,11 @@ export async function handleDeskPetRequest(req, res) {
     ? pathname.slice(ROUTE_PREFIX.length).replace(/^\/+/, '')
     : ''
   const method = (req.method || 'GET').toUpperCase()
+
+  if (method === 'GET' && /^catalog\/[a-z0-9_-]+\.png$/.test(rest)) {
+    serveStaticFile(res, path.join(PLUGIN_ROOT, 'assets'), rest)
+    return
+  }
 
   if (rest === 'skins' && method === 'GET') {
     const bundled = await bundledSkins()

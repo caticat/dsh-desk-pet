@@ -184,14 +184,8 @@ window.__ModuleLoader__.load({
     }
 
     function putSkins(patch) {
-      var changed = false
-      for (var key in patch) {
-        if (skinState[key] !== patch[key]) {
-          skinState[key] = patch[key]
-          changed = true
-        }
-      }
-      if (changed) notifySkins()
+      skinState = Object.assign({}, skinState, patch)
+      notifySkins()
     }
 
     function skinList() {
@@ -313,7 +307,8 @@ window.__ModuleLoader__.load({
         })
     }
 
-    function downloadSkin(id) {
+    function downloadSkin(id, activate) {
+      var previous = store.get().settings.skin
       if (typeof window.fetch !== 'function') return Promise.reject(new Error('unsupported'))
       putSkins({ busy: id })
       return window
@@ -329,8 +324,12 @@ window.__ModuleLoader__.load({
           })
         })
         .then(function () {
-          putSkins({ busy: null })
           return loadSkins()
+        })
+        .then(function () {
+          putSkins({ busy: null })
+          if (skinState.error || !skinMeta(id)) throw new Error(skinState.error || 'Missing skin')
+          if (activate && store.get().settings.skin === previous) writeSettings({ skin: id })
         })
         .catch(function (error) {
           putSkins({ busy: null })
@@ -369,6 +368,7 @@ window.__ModuleLoader__.load({
           setSnapshot(skinState)
         }
         skinListeners.push(listener)
+        listener()
         return function () {
           var index = skinListeners.indexOf(listener)
           if (index >= 0) skinListeners.splice(index, 1)
@@ -1282,6 +1282,7 @@ window.__ModuleLoader__.load({
     }
 
     function PetLayer() {
+      useSkins()
       var snapshot = useSnapshot()
 
       var petRef = React.useRef(null)
@@ -1705,7 +1706,7 @@ window.__ModuleLoader__.load({
           if (frame) window.cancelAnimationFrame(frame)
           if (observer) observer.disconnect()
         }
-      }, [size, skin, savedX, savedY, snapToSurface, anchor, settleTick])
+      }, [size, skin, overhang, savedX, savedY, snapToSurface, anchor, settleTick])
 
       // Ctrl is a modifier, never a toggle: a lost keyup, a window blur or a
       // hidden page always returns the pet to mouse-through.
@@ -2622,23 +2623,35 @@ window.__ModuleLoader__.load({
                     'div',
                     { key: item.id, style: SKIN_CARD },
                     item.preview
-                      ? h('img', { src: item.preview, alt: '', style: SKIN_THUMB, draggable: false })
+                      ? h('img', { src: mountPath(item.preview), alt: '', style: SKIN_THUMB, draggable: false })
                       : h('div', { style: Object.assign({}, SKIN_THUMB, { display: 'grid', placeItems: 'center', fontSize: '28px' }) }, '🐳'),
                     h('span', { style: { fontSize: '13px' } }, skinText(item.name)),
                     h('span', { style: SECONDARY }, skinText(item.description)),
                     h(
                       'div',
                       { style: ROW },
-                      h('button', {
+                      !item.installed ? h('label', { style: ROW },
+                        h('input', {
+                          type: 'checkbox',
+                          'data-action': 'download-skin',
+                          'data-skin': item.id,
+                          checked: busy,
+                          disabled: !!snapshot.busy,
+                          onChange: function (event) {
+                            if (event.target.checked) run(downloadSkin(item.id, true), 'skin.downloaded')
+                          },
+                        }),
+                        busy ? t('skin.downloading') : t('skin.download')
+                      ) : h('button', {
                         type: 'button',
                         style: SKIN_ACTION,
-                        disabled: busy,
+                        disabled: !!snapshot.busy,
                         'data-action': 'download-skin',
                         'data-skin': item.id,
                         onClick: function () {
                           run(downloadSkin(item.id), 'skin.downloaded')
                         },
-                      }, busy ? t('skin.downloading') : (item.installed ? t('skin.update') : t('skin.download')))
+                      }, busy ? t('skin.downloading') : t('skin.update'))
                     )
                   )
                 })
@@ -2655,7 +2668,7 @@ window.__ModuleLoader__.load({
                   key: skin.id,
                   type: 'button',
                   style: SKIN_ACTION,
-                  disabled: snapshot.busy === skin.id,
+                  disabled: !!snapshot.busy,
                   'data-action': 'remove-skin',
                   'data-skin': skin.id,
                   onClick: function () {
@@ -2943,7 +2956,7 @@ window.__ModuleLoader__.load({
       'skin.refresh': 'Refresh',
       'skin.active': 'In use',
       'skin.more': 'More skins',
-      'skin.download': 'Download',
+      'skin.download': 'Download and use',
       'skin.update': 'Re-download',
       'skin.downloading': 'Downloading…',
       'skin.downloaded': 'Skin downloaded and ready.',
@@ -2994,7 +3007,7 @@ window.__ModuleLoader__.load({
       'skin.refresh': '刷新',
       'skin.active': '使用中',
       'skin.more': '更多皮肤',
-      'skin.download': '下载',
+      'skin.download': '下载并启用',
       'skin.update': '重新下载',
       'skin.downloading': '下载中…',
       'skin.downloaded': '皮肤已下载并可用。',

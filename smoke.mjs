@@ -1574,6 +1574,52 @@ console.log('skin registry')
 }
 
 console.log('')
+console.log('optional skin download')
+{
+  const local = makeEnv()
+  local.React = makeReact()
+  local.document.baseURI = 'http://host/app/x/'
+  const item = JSON.parse(fs.readFileSync(path.join(here, 'assets/skins/catalog.json'), 'utf8')).skins.find(s => s.id === 'sakiko')
+  let installed = false, offline = true, downloads = 0
+  const tick = () => new Promise(resolve => setTimeout(resolve, 0))
+  local.window.fetch = async (url, options) => {
+    if (!url.startsWith('/app/x/dsh-desk-pet/')) throw Error('unexpected request ' + url)
+    if (url.endsWith('/skins/download')) {
+      downloads++
+      if (offline) throw Error('offline')
+      installed = options.method === 'POST' && JSON.parse(options.body).id === item.id
+    }
+    if (options.method === 'DELETE') installed = false
+    const skins = [{ id: 'whale', builtin: true }]
+    if (installed) skins.push({ id: item.id, name: item.name, poses: { 'idle-calm': { body: '/dsh-desk-pet/skins/sakiko/files/idle-calm.png' } } })
+    return { ok: true, json: async () => ({ skins, catalog: [{ ...item, installed }] }) }
+  }
+  globalThis.window = local.window
+  globalThis.document = local.document
+  const app = applyPlugin(loadPlugin(local), local, makeSessions())
+  const panel = prepare(app.registrations.find(r => r.slot === 'settings.section').component)
+  const render = () => expand(panel.render({}))
+  const action = key => findAll(render(), n => n.props && n.props['data-action'] === key)[0]
+  const current = () => local.window.__DSH_DESK_PET__.settings().skin
+  render()
+  await tick()
+  const box = action('download-skin')
+  check('optional skin is unchecked and not fetched on startup', downloads === 0 && current() === 'whale' && box?.props.checked === false)
+  check('catalog preview is local and mount-aware', findAll(render(), n => n.props?.src === '/app/x/dsh-desk-pet/catalog/sakiko.png').length === 1)
+  box.props.onChange({ target: { checked: true } })
+  await tick()
+  check('failed download keeps active skin', downloads === 1 && current() === 'whale')
+  offline = false
+  action('download-skin').props.onChange({ target: { checked: true } })
+  await tick()
+  check('successful download activates and persists Sakiko', installed && current() === 'sakiko' && JSON.parse(local.storage.get('dsh-desk-pet.settings')).skin === 'sakiko')
+  action('remove-skin').props.onClick()
+  await tick()
+  check('removing active optional skin restores whale', !installed && current() === 'whale')
+  globalThis.window = env.window
+  globalThis.document = env.document
+}
+
 console.log('hot reload')
 
 {

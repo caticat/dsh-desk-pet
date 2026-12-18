@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Desk Pet",
-    "description": "A lightweight pixel desktop pet (Pixel Whale Maid & Classic Gel Slime skins) perched on the composer card. Reacts live to the selected Session's activity and context usage with customizable thresholds, drag-and-throw physics, and mouse-through by default."
+    "description": "A lightweight pixel desktop pet (Pixel Whale Maid by default, with optional downloadable skins) perched on the composer card. Reacts live to the selected Session's activity and context usage with customizable thresholds, drag-and-throw physics, and mouse-through by default."
   }
 }
