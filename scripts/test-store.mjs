@@ -1,3 +1,4 @@
+import { makeSkinPack } from '../skin-pack.js'
 // Integration checks run in a disposable DSH home, without network access.
 import assert from 'node:assert/strict'
 import os from 'node:os'
@@ -51,6 +52,16 @@ function folder(manifest, status = 200) {
 }
 
 try {
+  const file = new File([image], 'original.png')
+  const draft = { id: 'my-creation', zh: '示例', en: 'Demo', personality: 'quiet', files: { 'idle-calm': file, reading: file } }
+  const pack = await makeSkinPack(draft)
+  const imported = (await call('/import', Buffer.from(await pack.arrayBuffer()), 'application/zip')).skin
+  assert.equal(imported.name.zh, '示例')
+  assert.equal(imported.motion.personality, 'quiet')
+  assert.equal(imported.poses.waiting.body, imported.poses['idle-calm'].body)
+  assert.notEqual(imported.poses.reading.body, imported.poses.waiting.body)
+  await assert.rejects(makeSkinPack({ ...draft, files: {} }), /maker.need/)
+  await assert.rejects(makeSkinPack({ ...draft, id: 'whale' }), /skin.badId/)
   const initial = await call('')
   for (const id of ['whale', 'whale-hoodie']) {
     const skin = initial.skins.find(s => s.id === id)

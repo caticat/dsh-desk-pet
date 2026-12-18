@@ -1,0 +1,52 @@
+# DSH Desk Pet · 皮肤制作规范 / Skin authoring guide
+
+## 在本机制作 / Create locally
+
+1. 打开「本地导入 → 制作皮肤」，填写唯一 ID、中英文名称和性格。添加「悠闲」图片后，其余未指定动作显示半透明的回退预览。点击格子添加对应图片。
+2. 先导出 ZIP，再选择「安装到本机」。草稿只保留到离开当前页签。已存在的 ID 不会被覆盖。安装后在「已安装」中选择角色。
+3. 「动作预览 → 全部姿态对比」检查脸型、眼睛位置、衣服颜色、身体比例与脚底基线。含横排动画条的皮肤可拖动帧滑块检查边缘和接缝。默认动作使用模板不会改变原图片。
+
+Open **Import → Create a skin**. Enter a unique ID, names and personality. Add a Calm image and fill in other poses as desired. Faded previews show fallback artwork. Export the ZIP before switching tabs. **Install locally** uses the same validation as regular ZIP imports and never overwrites another ID. Select the skin under **Installed**. Use **Compare all poses** and the frame slider to check for visual jumps.
+
+## 文件约定 / Pack format
+
+| 项目 / Item | 要求 / Requirements |
+|---|---|
+| manifest.json | UTF-8, ≤ 64 KiB, one per ZIP. Use the folder root for directory imports. |
+| id | 1–48 lowercase ASCII letters, digits, hyphen or underscore. Start with a letter or digit. Avoid reserved Windows names and built-in IDs. |
+| name | Provide zh and en. Set version to a semantic version such as 1.0.0. |
+| PNG / WebP / GIF | ≤ 4 MiB each. Keep the whole ZIP and its extracted contents within 32 MiB and 256 entries. |
+| Artwork | Use matching square transparent canvases, preferably 256 or 512 px. The visual maker requires equal dimensions. Keep all layers aligned. |
+| Layers | tail, ahoge, body, earL, earR, blink, fxL, fxR. Each defined pose needs body. Use relative paths. |
+| Animation | One strip per pose on body, tail, fxL or fxR. Horizontal PNG, 2–32 square frames, 1–24 fps. Use a separate static preview for an animated idle-calm body. |
+
+### 姿态 / Poses
+
+- 必需 / Required — idle-calm, idle-full, idle-anxious, idle-critical, thinking, working-calm, working-stressed, waiting, grabbed.
+- 可选 / Optional — sleeping, reading, executing, compacting, celebrating, error, petted.
+
+制作器输出单层主体包。高级分层或帧动画请解压后编辑清单。以下片段合并到完整示例内，保留其他必需姿态。
+
+The maker exports body artwork. For layers or animation, unpack the ZIP and merge this fragment into the full manifest. Keep the other required poses.
+
+```json
+{
+  "poses": { "reading": { "body": "reading.png", "fxL": "pages.png" } },
+  "motion": {
+    "personality": "quiet",
+    "pastimes": ["peek", "reading"],
+    "strips": { "reading": { "layer": "fxL", "frames": 16, "fps": 8 } }
+  }
+}
+```
+
+### 校验 / Validation
+
+```sh
+node scripts/inspect-skin.mjs assets/my-pet.zip
+node scripts/inspect-skin.mjs ./my-pet
+```
+
+检查器不安装皮肤。它检查文件、图层、帧数和 PNG 画布，无法判断人物是否一致。发布前请确认素材授权，保留原稿。
+
+The inspector does not install anything. File and dimension checks cannot verify character identity. Review all poses visually, keep the originals and verify artwork permissions before distribution.

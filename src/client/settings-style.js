@@ -13,6 +13,14 @@ export const settingsCSS = `
   width:100%; max-width:680px; container-type:inline-size; padding:2px 2px 24px;
   display:grid; grid-template-columns:minmax(0,1fr); gap:18px;
 }
+.dpet-settings .dp-maker {padding:12px;border:1px solid var(--rule);border-radius:12px;font-size:13px}
+.dpet-settings .dp-maker summary {cursor:pointer;color:var(--accent);font-weight:600}
+.dpet-settings .dp-maker-meta,.dpet-settings .dp-maker-grid {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.dpet-settings .dp-maker-meta :is(select,input) {display:block;width:100%;margin-top:4px;padding:6px;color:inherit;background:var(--surface);border:1px solid var(--rule);border-radius:6px}
+.dpet-settings .dp-maker-grid {grid-template-columns:repeat(4,minmax(0,1fr));margin-top:12px}
+.dpet-settings .dp-maker-grid>div {position:relative}
+.dpet-settings .dp-maker-grid button:first-child {width:100%;flex-direction:column;padding:6px 2px}
+.dpet-settings .dp-maker-grid button:last-child {position:absolute;right:2px;top:2px;padding:0;width:23px;min-height:23px;background:var(--surface)}
 .dpet-settings .dp-settings-body {display:grid;gap:18px;grid-template-columns:minmax(0,1fr)}
 .dpet-settings .dp-lines {margin-top:10px;font-size:13px}
 .dpet-settings .dp-lines summary {cursor:pointer;color:var(--accent);font-weight:500}
@@ -85,6 +93,9 @@ export const settingsCSS = `
 .dpet-settings .dp-field input {width:38px;flex:1;min-width:0;padding:0;border:none;background:transparent;color:var(--ink);font:inherit;font-size:13px;text-align:right}
 .dpet-settings .dp-meter {display:flex;gap:2px;height:5px;margin:12px 0 6px;border-radius:4px;overflow:hidden}
 .dpet-settings .dp-meter span {border-radius:2px}
+@container (max-width:410px){
+  .dpet-settings .dp-maker-grid {grid-template-columns:repeat(2,minmax(0,1fr))}
+}
 @container (max-width:473px) {
   .dpet-settings .dp-cards {grid-template-columns:repeat(2,minmax(0,1fr))}
   .dpet-settings .dp-panel {padding:0 11px}

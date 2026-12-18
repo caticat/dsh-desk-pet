@@ -1,3 +1,4 @@
+import { SkinMaker } from './maker.js'
 import { settingsCSS } from './settings-style.js'
 import { LineEditor } from './line-editor.js'
 import { Speech } from './personality.js'
@@ -250,6 +251,7 @@ function SkinPicker(props) {
           h('strong', null, t('skin.optional')), guide(EXTRA_POSES),
           h('code', { style: { overflowWrap: 'anywhere' } }, '"reading": { "body": "reading.png" }'))),
       h('span', { style: SECONDARY }, t('skin.limits')),
+      h(SkinMaker, { t, busy, install: zip => run(importSkin([zip], 'zip'), 'skin.imported', true) }),
       snapshot.busy ? h('span', { style: SECONDARY }, t('skin.importing')) : null
     )
   }

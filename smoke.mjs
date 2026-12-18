@@ -1707,6 +1707,8 @@ console.log('optional skin download')
   check('only installed pets appear initially', !action('download-skin') && !action('remove-skin'))
   action('tab-import').props.onClick()
   check('import hides settings', !action('reset-position'))
+  check('maker offers all poses with separate export and install controls',
+    findAll(render(), n => n.props?.['data-make']).length === 16 && !!action('maker-export') && !!action('maker-install'))
   check('local import offers folder and ZIP pickers', !!action('import-folder') && !!action('import-zip'))
   check('local import offers single image and offline ZIP sample', !!action('import-image') &&
     findAll(render(), n => n.props?.download === 'my-pet.zip').length === 1)

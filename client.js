@@ -2633,6 +2633,214 @@ var deskPet = (() => {
     );
   }
 
+  // skin-pack.js
+  function crc32(bytes) {
+    let sum = -1;
+    for (const byte of bytes) {
+      sum ^= byte;
+      for (let bit = 0; bit < 8; bit++) sum = sum >>> 1 ^ (sum & 1 ? 3988292384 : 0);
+    }
+    return ~sum >>> 0;
+  }
+  function zip(entries) {
+    const content = [], directory = [];
+    let offset = 0, length = 0;
+    for (const [file, data] of entries) {
+      const name = new TextEncoder().encode(file);
+      const head = new DataView(new ArrayBuffer(30));
+      head.setUint32(0, 67324752, true);
+      head.setUint16(4, 20, true);
+      head.setUint16(12, 33, true);
+      head.setUint32(14, crc32(data), true);
+      head.setUint32(18, data.length, true);
+      head.setUint32(22, data.length, true);
+      head.setUint16(26, name.length, true);
+      const index = new DataView(new ArrayBuffer(46));
+      index.setUint32(0, 33639248, true);
+      index.setUint16(4, 20, true);
+      new Uint8Array(index.buffer, 6, 26).set(new Uint8Array(head.buffer, 4));
+      index.setUint32(42, offset, true);
+      directory.push(index, name);
+      content.push(head, name, data);
+      length += 46 + name.length;
+      offset += 30 + name.length + data.length;
+    }
+    const end = new DataView(new ArrayBuffer(22));
+    end.setUint32(0, 101010256, true);
+    end.setUint16(8, entries.length, true);
+    end.setUint16(10, entries.length, true);
+    end.setUint32(12, length, true);
+    end.setUint32(16, offset, true);
+    const blob = new Blob([...content, ...directory, end], { type: "application/zip" });
+    if (blob.size > 32 * 1048576) throw Error("skin.limits");
+    return blob;
+  }
+  async function makeSkinPack({ id, zh, en, personality: personality2, files }) {
+    if (!/^[a-z0-9][a-z0-9_-]{0,47}$/.test(id) || /^(whale|whale-hoodie|slime|con|prn|aux|nul|com\d|lpt\d)$/.test(id))
+      throw Error("skin.badId");
+    if (!files["idle-calm"]) throw Error("maker.need");
+    const poses = {};
+    const entries = [];
+    let total = 0;
+    for (const key of poseKeys) {
+      const file = files[key];
+      if (!file) continue;
+      const ext = file.name.match(/\.(png|webp|gif)$/i)?.[1].toLowerCase();
+      total += file.size;
+      if (!ext || file.size > 4 * 1048576 || total > 32 * 1048576) throw Error("skin.limits");
+      const path = key + "." + ext;
+      poses[key] = { body: path };
+      entries.push([path, new Uint8Array(await file.arrayBuffer())]);
+    }
+    for (const key of required) poses[key] ?? (poses[key] = poses["idle-calm"]);
+    const name = { zh: zh.trim() || en.trim() || id, en: en.trim() || zh.trim() || id };
+    const manifest = {
+      id,
+      name,
+      version: "1.0.0",
+      renderer: "layers",
+      preview: poses["idle-calm"].body,
+      motion: { personality: personality2 },
+      poses
+    };
+    entries.unshift(["manifest.json", new TextEncoder().encode(JSON.stringify(manifest, null, 2))]);
+    return zip(entries);
+  }
+
+  // src/client/maker.js
+  function SkinMaker({ t, busy, install }) {
+    const [meta, setMeta] = React.useState({ id: "", zh: "", en: "", personality: "playful" });
+    const [art, setArt] = React.useState({});
+    const [error, setError] = React.useState("");
+    const [working, setWorking] = React.useState(false);
+    const urls = React.useRef(/* @__PURE__ */ new Set());
+    React.useEffect(() => () => {
+      for (const url of urls.current) URL.revokeObjectURL(url);
+      urls.current.clear();
+    }, []);
+    const locked = busy || working;
+    function remove(key) {
+      const copy = { ...art };
+      URL.revokeObjectURL(copy[key].url);
+      urls.current.delete(copy[key].url);
+      delete copy[key];
+      setArt(copy);
+      setError("");
+    }
+    async function choose(key, file) {
+      if (!file || locked) return;
+      if (!/\.(png|gif|webp)$/i.test(file.name) || file.size > 4 * 1048576) return setError("skin.limits");
+      setWorking(true);
+      const url = URL.createObjectURL(file);
+      urls.current.add(url);
+      try {
+        const img = new Image();
+        img.src = url;
+        await img.decode();
+        const size = img.naturalWidth;
+        if (!size || size !== img.naturalHeight || Object.entries(art).some(([id, item]) => id !== key && item.size !== size))
+          throw Error("size");
+        if (art[key]) remove(key);
+        setArt({ ...art, [key]: { file, url, size } });
+        setError("");
+      } catch {
+        URL.revokeObjectURL(url);
+        urls.current.delete(url);
+        setError("maker.canvas");
+      } finally {
+        setWorking(false);
+      }
+    }
+    async function build(save) {
+      setWorking(true);
+      setError("");
+      try {
+        const files = Object.fromEntries(Object.entries(art).map(([key, item]) => [key, item.file]));
+        const zip2 = await makeSkinPack({ ...meta, files });
+        if (!save) return install(zip2);
+        const link = document.createElement("a");
+        link.href = URL.createObjectURL(zip2);
+        link.download = meta.id + ".zip";
+        link.click();
+        window.setTimeout(() => URL.revokeObjectURL(link.href), 3e4);
+      } catch (err) {
+        setError(["maker.need", "skin.limits", "skin.badId"].includes(err.message) ? err.message : "maker.error");
+      } finally {
+        setWorking(false);
+      }
+    }
+    return h(
+      "details",
+      { className: "dp-maker" },
+      h("summary", null, t("maker.title")),
+      h("p", { className: "dp-note" }, t("maker.hint")),
+      h(
+        "div",
+        { className: "dp-maker-meta" },
+        ["id", "zh", "en"].map((key) => h(
+          "label",
+          { key },
+          key === "id" ? "ID" : t("maker." + key),
+          h("input", {
+            type: "text",
+            maxLength: 48,
+            value: meta[key],
+            disabled: locked,
+            placeholder: key === "id" ? "my-pet" : "",
+            onChange: (e) => setMeta({ ...meta, [key]: e.target.value })
+          })
+        )),
+        h("label", null, t("profile.title"), h(
+          "select",
+          {
+            value: meta.personality,
+            disabled: locked,
+            onChange: (e) => setMeta({ ...meta, personality: e.target.value })
+          },
+          ["playful", "focused", "quiet"].map((value) => h("option", { key: value, value }, t("profile." + value)))
+        ))
+      ),
+      h("div", { className: "dp-maker-grid" }, poseKeys.map((key) => {
+        const title = t("pose." + key);
+        const image = art[key] || art[actions[key].fallback] || art["idle-calm"];
+        return h(
+          "div",
+          { key },
+          h(
+            "button",
+            {
+              type: "button",
+              disabled: locked,
+              "data-make": key,
+              "aria-label": t("maker.add") + " · " + title,
+              onClick: (e) => e.currentTarget.nextElementSibling.click()
+            },
+            image ? h("img", { src: image.url, alt: "", width: 60, height: 60, style: { opacity: art[key] ? 1 : 0.35 } }) : h("span", { style: { lineHeight: "60px", fontSize: 21 } }, "+"),
+            title + (key === "idle-calm" ? " *" : "")
+          ),
+          h("input", { type: "file", hidden: true, accept: ".png,.webp,.gif", onChange: (e) => {
+            choose(key, e.target.files?.[0]);
+            e.target.value = "";
+          } }),
+          art[key] && h("button", {
+            type: "button",
+            disabled: locked,
+            "aria-label": t("maker.clear") + " · " + title,
+            onClick: () => remove(key)
+          }, "×")
+        );
+      })),
+      h(
+        "div",
+        { className: "dp-actions" },
+        h("span", null, Object.keys(art).length + " / 16"),
+        h("button", { type: "button", disabled: locked, "data-action": "maker-export", onClick: () => build(true) }, t("maker.export")),
+        h("button", { type: "button", disabled: locked, "data-action": "maker-install", onClick: () => build(false) }, t("maker.install"))
+      ),
+      error && h("span", { role: "alert", className: "dp-note" }, t(error))
+    );
+  }
+
   // src/client/settings-style.js
   var settingsCSS = `
 .dpet-settings {
@@ -2648,6 +2856,14 @@ var deskPet = (() => {
   width:100%; max-width:680px; container-type:inline-size; padding:2px 2px 24px;
   display:grid; grid-template-columns:minmax(0,1fr); gap:18px;
 }
+.dpet-settings .dp-maker {padding:12px;border:1px solid var(--rule);border-radius:12px;font-size:13px}
+.dpet-settings .dp-maker summary {cursor:pointer;color:var(--accent);font-weight:600}
+.dpet-settings .dp-maker-meta,.dpet-settings .dp-maker-grid {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.dpet-settings .dp-maker-meta :is(select,input) {display:block;width:100%;margin-top:4px;padding:6px;color:inherit;background:var(--surface);border:1px solid var(--rule);border-radius:6px}
+.dpet-settings .dp-maker-grid {grid-template-columns:repeat(4,minmax(0,1fr));margin-top:12px}
+.dpet-settings .dp-maker-grid>div {position:relative}
+.dpet-settings .dp-maker-grid button:first-child {width:100%;flex-direction:column;padding:6px 2px}
+.dpet-settings .dp-maker-grid button:last-child {position:absolute;right:2px;top:2px;padding:0;width:23px;min-height:23px;background:var(--surface)}
 .dpet-settings .dp-settings-body {display:grid;gap:18px;grid-template-columns:minmax(0,1fr)}
 .dpet-settings .dp-lines {margin-top:10px;font-size:13px}
 .dpet-settings .dp-lines summary {cursor:pointer;color:var(--accent);font-weight:500}
@@ -2720,6 +2936,9 @@ var deskPet = (() => {
 .dpet-settings .dp-field input {width:38px;flex:1;min-width:0;padding:0;border:none;background:transparent;color:var(--ink);font:inherit;font-size:13px;text-align:right}
 .dpet-settings .dp-meter {display:flex;gap:2px;height:5px;margin:12px 0 6px;border-radius:4px;overflow:hidden}
 .dpet-settings .dp-meter span {border-radius:2px}
+@container (max-width:410px){
+  .dpet-settings .dp-maker-grid {grid-template-columns:repeat(2,minmax(0,1fr))}
+}
 @container (max-width:473px) {
   .dpet-settings .dp-cards {grid-template-columns:repeat(2,minmax(0,1fr))}
   .dpet-settings .dp-panel {padding:0 11px}
@@ -3672,6 +3891,7 @@ var deskPet = (() => {
           )
         ),
         h("span", { style: SECONDARY }, t("skin.limits")),
+        h(SkinMaker, { t, busy, install: (zip2) => run(importSkin([zip2], "zip"), "skin.imported", true) }),
         snapshot.busy ? h("span", { style: SECONDARY }, t("skin.importing")) : null
       );
     }
@@ -3939,6 +4159,17 @@ var deskPet = (() => {
   // src/client/locale.js
   var NS = "dsh-desk-pet";
   var EN = {
+    "maker.title": "Create a skin",
+    "maker.hint": "Start with Calm. Other required poses reuse it until you add artwork. Use square images of the same size. Export before leaving this tab.",
+    "maker.need": "Add a Calm image first.",
+    "maker.canvas": "Choose a valid square image matching the other poses.",
+    "maker.export": "Export ZIP",
+    "maker.install": "Install locally",
+    "maker.clear": "Clear image",
+    "maker.zh": "Chinese name",
+    "maker.en": "English name",
+    "maker.error": "Could not create this pack. Check the artwork.",
+    "maker.add": "Choose artwork",
     "preview.frame": "Frame",
     "skin.damaged": "Missing or invalid artwork",
     "skin.current": "Up to date",
@@ -4095,6 +4326,17 @@ var deskPet = (() => {
     "section.title": "Desk Pet"
   };
   var ZH = {
+    "maker.title": "制作皮肤",
+    "maker.hint": "先添加悠闲图，其他必需姿态可复用。图片需为同尺寸正方形。离开本页前请导出草稿。",
+    "maker.need": "请先添加悠闲图片。",
+    "maker.canvas": "请选择有效的正方形图片，尺寸需与其他姿态相同。",
+    "maker.export": "导出 ZIP",
+    "maker.install": "安装到本机",
+    "maker.clear": "清除图片",
+    "maker.zh": "中文名",
+    "maker.en": "英文名",
+    "maker.error": "制作失败，请检查图片。",
+    "maker.add": "选择图片",
     "preview.frame": "帧",
     "skin.damaged": "素材缺失或异常",
     "skin.current": "已是最新版本",

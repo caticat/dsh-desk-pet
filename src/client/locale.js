@@ -3,6 +3,17 @@ import { actions } from '../../actions.js'
 var NS = 'dsh-desk-pet'
 
 var EN = {
+  'maker.title': "Create a skin",
+  'maker.hint': "Start with Calm. Other required poses reuse it until you add artwork. Use square images of the same size. Export before leaving this tab.",
+  'maker.need': "Add a Calm image first.",
+  'maker.canvas': "Choose a valid square image matching the other poses.",
+  'maker.export': "Export ZIP",
+  'maker.install': "Install locally",
+  'maker.clear': "Clear image",
+  'maker.zh': "Chinese name",
+  'maker.en': "English name",
+  'maker.error': "Could not create this pack. Check the artwork.",
+  'maker.add': "Choose artwork",
   'preview.frame': "Frame",
   'skin.damaged': "Missing or invalid artwork",
   'skin.current': "Up to date",
@@ -148,6 +159,17 @@ var EN = {
 }
 
 var ZH = {
+  'maker.title': "制作皮肤",
+  'maker.hint': "先添加悠闲图，其他必需姿态可复用。图片需为同尺寸正方形。离开本页前请导出草稿。",
+  'maker.need': "请先添加悠闲图片。",
+  'maker.canvas': "请选择有效的正方形图片，尺寸需与其他姿态相同。",
+  'maker.export': "导出 ZIP",
+  'maker.install': "安装到本机",
+  'maker.clear': "清除图片",
+  'maker.zh': "中文名",
+  'maker.en': "英文名",
+  'maker.error': "制作失败，请检查图片。",
+  'maker.add': "选择图片",
   'preview.frame': "帧",
   'skin.damaged': "素材缺失或异常",
   'skin.current': "已是最新版本",
