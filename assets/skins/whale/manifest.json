@@ -5,10 +5,10 @@
     "en": "Pixel Whale Maid"
   },
   "description": {
-    "zh": "女仆装大肥鱼，9 态动态精灵（呆毛 / 眨眼 / 装饰星）",
-    "en": "Maid outfit pixel whale with 9 animated poses (ahoge, blink, sparkles)"
+    "zh": "女仆装与向日葵发饰，16 种姿态，支持读书、敲电脑、打盹和摸头。",
+    "en": "Maid outfit and sunflower · 16 poses including reading, typing, naps and head pats."
   },
-  "version": "1.0.0",
+  "version": "1.1.0",
   "builtin": true,
   "renderer": "layers",
   "overhang": 0.18,
@@ -52,6 +52,27 @@
     "grabbed": {
       "body": "grabbed/body.png",
       "ahoge": "grabbed/ahoge.png"
+    },
+    "sleeping": {
+      "body": "sleeping.png"
+    },
+    "reading": {
+      "body": "reading.png"
+    },
+    "executing": {
+      "body": "executing.png"
+    },
+    "compacting": {
+      "body": "compacting.png"
+    },
+    "celebrating": {
+      "body": "celebrating.png"
+    },
+    "error": {
+      "body": "error.png"
+    },
+    "petted": {
+      "body": "petted.png"
     }
   }
 }

@@ -481,6 +481,13 @@ export async function handleDeskPetRequest(req, res) {
     return
   }
 
+  if (rest === 'skins/template.zip' && method === 'GET') {
+    const bytes = await fsp.readFile(path.join(PLUGIN_ROOT, 'assets', 'my-pet.zip'))
+    res.writeHead(200, { 'Content-Type': 'application/zip', 'Content-Disposition': 'attachment; filename="my-pet.zip"' })
+    res.end(bytes)
+    return
+  }
+
   if (rest === 'skins' && method === 'GET') {
     let offline = false
     if (url.searchParams.has('refresh') || (url.searchParams.has('store') && !fs.existsSync(CACHE))) {

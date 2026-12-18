@@ -51,7 +51,13 @@ function folder(manifest, status = 200) {
 }
 
 try {
-  await call('')
+  const initial = await call('')
+  for (const id of ['whale', 'whale-hoodie']) assert.equal(Object.keys(initial.skins.find(s => s.id === id).poses).length, 16)
+  let sample
+  await handleDeskPetRequest({ url: '/dsh-desk-pet/skins/template.zip', method: 'GET' }, {
+    writeHead(status) { assert.equal(status, 200) }, end(bytes) { sample = bytes },
+  })
+  assert.equal((await call('/import', sample, 'application/zip')).skin.id, 'my-pet')
   assert.equal((await folder(local)).skin.fromStore, false)
   await folder(local, 400)
   await folder({ ...local, id: 'whale' }, 400)

@@ -25,7 +25,11 @@ function safePath(file) {
 
 function parseManifest(bytes) {
   if (!bytes || bytes.length > 65536) throw new Error('Missing or oversized manifest.json')
-  return JSON.parse(bytes.toString('utf8').replace(/^\uFEFF/, ''))
+  try {
+    return JSON.parse(bytes.toString('utf8').replace(/^\uFEFF/, ''))
+  } catch {
+    throw new Error('Invalid manifest.json')
+  }
 }
 
 export function validateArtwork(file, bytes) {

@@ -2,6 +2,7 @@
 // is inlined into client.js any more. This script reports what the route will
 // serve and fails if a pose is missing a body layer, which is the one layer the
 // renderer cannot fall back from.
+import { optionalPoses } from '../skin-files.js'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -19,6 +20,7 @@ const requiredPoses = [
   'working-stressed',
   'waiting',
   'grabbed',
+  ...optionalPoses,
 ]
 
 function readJson(file) {

@@ -1581,11 +1581,15 @@ console.log('optional skin download')
   local.React = makeReact()
   local.document.baseURI = 'http://host/app/x/'
   const item = JSON.parse(fs.readFileSync(path.join(here, 'assets/skins/catalog.json'), 'utf8')).skins.find(s => s.id === 'sakiko')
-  let installed = false, offline = true, downloads = 0, imported = false
+  let installed = false, offline = true, downloads = 0, imported = false, single = null
   const tick = () => new Promise(resolve => setTimeout(resolve, 0))
   local.window.fetch = async (url, options) => {
     if (!url.startsWith('/app/x/dsh-desk-pet/')) throw Error('unexpected request ' + url)
     if (url.endsWith('/skins/import')) {
+      if (options.body.has('pet.png')) {
+        single = JSON.parse(await options.body.get('manifest.json').text())
+        return { ok: true, json: async () => ({ skin: single }) }
+      }
       imported = options.body instanceof FormData && options.body.has('manifest.json') &&
         options.body.has('poses/art.png') && !options.body.has('extra.png')
       return { ok: imported, json: async () => ({ skin: { id: 'local-test' } }) }
@@ -1597,6 +1601,7 @@ console.log('optional skin download')
     }
     if (options.method === 'DELETE') installed = false
     const skins = [{ id: 'whale', source: 'bundled', builtin: false }]
+    if (single) skins.push(single)
     if (imported) skins.push({ id: 'local-test', source: 'user', name: { en: 'Local' } })
     if (installed) skins.push({ id: item.id, source: 'user', name: item.name, poses: { 'idle-calm': { body: '/dsh-desk-pet/skins/sakiko/files/idle-calm.png' } } })
     return { ok: true, json: async () => ({ skins, catalog: [{ ...item, installed }] }) }
@@ -1613,6 +1618,8 @@ console.log('optional skin download')
   check('only installed pets appear initially', !action('download-skin') && !action('remove-skin'))
   action('tab-import').props.onClick()
   check('local import offers folder and ZIP pickers', !!action('import-folder') && !!action('import-zip'))
+  check('local import offers single image and offline ZIP sample', !!action('import-image') &&
+    findAll(render(), n => n.props?.download === 'my-pet.zip').length === 1)
   action('tab-store').props.onClick()
   await tick()
   const card = findAll(render(), n => n.props?.['data-catalog-skin'] === 'sakiko')[0]
@@ -1645,6 +1652,13 @@ console.log('optional skin download')
   ] } })
   await tick()
   check('folder import sends only referenced images and preserves selected pet', imported && current() === 'whale')
+  action('tab-import').props.onClick()
+  const imagePicker = findAll(render(), n => n.props?.type === 'file' && n.props.accept?.includes('.png'))[0]
+  imagePicker.props.onChange({ target: { files: [file('鱼.png', 'asset')] } })
+  await tick()
+  check('single image gets a unique manifest with nine shared poses', single?.name.zh === '鱼' &&
+    single.id.startsWith('pet-') && Object.keys(single.poses).length === 9 &&
+    Object.values(single.poses).every(p => p.body === 'pet.png') && current() === 'whale')
   globalThis.window = env.window
   globalThis.document = env.document
 }
@@ -1702,15 +1716,20 @@ console.log('extended pet actions')
   send('turn/start')
   expect('thinking', 'new turn starts thinking')
   send('tool/call', { name: 'read_file', callId: 'r' })
-  advance(400)
-  expect('thinking', 'brief changes do not flicker')
-  advance(600)
+  expect('reading', 'a read bypasses the thinking hold immediately')
+  advance(375)
+  send('tool/result', { message: { source: { callId: 'r' } } })
+  expect('reading', 'short query stays visible after its result')
+  advance(1124)
+  expect('reading', 'query is held for 1500 ms')
+  advance(1)
+  expect('thinking', 'query releases after 1500 ms')
+  send('tool/call', { name: 'web_search', callId: 'r' })
   expect('reading', 'reading is distinct from execution')
   check('legacy skin reads with its thinking artwork', findAll(expand(render()), n => n.props?.src === 'think.png').length === 1)
   send('tool/call', { name: 'bash', callId: 'b' })
-  render()
-  advance(1000)
   expect('executing', 'parallel command takes precedence over reading')
+  advance(375)
   send('approval/asked')
   expect('waiting', 'approval takes immediate priority')
   send('approval/decided')
@@ -1725,6 +1744,18 @@ console.log('extended pet actions')
   expect('compacting', 'compaction displays folders')
   send('compaction/end')
   expect('working-calm', 'compaction ends')
+  send('tool/call', { name: 'web_search', callId: 'q1' })
+  send('tool/result', { message: { source: { callId: 'q1' } } })
+  expect('reading', 'instant query is visible even without an intervening render')
+  advance(900)
+  send('tool/call', { name: 'web_search', callId: 'q2' })
+  send('tool/result', { message: { source: { callId: 'q2' } } })
+  render()
+  advance(800)
+  expect('reading', 'another query extends the hold')
+  send('tool/call', { name: 'bash', callId: 'cmd' })
+  send('tool/result', { message: { source: { callId: 'cmd' } } })
+  expect('executing', 'short command interrupts a finished query immediately')
   row.running = false
   send('turn/end', { reason: { kind: 'completed' } })
   expect('celebrating', 'only a live completion triggers celebration')

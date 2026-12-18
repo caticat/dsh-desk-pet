@@ -132,8 +132,8 @@ window.__ModuleLoader__.load({
         overhang: 0.18,
         name: { zh: '像素大肥鱼', en: 'Pixel Whale Maid' },
         description: {
-          zh: '女仆装大肥鱼，9 态动态精灵（呆毛 / 眨眼 / 装饰星）',
-          en: 'Maid outfit pixel whale with 9 animated poses (ahoge, blink, sparkles)',
+          zh: '女仆装大肥鱼，16 种姿态，支持读书、敲电脑、打盹和摸头。',
+          en: 'Maid outfit pixel whale with 16 animated poses (ahoge, blink, sparkles)',
         },
       },
       {
@@ -143,8 +143,8 @@ window.__ModuleLoader__.load({
         overhang: 0,
         name: { zh: '凝胶史莱姆（经典）', en: 'Gel Slime (Classic)' },
         description: {
-          zh: '经典原创矢量凝胶史莱姆，随上下文占用率变色呼吸',
-          en: 'Original vector gel slime that shifts colour and breathing with usage',
+          zh: '16 种姿态，随上下文变色，查阅时翻书，执行时打开终端。',
+          en: '16 poses with context colours, a book and a terminal.',
         },
       },
     ]
@@ -350,18 +350,44 @@ window.__ModuleLoader__.load({
         })
     }
 
-    async function importSkin(files, folder) {
+    var BASE_POSES = 'idle-calm idle-full idle-anxious idle-critical thinking working-calm working-stressed waiting grabbed'.split(' ')
+    var EXTRA_POSES = 'sleeping reading executing compacting celebrating error petted'.split(' ')
+
+    function importError(message, t) {
+      var detail = message.slice(message.indexOf(':') + 1).trim()
+      if (/^Missing pose:/.test(message)) return t('skin.missing') + ' · ' + detail
+      if (/^Missing image:/.test(message)) return t('skin.missingImage') + ' · ' + detail
+      if (/^Invalid image/.test(message)) return t('skin.badImage') + ' · ' + detail
+      if (/skin id/i.test(message)) return t('skin.badId')
+      if (/manifest|JSON/i.test(message)) return t('skin.badManifest')
+      if (/too large|exceeds|Invalid upload/i.test(message)) return t('skin.limits')
+      return message
+    }
+
+    async function importSkin(files, kind) {
       putSkins({ busy: ':import' })
       try {
         var body
         var headers = {}
         var limit = 32 * 1024 * 1024
-        if (folder) {
+        if (kind === 'image') {
+          var image = files[0]
+          if (image.size > 4 * 1024 * 1024 || !/\.(png|webp|gif)$/i.test(image.name)) throw new Error('Invalid image: ' + image.name)
+          var title = image.name.replace(/\.[^.]+$/, '')
+          var filename = 'pet.' + image.name.split('.').pop().toLowerCase()
+          var single = { id: 'pet-' + Date.now().toString(36), name: { zh: title, en: title }, poses: {} }
+          BASE_POSES.forEach(function (key) { single.poses[key] = { body: filename } })
+          body = new FormData()
+          body.append('manifest.json', new Blob([JSON.stringify(single)], { type: 'application/json' }), 'manifest.json')
+          body.append(filename, image)
+        } else if (kind === 'folder') {
           var manifest = files.find(function (file) {
             return file.webkitRelativePath.split('/').length === 2 && file.name === 'manifest.json'
           })
           if (!manifest || manifest.size > 65536) throw new Error('Select a folder containing manifest.json')
-          var data = JSON.parse(await manifest.text())
+          var data
+          try { data = JSON.parse((await manifest.text()).replace(/^\uFEFF/, '')) }
+          catch (error) { throw new Error('Invalid manifest.json') }
           var paths = new Set(['manifest.json', data.preview])
           Object.values(data.poses || {}).forEach(function (pose) {
             if (typeof pose === 'string') paths.add(pose)
@@ -721,7 +747,7 @@ window.__ModuleLoader__.load({
 
     function toolPose(name) {
       // Match read-only tool names, never the command text or file contents.
-      return /(^|[._:/-])(read|search|find|list|fetch|glob|grep|lookup|browse|view|open|ls|cat)([._:/-]|$)/i.test(name || '')
+      return /(^|[._:/-])(read|search|find|list|fetch|glob|grep|lookup|browse|view|open|ls|cat)([._:/-]|$)/i.test(String(name || '').replace(/([a-z])([A-Z])/g, '$1_$2'))
         ? 'reading' : 'executing'
     }
 
@@ -797,19 +823,22 @@ window.__ModuleLoader__.load({
       for (var item of change.entries) {
         var ev = item.event || item
         if (ev.type === 'turn/start') {
-          store.put({ reaction: null, impulse: { sessionId: sessionId, name: 'wake' } })
+          store.put({ toolCue: null, reaction: null, impulse: { sessionId: sessionId, name: 'wake' } })
+        } else if (ev.type === 'tool/call') {
+          // Capture even a call and result delivered in a single React batch.
+          store.put({ toolCue: { sessionId: sessionId, pose: toolPose(ev.data?.name), until: nowMs() + 1500 } })
         } else if (ev.type === 'compaction/end') {
           store.put({ impulse: { sessionId: sessionId, name: 'relief' } })
         } else if (ev.type === 'turn/end') {
           var reason = ev.data && ev.data.reason && ev.data.reason.kind
           var pose = reason === 'completed' ? 'celebrating' : reason === 'error' ? 'error' : null
-          store.put({ reaction: pose && { sessionId: sessionId, pose: pose, until: nowMs() + (pose === 'error' ? 5000 : 3000) } })
+          store.put({ toolCue: null, reaction: pose && { sessionId: sessionId, pose: pose, until: nowMs() + (pose === 'error' ? 5000 : 3000) } })
         }
       }
     }
 
     function publishNone() {
-      store.put({ pressure: null, level: 'calm', running: false, activity: 'idle', sessionId: null, reaction: null, impulse: null })
+      store.put({ pressure: null, level: 'calm', running: false, activity: 'idle', sessionId: null, reaction: null, toolCue: null, impulse: null })
     }
 
     function refreshAnchor() {
@@ -886,11 +915,14 @@ window.__ModuleLoader__.load({
           if (activeProbe !== entry) return
           var percent = readOccupancy(sessionId)
           var running = readRunning(sessionId)
+          var activity = readActivity(sessionId, running)
+          var cue = store.get().toolCue
           store.put({
+            toolCue: cue?.sessionId === sessionId && activity !== 'waiting' && activity !== 'compacting' ? cue : null,
             pressure: percent === undefined ? null : percent,
             level: levelOf(percent === undefined ? null : percent),
             running: running,
-            activity: readActivity(sessionId, running),
+            activity: activity,
             sessionId: sessionId,
           })
         }
@@ -1374,10 +1406,20 @@ window.__ModuleLoader__.load({
       var session = snapshot.sessionId
       var level = snapshot.level || 'calm'
       var mode = snapshot.activity || 'idle'
+      var cue = snapshot.toolCue
+      React.useEffect(function () {
+        if (!cue || !window.setTimeout) return
+        var timer = window.setTimeout(function () {
+          if (store.get().toolCue === cue) store.put({ toolCue: null })
+        }, Math.max(0, cue.until - nowMs()))
+        return function () { window.clearTimeout(timer) }
+      }, [cue])
+      if (cue && cue.sessionId === session && cue.until > nowMs() &&
+          mode !== 'waiting' && mode !== 'compacting' && mode !== 'executing') mode = cue.pose
       var working = mode === 'working' || (mode === 'idle' && snapshot.running)
       var desired = working ? (level === 'critical' || level === 'anxious' ? 'working-stressed' : 'working-calm')
         : mode === 'idle' ? 'idle-' + level : mode
-      var inWork = working || mode === 'reading' || mode === 'executing' || mode === 'thinking'
+      var inWork = working || mode === 'thinking'
       var sleeping = React.useState(false)
       var reaction = snapshot.reaction
       var impulse = snapshot.impulse
@@ -1385,7 +1427,7 @@ window.__ModuleLoader__.load({
       var last = React.useRef(null)
       var held = React.useState(null)
 
-      // Coalesce rapid tool/stream changes. User input, outcomes, approvals and
+      // Coalesce rapid thinking and text changes. User input, outcomes, approvals and
       // session switches bypass the hold, and no stale pose is queued.
       React.useEffect(function () {
         var previous = last.current
@@ -1455,6 +1497,7 @@ window.__ModuleLoader__.load({
       }, [idle, session])
 
       if (dragging) return 'grabbed'
+      if (mode === 'waiting') return mode
       if (reaction && reaction.sessionId === session && reaction.until > nowMs()) return reaction.pose
       if (idle && sleeping[0]) return 'sleeping'
       if (inWork && held[0] && held[0].session === session) return held[0].pose
@@ -2208,7 +2251,7 @@ window.__ModuleLoader__.load({
                   },
                   h(WhaleArt, { pose: pose, level: level, size: size, skin: skin })
                 )
-              : h(PetArt, { level: level, size: size })
+              : h(PetArt, { level: level, size: size, pose: pose })
           )
         )
       )
@@ -2443,6 +2486,38 @@ window.__ModuleLoader__.load({
     var INNER_PATH =
       'M50 17 C64 17 77 32 78 51 C79 71 66 83 50 83 C34 83 21 71 22 51 C23 32 36 17 50 17 Z'
 
+    // Props are drawn in the same 100-unit viewBox as the gel body.
+    function gelProp(pose) {
+      function path(d, fill, stroke) {
+        return h('path', { d: d, fill: fill || 'none', stroke: stroke || '#20395a', strokeWidth: 2.4,
+          strokeLinejoin: 'round', strokeLinecap: 'round' })
+      }
+      var gold = '#ffca46'
+      switch (pose) {
+        case 'reading':
+          return h('g', null, path('M50 69 Q40 62 26 64 V83 Q40 81 50 87 Q60 81 74 83 V64 Q60 62 50 69Z', '#ec8260'),
+            path('M50 69 V86 M32 70 L43 72 M57 72 L68 70', null, '#fff5de'))
+        case 'executing':
+          return h('g', null, path('M29 63 H71 L68 83 H32Z M24 84 H76', '#384968'),
+            path('M40 69 L45 73 L40 77 M51 77 H59', null, '#97ffd2'))
+        case 'compacting':
+          return h('g', null, path('M29 82 V60 H45 L50 65 H71 V82Z', gold),
+            path('M29 84 L25 69 H75 L71 84Z', '#ffdf82'), path('M44 76 H56'))
+        case 'sleeping': return path('M71 26 H81 L71 36 H81 M79 6 H93 L79 20 H93', null, '#58679d')
+        case 'petted': return path('M77 32 C49 15 72 4 77 16 C84 4 104 15 77 32Z', '#ff7899', '#ad3659')
+        case 'celebrating': return path('M21 12 L24 21 L33 24 L24 27 L21 36 L18 27 L9 24 L18 21Z M78 4 L82 16 L94 20 L82 24 L78 36 L74 24 L62 20 L74 16Z', gold, '#b87714')
+        case 'error': return path('M36 56 Q24 73 35 73 Q45 73 36 56 M64 56 Q53 73 65 73 Q76 73 64 56', '#8adfff', '#3075bd')
+        case 'thinking': return path('M69 17 C69 4 90 5 86 17 Q85 21 78 24 V27 M78 33 V34', null, '#6653b3')
+        case 'waiting': return path('M77 8 V24 M77 31 V33', null, '#c07111')
+        case 'grabbed': return path('M16 31 L8 24 M23 24 L19 13 M84 31 L92 24 M77 24 L81 13', null, '#e88423')
+        case 'working-calm':
+        case 'working-stressed':
+          return h('g', null, path('M31 69 H69 L75 84 H25Z', pose === 'working-calm' ? '#badeff' : '#ffac8a'),
+            path('M34 75 H66 M38 80 H62'))
+        default: return null
+      }
+    }
+
     // An original blob: computed here rather than traced from any character. The
     // fill runs from translucent at the crown to solid at the base, so the pet
     // reads as a gel body sitting on the page instead of a flat sticker.
@@ -2468,7 +2543,10 @@ window.__ModuleLoader__.load({
         )
       }
 
-      var happy = level === 'calm' || level === 'full'
+      var pose = props.pose
+      var asleep = pose === 'sleeping'
+      var pleased = pose === 'petted' || pose === 'celebrating'
+      var happy = pleased || asleep || (pose !== 'error' && (level === 'calm' || level === 'full'))
 
       return h(
         'svg',
@@ -2538,8 +2616,10 @@ window.__ModuleLoader__.load({
         // Blush.
         h('ellipse', { cx: 30, cy: 61, rx: 6.4, ry: 3.6, fill: tone.blush, opacity: 0.5 }),
         h('ellipse', { cx: 70, cy: 61, rx: 6.4, ry: 3.6, fill: tone.blush, opacity: 0.5 }),
-        // Eyes and mouth live in a group so the blink can squash them together.
-        h(
+        asleep || pleased ? h('path', {
+          d: asleep ? 'M32 51 Q39 56 46 51 M54 51 Q61 56 68 51' : 'M32 52 Q39 41 46 52 M54 52 Q61 41 68 52',
+          stroke: tone.eye, strokeWidth: 3, fill: 'none', strokeLinecap: 'round',
+        }) : h(
           'g',
           { key: 'face', className: 'dsh-desk-pet__face' },
           h('ellipse', { cx: 39, cy: 50, rx: 6.2, ry: 7, fill: tone.eye }),
@@ -2572,6 +2652,7 @@ window.__ModuleLoader__.load({
                 strokeLinecap: 'round',
                 fill: 'none',
               }),
+        gelProp(pose),
         level === 'critical'
           ? h('path', { d: 'M70 30 q4 6 0 8 q-4 -2 0 -8 Z', fill: '#BFE8FF', opacity: 0.85 })
           : null
@@ -2771,7 +2852,8 @@ window.__ModuleLoader__.load({
           if (selectInstalled) tab[1]('installed')
           notice[1](t(okKey))
         }).catch(function (error) {
-          notice[1](t('skin.error') + ' · ' + String(error.message || error))
+          var message = String(error.message || error)
+          notice[1](t('skin.error') + ' · ' + (okKey === 'skin.imported' ? importError(message, t) : message))
         })
       }
 
@@ -2845,26 +2927,41 @@ window.__ModuleLoader__.load({
       }
 
       function importPanel() {
-        function picker(folder) {
+        function picker(kind) {
           var input = {
             type: 'file', style: { display: 'none' },
             onChange: function (event) {
               var files = Array.from(event.target.files || [])
               event.target.value = ''
-              if (files.length) run(importSkin(files, folder), 'skin.imported', true)
+              if (files.length) run(importSkin(files, kind), 'skin.imported', true)
             },
           }
-          if (folder) input.ref = function (node) { if (node) node.webkitdirectory = true }
-          else input.accept = '.zip,application/zip'
+          if (kind === 'folder') input.ref = function (node) { if (node) node.webkitdirectory = true }
+          else input.accept = kind === 'image' ? '.png,.webp,.gif' : '.zip,application/zip'
           return h('span', null,
             h('input', input),
-            action(t(folder ? 'skin.folder' : 'skin.zip'), folder ? 'import-folder' : 'import-zip',
+            action(t('skin.' + kind), 'import-' + kind,
               function (event) { event.currentTarget.previousElementSibling.click() })
           )
         }
+        function guide(keys, labels) {
+          var names = labels.split('|')
+          return h('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(145px,1fr))', gap: '4px' } },
+            keys.map(function (key, i) { return h('span', { key: key }, names[i], ' ', h('code', null, key)) }))
+        }
         return h('div', { style: STACK },
-          h('span', { style: SECONDARY }, t('skin.importHint')),
-          h('div', { style: ROW }, picker(true), picker(false)),
+          h('div', { style: ROW }, picker('image'), h('span', { style: SECONDARY }, t('skin.single'))),
+          h('div', { style: PRIMARY }, t('skin.pack')),
+          h('div', { style: SECONDARY }, t('skin.importHint')),
+          h('div', { style: Object.assign({}, ROW, { flexWrap: 'wrap' }) }, picker('folder'), picker('zip'),
+            h('a', { href: routeBase() + '/skins/template.zip', download: 'my-pet.zip', style: { fontSize: '12px', color: 'inherit' } }, t('skin.template'))),
+          h('details', { style: SECONDARY },
+            h('summary', { style: { cursor: 'pointer' } }, t('skin.guide')),
+            h('div', { style: Object.assign({}, STACK, { padding: '8px 0', lineHeight: 1.6 }) },
+              t('skin.steps'), h('strong', null, t('skin.required')), guide(BASE_POSES, t('skin.baseNames')),
+              h('strong', null, t('skin.optional')), guide(EXTRA_POSES, t('skin.extraNames')),
+              h('code', { style: { overflowWrap: 'anywhere' } }, '"reading": { "body": "reading.png" }'))),
+          h('span', { style: SECONDARY }, t('skin.limits')),
           snapshot.busy ? h('span', { style: SECONDARY }, t('skin.importing')) : null
         )
       }
@@ -3171,7 +3268,23 @@ window.__ModuleLoader__.load({
       'skin.store': 'Skin store', 'skin.import': 'Import', 'skin.local': 'Local',
       'skin.downloadedLabel': 'Downloaded', 'skin.loading': 'Refreshing…',
       'skin.folder': 'Choose folder', 'skin.zip': 'Choose ZIP',
-      'skin.importHint': 'Select one skin with manifest.json and nine base poses. Seven extra poses are optional. PNG, WebP or GIF, up to 32 MiB. Imported files are copied to the DSH host. Existing skins are kept.',
+      'skin.image': 'Import an image',
+      'skin.single': 'One image for every pose. No manifest needed.',
+      'skin.pack': 'Import a pose pack',
+      'skin.importHint': 'Choose a folder with manifest.json and artwork at its root, or a ZIP with one skin. Select it under Installed to use it.',
+      'skin.template': 'Download sample ZIP',
+      'skin.guide': 'How to create a skin · files and pose keys',
+      'skin.steps': 'Unzip the sample and replace its images. Edit name and id in manifest.json. Use a unique ID of 1–48 lowercase letters or digits, with - or _ allowed after the first character. Use matching square transparent images.',
+      'skin.required': '9 required keys · images can be shared',
+      'skin.baseNames': 'Calm|Full|Anxious|Critical|Thinking|Working|Stressed|Waiting|Grabbed',
+      'skin.optional': '7 optional keys · add entries to poses as shown below',
+      'skin.extraNames': 'Nap|Read|Run|Compact|Done|Error|Pat',
+      'skin.limits': 'PNG, WebP or GIF. Up to 4 MiB each and 32 MiB total. Copied to the DSH host without overwriting existing IDs.',
+      'skin.missing': 'Missing pose or body path',
+      'skin.missingImage': 'Missing image, check the filename and path',
+      'skin.badId': 'Choose a valid unused id in manifest.json',
+      'skin.badManifest': 'Check manifest.json syntax and location. Include exactly one manifest (≤ 64 KiB).',
+      'skin.badImage': 'Check image format, path and size (≤ 4 MiB per file)',
       'skin.importing': 'Importing…', 'skin.imported': 'Imported. Select the new skin to use it.',
       'skin.cached': 'Refresh failed. Showing the last available catalog.',
       'skin.downloading': 'Downloading…',
@@ -3231,7 +3344,23 @@ window.__ModuleLoader__.load({
       'skin.store': '皮肤商店', 'skin.import': '本地导入', 'skin.local': '本地',
       'skin.downloadedLabel': '已下载', 'skin.loading': '刷新中…',
       'skin.folder': '选择文件夹', 'skin.zip': '选择 ZIP',
-      'skin.importHint': '请选择包含 manifest.json 和九种基础姿态的单套皮肤，可附加七种扩展姿态，支持 PNG、WebP、GIF，总计不超过 32 MiB。素材会复制到 DSH 主机，同名皮肤不会被覆盖。',
+      'skin.image': '导入单张图片',
+      'skin.single': '自动生成皮肤，所有动作共用这张图。',
+      'skin.pack': '导入多动作皮肤',
+      'skin.importHint': '选择直接包含 manifest.json 和图片的文件夹，或包含一套皮肤的 ZIP。导入后在「已安装」里点击启用。',
+      'skin.template': '下载示例 ZIP',
+      'skin.guide': '如何制作皮肤？查看文件要求和动作名称',
+      'skin.steps': '解压示例，按原文件名替换图片。在 manifest.json 中修改显示名 name 和唯一标识 id（1–48 位小写字母或数字，可在首位后使用 - 和 _）。建议用同尺寸的透明方图。',
+      'skin.required': '必填 9 项 · 多个动作可共用一张图',
+      'skin.baseNames': '悠闲|饱饱|焦虑|过载|思考|轻松输出|高压输出|等确认|拎起',
+      'skin.optional': '选填 7 项 · 在 poses 中按下方示例添加',
+      'skin.extraNames': '打盹|查阅|执行|整理记忆|完成|出错|摸头',
+      'skin.limits': 'PNG、WebP 或 GIF，每张 ≤ 4 MiB，整套 ≤ 32 MiB。文件复制到 DSH 主机，已有 ID 不会被覆盖。',
+      'skin.missing': '清单缺少动作或 body 图片路径',
+      'skin.missingImage': '找不到图片，请核对文件名和路径',
+      'skin.badId': '请修改清单中的 id，使用有效且未占用的标识',
+      'skin.badManifest': '请检查 manifest.json 的格式和位置，每套只能有一个清单（≤ 64 KiB）',
+      'skin.badImage': '请检查图片格式、路径和大小（每张 ≤ 4 MiB）',
       'skin.importing': '导入中…', 'skin.imported': '导入成功，点击新皮肤即可使用。',
       'skin.cached': '刷新失败，正在显示上次可用的目录。',
       'skin.downloading': '下载中…',

@@ -5,10 +5,10 @@
     "en": "Hoodie Whale (Claude)"
   },
   "description": {
-    "zh": "米白连帽卫衣 + Claude 工牌换装版大肥鱼，9 态 512px 高清动态精灵",
-    "en": "Cream hoodie & Claude badge outfit reskin, 9 animated poses at 512px"
+    "zh": "米白卫衣与 Claude 工牌，16 种姿态，支持读书、敲电脑、打盹和摸头。",
+    "en": "Cream hoodie and Claude badge · 16 poses including reading, typing, naps and head pats."
   },
-  "version": "1.0.0",
+  "version": "1.1.0",
   "builtin": true,
   "renderer": "layers",
   "overhang": 0.18,
@@ -53,6 +53,27 @@
     "grabbed": {
       "body": "grabbed/body.png",
       "ahoge": "grabbed/ahoge.png"
+    },
+    "sleeping": {
+      "body": "sleeping.png"
+    },
+    "reading": {
+      "body": "reading.png"
+    },
+    "executing": {
+      "body": "executing.png"
+    },
+    "compacting": {
+      "body": "compacting.png"
+    },
+    "celebrating": {
+      "body": "celebrating.png"
+    },
+    "error": {
+      "body": "error.png"
+    },
+    "petted": {
+      "body": "petted.png"
     }
   }
 }
