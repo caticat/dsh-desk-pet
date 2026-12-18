@@ -1402,8 +1402,8 @@ check('size slider is present and bounded up to 256', !!slider && slider.props.m
   slider && JSON.stringify(slider.props))
 check('three custom threshold inputs are present', thresholdInputs.length === 3, String(thresholdInputs.length))
 const settingToggle = name => toggles.find(n => n.props['data-setting'] === name)
-for (const key of ['passThrough', 'snapToSurface', 'notifyOnComplete', 'notifyWhenFocused', 'autonomous', 'chatter']) {
-  check(key + ' default', settingToggle(key)?.props.checked === (key !== 'chatter'))
+for (const key of ['passThrough', 'snapToSurface', 'notifyOnComplete', 'notifyWhenFocused', 'autonomous', 'nap', 'pointerReaction', 'animations', 'basicMode', 'chatter']) {
+  check(key + ' default', settingToggle(key)?.props.checked === (!['basicMode', 'chatter'].includes(key)))
 }
 const testNotifyBtn = findAll(settingsTree, (n) => n.props && n.props['data-action'] === 'test-notify')[0]
 check('test notification button is present when notifications are on', !!testNotifyBtn)
@@ -1740,6 +1740,35 @@ console.log('extended pet actions')
   }
   send('turn/end', { reason: { kind: 'completed' } }, 'replace')
   expect('idle-calm', 'history never triggers celebration')
+  const preferences = prepare(app.registrations.find(r => r.slot === 'settings.section').component)
+  const setting = key => findAll(preferences.render({}), n => n.props?.['data-setting'] === key)[0]
+  function toggleOption(key, checked) {
+    setting(key).props.onChange({ target: { checked } })
+    return render().props
+  }
+  check('pointer reactions can be disabled separately', toggleOption('pointerReaction', false)['data-pet-attentive'] === 'false')
+  toggleOption('chatter', true)
+  toggleOption('basicMode', true)
+  check('basic mode pauses effects and hides optional controls',
+    render().props['data-pet-animated'] === 'false' && !setting('chatter') && !setting('nap'))
+  check('basic mode leaves notification controls intact', setting('notifyOnComplete').props.checked)
+  advance(310000)
+  expect('idle-calm', 'basic mode skips naps and pastimes')
+  row.running = true
+  send('turn/start')
+  expect('thinking', 'basic mode still tracks tasks')
+  row.running = false
+  send('turn/end', { reason: { kind: 'completed' } }, 'replace')
+  toggleOption('basicMode', false)
+  check('leaving basic mode restores choices', setting('chatter').props.checked &&
+    !setting('pointerReaction').props.checked && render().props['data-pet-animated'] === 'true')
+  toggleOption('chatter', false)
+  toggleOption('autonomous', false)
+  toggleOption('nap', false)
+  advance(310000)
+  expect('idle-calm', 'independent idle toggles suppress both timers')
+  toggleOption('nap', true)
+  toggleOption('autonomous', true)
   advance(40000)
   expect('idle-full', 'idle activity follows skin preferences')
   local.fire('window', 'keydown', { key: 'a' })

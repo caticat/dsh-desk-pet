@@ -1,7 +1,7 @@
 import { PosePreview } from './preview.js'
 import { required as BASE_POSES, optionalPoses as EXTRA_POSES } from '../../actions.js'
 import { React, h } from './runtime.js'
-import { SIZE_MIN, SIZE_MAX, DEFAULT_THRESHOLDS, normalizeSkin, normalizeThresholds, clampSize, writeSettings, useSnapshot } from './state.js'
+import { behaviorDefaults, SIZE_MIN, SIZE_MAX, DEFAULT_THRESHOLDS, normalizeSkin, normalizeThresholds, clampSize, writeSettings, useSnapshot } from './state.js'
 import { BUILTIN_SKINS, routeBase, mountPath, loadSkins, downloadSkin, importError, importSkin, removeSkin, useSkins } from './skins.js'
 import { PetArt } from './artwork.js'
 import { detectFallbackLang } from './locale.js'
@@ -410,7 +410,7 @@ export function makeSettingsSection(t, subscribeLocale) {
           })
         )
       ),
-      ['autonomous', 'chatter'].map(key =>
+      Object.keys(behaviorDefaults).filter(key => key === 'basicMode' || !snapshot.settings.basicMode).map(key =>
         h('label', { key, style: ROW },
           h('input', { type: 'checkbox', 'data-setting': key, checked: snapshot.settings[key],
             onChange: event => writeSettings({ [key]: event.target.checked }) }),

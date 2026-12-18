@@ -3,7 +3,7 @@ import { actions } from '../../actions.js'
 import { activityPose, priorityPose } from './policy.js'
 import { skinMeta } from './skins.js'
 import { React } from './runtime.js'
-import { store } from './state.js'
+import { behavior, store } from './state.js'
 
 export function nowMs() {
   if (typeof performance !== 'undefined' && typeof performance.now === 'function') {
@@ -22,7 +22,7 @@ export function prefersReducedMotion() {
 
 export function accent(ref, name) {
   var node = ref.current && ref.current.firstElementChild
-  if (!node || !node.animate || prefersReducedMotion()) return
+  if (!node || !node.animate || !behavior(store.get().settings, 'animations') || prefersReducedMotion()) return
   var frames = {
     wake: [{ translate: '0 0' }, { translate: '0 -7%' }, { translate: '0 0' }],
     land: [{ scale: '1' }, { scale: '1.08 .9' }, { scale: '.98 1.03' }, { scale: '1' }],
@@ -69,6 +69,7 @@ export function usePetPose(snapshot, dragging, ref) {
   var reaction = snapshot.reaction
   var impulse = snapshot.impulse
   var idle = mode === 'idle' && !snapshot.running && !dragging && !reaction
+  const canNap = idle && behavior(snapshot.settings, 'nap')
   var last = React.useRef(null)
   var held = React.useState(null)
 
@@ -107,7 +108,7 @@ export function usePetPose(snapshot, dragging, ref) {
 
   React.useEffect(function () {
     sleeping[1](false)
-    if (!idle || !window.setTimeout) return
+    if (!canNap || !window.setTimeout) return
     var nap, asleep = false
     function reset() {
       if (asleep) {
@@ -129,15 +130,15 @@ export function usePetPose(snapshot, dragging, ref) {
       window.removeEventListener('pointerdown', reset, true)
       window.clearTimeout(nap)
     }
-  }, [idle, session, delay])
+  }, [canNap, session, delay])
 
   const stream = inWork && held[0]?.session === session ? held[0].pose : desired
   const pastime = usePastime(skin, idle && !liveCue && !sleeping[0] && level === 'calm' &&
-    snapshot.settings.autonomous && !prefersReducedMotion(), session, ref, accent)
+    behavior(snapshot.settings, 'autonomous') && !prefersReducedMotion(), session, ref, accent, behavior(snapshot.settings, 'animations'))
   const pose = priorityPose(
     dragging && 'grabbed',
     reaction && reaction.sessionId === session && reaction.until > nowMs() && reaction.pose,
-    idle && sleeping[0] && 'sleeping',
+    canNap && sleeping[0] && 'sleeping',
     pastime && actions[pastime] ? pastime : stream
   )
   return { pose, pastime }

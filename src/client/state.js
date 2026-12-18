@@ -34,10 +34,22 @@ export function clampSize(value) {
   return Math.min(SIZE_MAX, Math.max(SIZE_MIN, Math.round(value)))
 }
 
+export const behaviorDefaults = {
+  basicMode: false,
+  autonomous: true,
+  nap: true,
+  pointerReaction: true,
+  animations: true,
+  chatter: false,
+}
+
+export function behavior(settings, key) {
+  return !settings.basicMode && settings[key]
+}
+
 function readSettings() {
   var next = {
-    autonomous: true,
-    chatter: false,
+    ...behaviorDefaults,
     passThrough: true,
     snapToSurface: true,
     notifyOnComplete: true,
@@ -53,7 +65,9 @@ function readSettings() {
     if (!raw) return next
     var parsed = JSON.parse(raw)
     if (!parsed || typeof parsed !== 'object') return next
-    for (const key of ['autonomous', 'chatter']) {
+    // Older versions grouped pointer reactions with idle activities.
+    if (parsed.autonomous === false) next.pointerReaction = false
+    for (const key of Object.keys(behaviorDefaults)) {
       if (typeof parsed[key] === 'boolean') next[key] = parsed[key]
     }
     if (typeof parsed.passThrough === 'boolean') next.passThrough = parsed.passThrough

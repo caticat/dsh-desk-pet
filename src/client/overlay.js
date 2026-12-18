@@ -1,7 +1,7 @@
 import { Speech } from './personality.js'
 import { React, h, services } from './runtime.js'
 import { composerAnchor } from './anchor.js'
-import { normalizeSkin, clampSize, store, writeSettings, useSnapshot } from './state.js'
+import { behavior, normalizeSkin, clampSize, store, writeSettings, useSnapshot } from './state.js'
 import { perchOverhang, skinMeta, skinKindOf, useSkins } from './skins.js'
 import { clearAnchorIfMissing } from './sessions.js'
 import { REVEAL_PADDING, PHYSICS, usePhysics } from './physics.js'
@@ -104,6 +104,8 @@ export function PetLayer() {
   var skin = normalizeSkin(snapshot.settings.skin)
   var skinKind = skinKindOf(skin)
   var overhang = perchOverhang(skin, size)
+  const animated = behavior(snapshot.settings, 'animations')
+  const attentive = behavior(snapshot.settings, 'pointerReaction')
   var passThrough = snapshot.settings.passThrough
   var snapToSurface = snapshot.settings.snapToSurface
 
@@ -306,7 +308,7 @@ export function PetLayer() {
         hoverRef.current = false
         setHovered(false)
       }
-      if (!snapshot.settings.autonomous) return undefined
+      if (!attentive) return undefined
     }
 
     var pointer = null
@@ -324,7 +326,7 @@ export function PetLayer() {
         pointer.x <= rect.right + pad &&
         pointer.y >= rect.top - pad &&
         pointer.y <= rect.bottom + pad
-      if (snapshot.settings.autonomous && node.style?.setProperty) {
+      if (attentive && node.style?.setProperty) {
         const dx = pointer.x - (rect.left + rect.right) / 2
         const dy = pointer.y - (rect.top + rect.bottom) / 2
         const lean = Math.abs(dy) < 170 && Math.abs(dx) < 240 ? Math.max(-4, Math.min(4, dx / 32)) : 0
@@ -352,7 +354,7 @@ export function PetLayer() {
         frameRef.current = 0
       }
     }
-  }, [passThrough, snapshot.settings.autonomous])
+  }, [passThrough, attentive])
 
   var dragging = dragRef.current !== null
   // While mouse-through is on and nothing reveals it, the pet fades out
@@ -518,6 +520,10 @@ export function PetLayer() {
     const old = previousPose.current
     previousPose.current = pose
     const node = petRef.current?.firstElementChild
+    if (!animated) {
+      for (const animation of node?.getAnimations?.() || []) animation.cancel()
+      return
+    }
     if (!old || old === pose || dragging || !node?.animate || prefersReducedMotion()) return
     const animation = node.animate([
       { scale: '1', transformOrigin: '50% 94%' },
@@ -526,7 +532,7 @@ export function PetLayer() {
       { scale: '1', transformOrigin: '50% 94%' },
     ], { duration: 235, easing: 'ease-out' })
     return () => animation?.cancel()
-  }, [pose, dragging])
+  }, [pose, dragging, animated])
 
   if (position) {
     var petCenterX = position.x + size / 2
@@ -561,7 +567,8 @@ export function PetLayer() {
         'data-pet-skin-kind': skinKind,
         'data-pet-pose': pose,
         'data-pet-flipped': flipped ? 'true' : 'false',
-        'data-pet-attentive': snapshot.settings.autonomous && !pastime && !dragging && pose === 'idle-calm' ? 'true' : 'false',
+        'data-pet-animated': animated ? 'true' : 'false',
+        'data-pet-attentive': attentive && !pastime && !dragging && pose === 'idle-calm' ? 'true' : 'false',
         'data-pet-hidden': hidden ? 'true' : 'false',
         'aria-hidden': 'true',
         style: {
@@ -594,7 +601,7 @@ export function PetLayer() {
             width: '100%',
             height: '100%',
             transformOrigin: '50% 8%',
-            transform: dragging ? 'rotate(' + swayDeg + 'deg)' : undefined,
+            transform: dragging && animated ? 'rotate(' + swayDeg + 'deg)' : undefined,
             transition: dragging ? 'transform 90ms ease-out' : undefined,
           },
         },
@@ -616,7 +623,7 @@ export function PetLayer() {
       ),
       position && h(Speech, {
         skin: skinMeta(skin), session: snapshot.sessionId, event: pastime || snapshot.reaction?.pose || (pose === 'waiting' ? pose : null),
-        enabled: snapshot.settings.chatter && !dragging && !hidden, x: position.x, y: position.y, size,
+        enabled: behavior(snapshot.settings, 'chatter') && !dragging && !hidden, x: position.x, y: position.y, size,
       })
     )
   )

@@ -232,10 +232,20 @@ var deskPet = (() => {
   function clampSize(value) {
     return Math.min(SIZE_MAX, Math.max(SIZE_MIN, Math.round(value)));
   }
+  var behaviorDefaults = {
+    basicMode: false,
+    autonomous: true,
+    nap: true,
+    pointerReaction: true,
+    animations: true,
+    chatter: false
+  };
+  function behavior(settings, key) {
+    return !settings.basicMode && settings[key];
+  }
   function readSettings() {
     var next = {
-      autonomous: true,
-      chatter: false,
+      ...behaviorDefaults,
       passThrough: true,
       snapToSurface: true,
       notifyOnComplete: true,
@@ -251,7 +261,8 @@ var deskPet = (() => {
       if (!raw) return next;
       var parsed = JSON.parse(raw);
       if (!parsed || typeof parsed !== "object") return next;
-      for (const key of ["autonomous", "chatter"]) {
+      if (parsed.autonomous === false) next.pointerReaction = false;
+      for (const key of Object.keys(behaviorDefaults)) {
         if (typeof parsed[key] === "boolean") next[key] = parsed[key];
       }
       if (typeof parsed.passThrough === "boolean") next.passThrough = parsed.passThrough;
@@ -744,8 +755,16 @@ var deskPet = (() => {
   var NS = "dsh-desk-pet";
   var EN = {
     "skin.badStrip": "Use a horizontal PNG strip with square frames and a separate preview.",
+    "basicMode.label": "Basic mode",
+    "basicMode.hint": "Keep task poses and dragging. Pause optional behaviors without changing your preferences or notifications.",
+    "nap.label": "Idle naps",
+    "nap.hint": "Fall asleep after prolonged inactivity. Click or type to wake.",
+    "pointerReaction.label": "Pointer reactions",
+    "pointerReaction.hint": "Lean toward nearby pointers while idle.",
+    "animations.label": "Pet animations",
+    "animations.hint": "Animate poses, blinking and effects. Turn off for still poses.",
     "autonomous.label": "Idle activities",
-    "autonomous.hint": "Occasional activities and pointer reactions. Work takes priority.",
+    "autonomous.hint": "Occasional activities while idle. Work takes priority.",
     "chatter.label": "Speech bubbles",
     "chatter.hint": "Short local phrases, at most once every 45 seconds. No model calls.",
     "preview.open": "Preview poses",
@@ -831,8 +850,16 @@ var deskPet = (() => {
   };
   var ZH = {
     "skin.badStrip": "请检查横排 PNG 的帧数、方形尺寸和独立缩略图。",
+    "basicMode.label": "基础模式",
+    "basicMode.hint": "只保留状态切换和拖动，暂停自主活动、打盹、鼠标回应、动效和气泡。退出后恢复原有偏好。系统通知单独设置。",
+    "nap.label": "空闲打盹",
+    "nap.hint": "长时间无操作时睡觉，点击或打字唤醒。",
+    "pointerReaction.label": "鼠标回应",
+    "pointerReaction.hint": "待机时向附近的鼠标轻轻倾身。",
+    "animations.label": "角色动效",
+    "animations.hint": "控制呼吸、眨眼、动作过渡和逐帧特效。关闭后按状态显示静态姿势。",
     "autonomous.label": "自主活动",
-    "autonomous.hint": "空闲时偶尔做喜欢的事、回应鼠标。工作时自动停止。",
+    "autonomous.hint": "空闲时偶尔做喜欢的事。工作时自动停止。",
     "chatter.label": "角色气泡",
     "chatter.hint": "使用本地短句，最多每 45 秒一次，不调用模型。",
     "preview.open": "动作预览",
@@ -1073,7 +1100,7 @@ var deskPet = (() => {
     const name = skin?.motion?.personality ?? (skin?.id === "sakiko" ? "quiet" : "playful");
     return profiles[name];
   }
-  function usePastime(skin, enabled, session, ref, accent2) {
+  function usePastime(skin, enabled, session, ref, accent2, animated) {
     const [activity, setActivity] = React.useState(null);
     const previous = React.useRef(null);
     React.useEffect(() => {
@@ -1081,7 +1108,7 @@ var deskPet = (() => {
       if (!enabled || !skin || !window.setTimeout) return;
       const profile = personality(skin);
       const defaults = skin.id === "slime" ? ["stretch", "peek"] : profile.choices;
-      const choices = (skin.motion?.pastimes || defaults).filter((key) => key === "peek" || key === "stretch" || skin.poses?.[key]?.body);
+      const choices = (skin.motion?.pastimes || defaults).filter((key) => animated && (key === "peek" || key === "stretch") || skin.poses?.[key]?.body);
       if (!choices.length) return;
       let start, end, animation;
       function reset() {
@@ -1112,7 +1139,7 @@ var deskPet = (() => {
         window.removeEventListener("keydown", reset);
         window.removeEventListener("pointerdown", reset, true);
       };
-    }, [enabled, skin, session]);
+    }, [enabled, skin, session, animated]);
     return enabled && activity?.skin === skin && activity?.session === session ? activity.key : null;
   }
   function Speech({ skin, event, session, enabled, x, y, size }) {
@@ -1162,7 +1189,7 @@ var deskPet = (() => {
   }
   function accent(ref, name) {
     var node = ref.current && ref.current.firstElementChild;
-    if (!node || !node.animate || prefersReducedMotion()) return;
+    if (!node || !node.animate || !behavior(store.get().settings, "animations") || prefersReducedMotion()) return;
     var frames = {
       wake: [{ translate: "0 0" }, { translate: "0 -7%" }, { translate: "0 0" }],
       land: [{ scale: "1" }, { scale: "1.08 .9" }, { scale: ".98 1.03" }, { scale: "1" }],
@@ -1209,6 +1236,7 @@ var deskPet = (() => {
     var reaction = snapshot.reaction;
     var impulse = snapshot.impulse;
     var idle = mode === "idle" && !snapshot.running && !dragging && !reaction;
+    const canNap = idle && behavior(snapshot.settings, "nap");
     var last = React.useRef(null);
     var held = React.useState(null);
     React.useEffect(function() {
@@ -1245,7 +1273,7 @@ var deskPet = (() => {
     }, [impulse, session]);
     React.useEffect(function() {
       sleeping[1](false);
-      if (!idle || !window.setTimeout) return;
+      if (!canNap || !window.setTimeout) return;
       var nap, asleep = false;
       function reset() {
         if (asleep) {
@@ -1267,13 +1295,13 @@ var deskPet = (() => {
         window.removeEventListener("pointerdown", reset, true);
         window.clearTimeout(nap);
       };
-    }, [idle, session, delay]);
+    }, [canNap, session, delay]);
     const stream = inWork && held[0]?.session === session ? held[0].pose : desired;
-    const pastime = usePastime(skin, idle && !liveCue && !sleeping[0] && level === "calm" && snapshot.settings.autonomous && !prefersReducedMotion(), session, ref, accent);
+    const pastime = usePastime(skin, idle && !liveCue && !sleeping[0] && level === "calm" && behavior(snapshot.settings, "autonomous") && !prefersReducedMotion(), session, ref, accent, behavior(snapshot.settings, "animations"));
     const pose = priorityPose(
       dragging && "grabbed",
       reaction && reaction.sessionId === session && reaction.until > nowMs() && reaction.pose,
-      idle && sleeping[0] && "sleeping",
+      canNap && sleeping[0] && "sleeping",
       pastime && actions[pastime] ? pastime : stream
     );
     return { pose, pastime };
@@ -2261,6 +2289,7 @@ var deskPet = (() => {
 
   // src/client/styles.js
   var CSS = [
+    '[data-pet-animated="false"] *{animation:none!important;transition:none!important}',
     "@keyframes dsh-strip{from{transform:translateX(0)}to{transform:translateX(-100%)}}",
     "@media (prefers-reduced-motion: reduce){.dsh-desk-pet__strip img{animation:none!important}}",
     '@media (prefers-reduced-motion: no-preference){[data-pet-attentive="true"] .dsh-desk-pet__float{rotate:var(--pet-lean,0deg);transition:rotate .24s ease-out}}',
@@ -2401,6 +2430,8 @@ var deskPet = (() => {
     var skin = normalizeSkin(snapshot.settings.skin);
     var skinKind = skinKindOf(skin);
     var overhang = perchOverhang(skin, size);
+    const animated = behavior(snapshot.settings, "animations");
+    const attentive = behavior(snapshot.settings, "pointerReaction");
     var passThrough = snapshot.settings.passThrough;
     var snapToSurface = snapshot.settings.snapToSurface;
     var swayPair = React.useState(0);
@@ -2571,7 +2602,7 @@ var deskPet = (() => {
           hoverRef.current = false;
           setHovered(false);
         }
-        if (!snapshot.settings.autonomous) return void 0;
+        if (!attentive) return void 0;
       }
       var pointer = null;
       var pointerLean = null;
@@ -2583,7 +2614,7 @@ var deskPet = (() => {
         var rect = node.getBoundingClientRect();
         var pad = hoverRef.current ? REVEAL_PADDING : 0;
         var inside = pointer.x >= rect.left - pad && pointer.x <= rect.right + pad && pointer.y >= rect.top - pad && pointer.y <= rect.bottom + pad;
-        if (snapshot.settings.autonomous && node.style?.setProperty) {
+        if (attentive && node.style?.setProperty) {
           const dx = pointer.x - (rect.left + rect.right) / 2;
           const dy = pointer.y - (rect.top + rect.bottom) / 2;
           const lean = Math.abs(dy) < 170 && Math.abs(dx) < 240 ? Math.max(-4, Math.min(4, dx / 32)) : 0;
@@ -2609,7 +2640,7 @@ var deskPet = (() => {
           frameRef.current = 0;
         }
       };
-    }, [passThrough, snapshot.settings.autonomous]);
+    }, [passThrough, attentive]);
     var dragging = dragRef.current !== null;
     var hidden = passThrough && hovered && !ctrlDown && !dragging;
     var interactive = !hidden && (passThrough ? ctrlDown || dragging : true);
@@ -2742,6 +2773,10 @@ var deskPet = (() => {
       const old = previousPose.current;
       previousPose.current = pose;
       const node = petRef.current?.firstElementChild;
+      if (!animated) {
+        for (const animation2 of node?.getAnimations?.() || []) animation2.cancel();
+        return;
+      }
       if (!old || old === pose || dragging || !node?.animate || prefersReducedMotion()) return;
       const animation = node.animate([
         { scale: "1", transformOrigin: "50% 94%" },
@@ -2750,7 +2785,7 @@ var deskPet = (() => {
         { scale: "1", transformOrigin: "50% 94%" }
       ], { duration: 235, easing: "ease-out" });
       return () => animation?.cancel();
-    }, [pose, dragging]);
+    }, [pose, dragging, animated]);
     if (position) {
       var petCenterX = position.x + size / 2;
       var midX = anchor ? anchor.left + anchor.width / 2 : (window.innerWidth || 0) / 2;
@@ -2780,7 +2815,8 @@ var deskPet = (() => {
           "data-pet-skin-kind": skinKind,
           "data-pet-pose": pose,
           "data-pet-flipped": flipped ? "true" : "false",
-          "data-pet-attentive": snapshot.settings.autonomous && !pastime && !dragging && pose === "idle-calm" ? "true" : "false",
+          "data-pet-animated": animated ? "true" : "false",
+          "data-pet-attentive": attentive && !pastime && !dragging && pose === "idle-calm" ? "true" : "false",
           "data-pet-hidden": hidden ? "true" : "false",
           "aria-hidden": "true",
           style: {
@@ -2811,7 +2847,7 @@ var deskPet = (() => {
               width: "100%",
               height: "100%",
               transformOrigin: "50% 8%",
-              transform: dragging ? "rotate(" + swayDeg + "deg)" : void 0,
+              transform: dragging && animated ? "rotate(" + swayDeg + "deg)" : void 0,
               transition: dragging ? "transform 90ms ease-out" : void 0
             }
           },
@@ -2833,7 +2869,7 @@ var deskPet = (() => {
           skin: skinMeta(skin),
           session: snapshot.sessionId,
           event: pastime || snapshot.reaction?.pose || (pose === "waiting" ? pose : null),
-          enabled: snapshot.settings.chatter && !dragging && !hidden,
+          enabled: behavior(snapshot.settings, "chatter") && !dragging && !hidden,
           x: position.x,
           y: position.y,
           size
@@ -3710,7 +3746,7 @@ var deskPet = (() => {
             })
           )
         ),
-        ["autonomous", "chatter"].map((key) => h(
+        Object.keys(behaviorDefaults).filter((key) => key === "basicMode" || !snapshot.settings.basicMode).map((key) => h(
           "label",
           { key, style: ROW },
           h("input", {

@@ -1,4 +1,5 @@
 export var CSS = [
+  '[data-pet-animated="false"] *{animation:none!important;transition:none!important}',
   '@keyframes dsh-strip{from{transform:translateX(0)}to{transform:translateX(-100%)}}',
   '@media (prefers-reduced-motion: reduce){.dsh-desk-pet__strip img{animation:none!important}}',
   '@media (prefers-reduced-motion: no-preference){[data-pet-attentive="true"] .dsh-desk-pet__float{rotate:var(--pet-lean,0deg);transition:rotate .24s ease-out}}',

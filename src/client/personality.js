@@ -18,7 +18,7 @@ export function personality(skin) {
 }
 
 // Timers only exist while the active session is idle. Never simulate a tool call.
-export function usePastime(skin, enabled, session, ref, accent) {
+export function usePastime(skin, enabled, session, ref, accent, animated) {
   const [activity, setActivity] = React.useState(null)
   const previous = React.useRef(null)
   React.useEffect(() => {
@@ -27,7 +27,7 @@ export function usePastime(skin, enabled, session, ref, accent) {
     const profile = personality(skin)
     const defaults = skin.id === 'slime' ? ['stretch', 'peek'] : profile.choices
     const choices = (skin.motion?.pastimes || defaults).filter(key =>
-      key === 'peek' || key === 'stretch' || skin.poses?.[key]?.body)
+      animated && (key === 'peek' || key === 'stretch') || skin.poses?.[key]?.body)
     if (!choices.length) return
     let start, end, animation
     function reset() {
@@ -58,7 +58,7 @@ export function usePastime(skin, enabled, session, ref, accent) {
       window.removeEventListener('keydown', reset)
       window.removeEventListener('pointerdown', reset, true)
     }
-  }, [enabled, skin, session])
+  }, [enabled, skin, session, animated])
   return enabled && activity?.skin === skin && activity?.session === session ? activity.key : null
 }
 
