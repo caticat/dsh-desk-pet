@@ -492,6 +492,11 @@ export async function handleDeskPetRequest(req, res) {
     return
   }
 
+  if (rest === 'icon.png' && method === 'GET') {
+    serveStaticFile(res, PLUGIN_ROOT, 'icon.png')
+    return
+  }
+
   if (rest === 'notify' && method === 'GET') {
     const sinceParam = Number(url.searchParams.get('since'))
     const since = Number.isFinite(sinceParam) && sinceParam >= 0 ? sinceParam : notifySeq

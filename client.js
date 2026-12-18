@@ -2679,6 +2679,9 @@ window.__ModuleLoader__.load({
         var stored = snapshot.settings.size
         var localeTick = React.useState(0)
         var bumpLocale = localeTick[1]
+        var notifyMsgPair = React.useState('')
+        var notifyMsg = notifyMsgPair[0]
+        var setNotifyMsg = notifyMsgPair[1]
 
         React.useEffect(function () {
           setSize(stored)
@@ -2894,11 +2897,12 @@ window.__ModuleLoader__.load({
                     type: 'button',
                     'data-action': 'test-notify',
                     onClick: function () {
-                      sendTestNotification(t)
+                      sendTestNotification(t, setNotifyMsg)
                     },
                   },
                   t('notify.test')
-                )
+                ),
+                notifyMsg ? h('span', { style: SECONDARY }, notifyMsg) : null
               )
             : null,
           h(
@@ -2970,6 +2974,10 @@ window.__ModuleLoader__.load({
       'notify.truncatedBody': 'Output reached the length limit.',
       'notify.testTitle': 'Desk Pet Notification',
       'notify.testBody': 'System notifications are working. Click to focus DSH.',
+      'notify.testSent': 'Sent — check the bottom-right corner of your desktop.',
+      'notify.testDenied': 'Blocked: notification permission is denied.',
+      'notify.testUnsupported': 'System notifications are unavailable in this environment.',
+      'notify.testError': 'Failed to show notification',
       'position.reset': 'Reset position',
       'section.title': 'Desk Pet',
     }
@@ -3015,6 +3023,10 @@ window.__ModuleLoader__.load({
       'notify.truncatedBody': '输出已达到长度上限。',
       'notify.testTitle': '大肥鱼桌宠 · 通知测试',
       'notify.testBody': '系统通知工作正常，点击即可唤起 DSH 窗口。',
+      'notify.testSent': '已发送，请看桌面右下角（若未弹出请检查 Windows 专注助手/免打扰）。',
+      'notify.testDenied': '通知权限已被拒绝，请在浏览器/系统设置中允许通知。',
+      'notify.testUnsupported': '当前环境不支持系统通知。',
+      'notify.testError': '发送失败',
       'position.reset': '重置位置',
       'section.title': '大肥鱼桌宠',
     }
@@ -3211,10 +3223,10 @@ window.__ModuleLoader__.load({
     }
 
     function activeSkinIconUrl() {
-      var id = normalizeSkin(store.get().settings.skin)
-      var meta = skinMeta(id)
-      if (meta && meta.thumbUrl) return meta.thumbUrl
-      return routeBase() + '/skins/whale/files/idle-calm/body.png'
+      // Windows Toast silently drops icons larger than ~200 KB (a 512px skin
+      // preview can exceed 260 KB). Always serve the compact 128px plugin icon
+      // (~30 KB) so OS notifications never fail because of image size.
+      return routeBase() + '/icon.png'
     }
 
     function isPageFocusedAndVisible() {
@@ -3263,24 +3275,35 @@ window.__ModuleLoader__.load({
       }
     }
 
-    function showSystemNotification(title, body, sessionId) {
+    function showSystemNotification(title, body, sessionId, onResult) {
+      var report = typeof onResult === 'function' ? onResult : function () {}
       try {
         var N = window.Notification
-        if (!N) return false
-        if (N.permission === 'denied') return false
+        if (!N) {
+          report('unsupported')
+          return false
+        }
+        if (N.permission === 'denied') {
+          report('denied')
+          return false
+        }
         if (N.permission === 'default' && typeof N.requestPermission === 'function') {
           Promise.resolve(N.requestPermission())
             .then(function (perm) {
-              if (perm === 'granted') showSystemNotification(title, body, sessionId)
+              if (perm === 'granted') showSystemNotification(title, body, sessionId, report)
+              else report(perm || 'denied')
             })
-            .catch(function () {})
+            .catch(function (err) {
+              report('error:' + String((err && err.message) || err))
+            })
           return false
         }
-        var toast = new N(title, {
+        var opts = {
           body: body,
           icon: activeSkinIconUrl(),
-          tag: sessionId ? 'dsh-desk-pet:' + sessionId : 'dsh-desk-pet:test',
-        })
+        }
+        if (sessionId) opts.tag = 'dsh-desk-pet:' + sessionId
+        var toast = new N(title, opts)
         toast.onclick = function () {
           try {
             if (typeof toast.close === 'function') toast.close()
@@ -3289,17 +3312,29 @@ window.__ModuleLoader__.load({
           }
           focusAndOpenSession(sessionId)
         }
+        toast.onerror = function () {
+          report('onerror')
+        }
+        report('ok')
         return true
       } catch (error) {
+        report('error:' + String((error && error.message) || error))
         return false
       }
     }
 
-    function sendTestNotification(t) {
+    function sendTestNotification(t, setStatus) {
       showSystemNotification(
         t('notify.testTitle'),
         t('notify.testBody'),
-        store.get().sessionId || null
+        null,
+        function (code) {
+          if (typeof setStatus !== 'function') return
+          if (code === 'ok') setStatus(t('notify.testSent'))
+          else if (code === 'denied') setStatus(t('notify.testDenied'))
+          else if (code === 'unsupported') setStatus(t('notify.testUnsupported'))
+          else setStatus(t('notify.testError') + ' (' + code + ')')
+        }
       )
     }
 
