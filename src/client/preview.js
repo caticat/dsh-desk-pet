@@ -30,7 +30,7 @@ export function PosePreview({ skins, current, t }) {
   }
   const control = { minWidth: 0, maxWidth: '100%', border: '1px solid var(--dsw-alias-border-l1)', borderRadius: 6,
     padding: '5px 8px', font: 'inherit', background: 'var(--dsw-alias-bg-layer-1)', color: 'inherit' }
-  const button = { ...control, cursor: 'pointer' }
+  const button = { minWidth: 0, maxWidth: '100%' }
   const move = step => setPose(poseKeys[(poseKeys.indexOf(pose) + step + poseKeys.length) % poseKeys.length])
   return h('div', { style: { fontSize: '13px' } },
     h('button', { type: 'button', style: button, 'data-action': 'preview-toggle', 'aria-expanded': opened,

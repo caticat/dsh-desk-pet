@@ -2606,6 +2606,92 @@ var deskPet = (() => {
     );
   }
 
+  // src/client/settings-style.js
+  var settingsCSS = `
+.dpet-settings {
+  --ink:var(--dsw-alias-label-primary,inherit);
+  --muted:var(--dsw-alias-label-secondary,GrayText);
+  --surface:var(--dsw-alias-bg-layer-1,Canvas);
+  --rule:color-mix(in srgb,currentColor 13%,transparent);
+  --soft:color-mix(in srgb,currentColor 5%,transparent);
+  --blue:#4664df;
+  --accent:color-mix(in srgb,#5272ff 78%,currentColor);
+  --tint:color-mix(in srgb,#6484ff 10%,transparent);
+  color:var(--ink); font:inherit; font-size:14px; line-height:1.5;
+  width:100%; max-width:680px; container-type:inline-size; padding:2px 2px 24px;
+  display:grid; grid-template-columns:minmax(0,1fr); gap:18px;
+}
+.dpet-settings,.dpet-settings * {box-sizing:border-box}
+.dpet-settings :is(button,input,select,a):focus-visible {outline:2px solid var(--accent);outline-offset:2px}
+.dpet-settings button,.dpet-settings a[download] {
+  font:inherit; font-size:12px; font-weight:500; color:inherit; text-decoration:none;
+  display:inline-flex; justify-content:center; align-items:center; gap:6px; min-height:30px;
+  padding:4px 11px; background:transparent; border:1px solid var(--rule); border-radius:8px;
+  cursor:pointer; transition:background .15s,border-color .15s; overflow-wrap:anywhere;
+}
+.dpet-settings button:disabled {opacity:.55;cursor:wait}
+.dpet-settings button:enabled:hover,.dpet-settings a[download]:hover {background:var(--soft);border-color:var(--muted)}
+.dpet-settings button[data-action="remove-skin"]:hover {color:#dc4545;border-color:currentColor}
+.dpet-settings button[data-action="download-skin"] {background:var(--blue);color:white;border-color:transparent}
+.dpet-settings button[data-action="download-skin"]:hover {background:#3653c3}
+.dpet-settings .dp-heading {display:flex;align-items:center;gap:8px;font-size:15px;font-weight:600;margin:0;line-height:24px}
+.dpet-settings .dp-heading svg {color:var(--accent);flex:none}
+.dpet-settings .dp-head {display:flex;gap:8px;justify-content:space-between;align-items:center;flex-wrap:wrap}
+.dpet-settings .dp-group {display:grid;gap:9px;min-width:0;grid-template-columns:minmax(0,1fr)}
+.dpet-settings .dp-panel {border:1px solid var(--rule);border-radius:13px;min-width:0;padding:0 15px}
+.dpet-settings .dp-item {padding:10px 0;min-width:0}
+.dpet-settings .dp-item + .dp-item {border-top:1px solid var(--rule)}
+.dpet-settings .dp-toggle {display:flex;align-items:center;justify-content:space-between;gap:18px;cursor:pointer}
+.dpet-settings .dp-caption {display:block;font-weight:500;line-height:20px}
+.dpet-settings .dp-note {display:block;color:var(--muted);font-size:12px;line-height:1.55;margin-top:3px;overflow-wrap:anywhere;text-wrap:pretty}
+.dpet-settings .dp-actions {display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:9px;font-size:12px}
+.dpet-settings input[role="switch"] {
+  appearance:none; display:block; box-sizing:border-box; margin:0; padding:3px; width:38px; height:22px; flex:0 0 38px;
+  border:none; border-radius:20px; background:color-mix(in srgb,currentColor 28%,transparent);
+  color:inherit; cursor:pointer; transition:background .18s; box-shadow:none;
+}
+.dpet-settings input[role="switch"]::before {
+  content:""; display:block; width:16px; height:16px; border-radius:50%; background:white;
+  box-shadow:0 1px 3px #0003; transition:transform .18s ease;
+}
+.dpet-settings input[role="switch"]:checked {background:var(--blue)}
+.dpet-settings input[role="switch"]:checked::before {transform:translateX(16px)}
+.dpet-settings .dp-toggle:hover input {box-shadow:0 0 0 4px var(--tint)}
+.dpet-settings .dp-tabs {display:flex;gap:3px;background:var(--soft);padding:3px;border-radius:10px;flex-wrap:wrap}
+.dpet-settings .dp-tabs button {flex:auto;border:none;color:var(--muted);min-height:29px;padding:4px 9px;border-radius:7px}
+.dpet-settings .dp-tabs button[aria-pressed="true"] {color:var(--accent);background:var(--surface);font-weight:600;box-shadow:0 1px 4px #101c3c1a}
+.dpet-settings .dp-cards {display:grid;grid-template-columns:repeat(auto-fill,minmax(min(111px,100%),1fr));gap:10px}
+.dpet-settings .dp-card {position:relative;display:flex;flex-direction:column;align-items:center;justify-content:space-between;
+  gap:4px;min-width:0;border:1px solid var(--rule);border-radius:12px;padding:10px 5px 9px;text-align:center}
+.dpet-settings .dp-card[data-skin-active="true"] {border-color:var(--blue);box-shadow:inset 0 0 0 .5px var(--blue);background:var(--tint)}
+.dpet-settings .dp-card[data-skin-active="true"]::after {content:"✓";position:absolute;top:7px;right:7px;border-radius:50%;color:white;background:var(--blue);font:600 12px/17px system-ui;width:17px}
+.dpet-settings .dp-card[data-skin-active="true"] .dp-status {color:var(--accent);font-weight:600}
+.dpet-settings .dp-status {color:var(--muted);font-size:11px}
+.dpet-settings .dp-footer {display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px}
+.dpet-settings .dp-footer > * {min-width:0;max-width:100%;overflow-wrap:anywhere}
+.dpet-settings .dp-footer:has([aria-expanded=true]) {display:grid;grid-template-columns:minmax(0,1fr)}
+.dpet-settings .dp-size {display:flex;align-items:center;gap:16px}
+.dpet-settings input[type=range] {flex:1;min-width:50px;accent-color:var(--blue);margin:0;cursor:pointer}
+.dpet-settings output {min-width:62px;padding:3px 8px;text-align:center;border-radius:7px;background:var(--tint);color:var(--accent);font-size:13px;font-weight:600;font-variant-numeric:tabular-nums}
+.dpet-settings .dp-fields {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:10px 0}
+.dpet-settings .dp-field {display:flex;align-items:center;gap:4px;font-size:12px;padding:6px 9px;border:1px solid var(--rule);border-radius:8px;color:var(--muted)}
+.dpet-settings .dp-field:focus-within {border-color:var(--accent)}
+.dpet-settings .dp-field input {width:38px;flex:1;min-width:0;padding:0;border:none;background:transparent;color:var(--ink);font:inherit;font-size:13px;text-align:right}
+.dpet-settings .dp-meter {display:flex;gap:2px;height:5px;margin:12px 0 6px;border-radius:4px;overflow:hidden}
+.dpet-settings .dp-meter span {border-radius:2px}
+@container (max-width:473px) {
+  .dpet-settings .dp-cards {grid-template-columns:repeat(2,minmax(0,1fr))}
+  .dpet-settings .dp-panel {padding:0 11px}
+  .dpet-settings .dp-fields {gap:5px}
+  .dpet-settings .dp-field {flex-wrap:wrap;padding:6px;gap:2px}
+  .dpet-settings .dp-field span {width:100%}
+  .dpet-settings .dp-field input {text-align:left}
+  .dpet-settings .dp-tabs button {padding:4px 6px}
+}
+@media (prefers-reduced-motion:reduce) {.dpet-settings *,.dpet-settings *::before{transition:none!important}}
+@media (forced-colors:active) {.dpet-settings input[role="switch"]{appearance:auto;padding:0}.dpet-settings input[role="switch"]::before{display:none}}
+`;
+
   // src/client/preview.js
   function PosePreview({ skins, current, t }) {
     const [compare, setCompare] = React.useState(false);
@@ -2650,7 +2736,7 @@ var deskPet = (() => {
       background: "var(--dsw-alias-bg-layer-1)",
       color: "inherit"
     };
-    const button = { ...control, cursor: "pointer" };
+    const button = { minWidth: 0, maxWidth: "100%" };
     const move = (step) => setPose(poseKeys[(poseKeys.indexOf(pose) + step + poseKeys.length) % poseKeys.length]);
     return h(
       "div",
@@ -3070,7 +3156,7 @@ var deskPet = (() => {
   }
 
   // src/client/settings.js
-  var STACK = { display: "flex", flexDirection: "column", gap: "12px", maxWidth: "520px" };
+  var STACK = { display: "flex", flexDirection: "column", gap: "12px" };
   var ROW = { display: "flex", alignItems: "center", gap: "10px" };
   var PRIMARY = { color: "var(--dsw-alias-label-primary)" };
   var SECONDARY = {
@@ -3088,54 +3174,42 @@ var deskPet = (() => {
     background: "var(--dsw-alias-bg-layer-2)",
     color: "var(--dsw-alias-label-primary)"
   };
-  var THRESHOLD_ROW = {
-    display: "flex",
-    flexWrap: "wrap",
-    alignItems: "center",
-    gap: "12px"
-  };
-  var THRESHOLD_ITEM = {
-    display: "inline-flex",
-    alignItems: "center",
-    gap: "6px"
-  };
-  var SKIN_GRID = {
-    display: "grid",
-    gridTemplateColumns: "repeat(auto-fill, minmax(min(116px, 100%), 1fr))",
-    gap: "10px"
-  };
-  var SKIN_CARD = {
-    minWidth: 0,
-    display: "flex",
-    flexDirection: "column",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: "5px",
-    padding: "8px 5px",
-    borderRadius: "10px",
-    border: "1px solid var(--dsw-alias-border-l1)",
-    background: "var(--dsw-alias-bg-layer-2)",
-    textAlign: "left",
-    cursor: "pointer",
-    color: "var(--dsw-alias-label-primary)"
-  };
   var SKIN_THUMB = {
     width: "100%",
     height: "88px",
     borderRadius: "8px",
-    background: "var(--dsw-alias-bg-layer-1)",
     objectFit: "contain",
     imageRendering: "auto"
   };
-  var SKIN_ACTION = {
-    fontSize: "11px",
-    padding: "2px 8px",
-    borderRadius: "6px",
-    border: "1px solid var(--dsw-alias-border-l1)",
-    background: "transparent",
-    color: "var(--dsw-alias-label-secondary)",
-    cursor: "pointer"
+  var icons = {
+    skin: "M4 5h16v14H4z M4 16l5-5 4 4 3-3 4 4 M15 9h.1",
+    display: "M3 7h4m4 0h10M3 17h10m4 0h4 M7 5h4v4H7z M13 15h4v4h-4z",
+    behavior: "M12 21C8 18 3 14 3 9a5 5 0 0 1 9-3 5 5 0 0 1 9 3c0 5-5 9-9 12z",
+    placement: "M12 2v4m0 12v4M2 12h4m12 0h4 M20 12a8 8 0 1 1-16 0 8 8 0 1 1 16 0 M14 12a2 2 0 1 1-4 0 2 2 0 1 1 4 0",
+    notifications: "M5 11a7 7 0 0 1 14 0l2 6H3z M10 20q2 2 4 0 M12 2v2"
   };
+  function heading(icon, label) {
+    return h(
+      "h3",
+      { className: "dp-heading" },
+      h(
+        "svg",
+        {
+          width: 17,
+          height: 17,
+          viewBox: "0 0 24 24",
+          fill: "none",
+          stroke: "currentColor",
+          strokeWidth: 1.8,
+          strokeLinecap: "round",
+          strokeLinejoin: "round",
+          "aria-hidden": true
+        },
+        h("path", { d: icons[icon] })
+      ),
+      label
+    );
+  }
   function skinText(value) {
     if (!value) return "";
     if (typeof value === "string") return value;
@@ -3211,11 +3285,6 @@ var deskPet = (() => {
     function action(label, key, onClick, id) {
       return h("button", {
         type: "button",
-        style: Object.assign({}, SKIN_ACTION, {
-          fontSize: "12px",
-          padding: "5px 10px",
-          cursor: busy ? "wait" : "pointer"
-        }),
         "data-action": key,
         "data-skin": id,
         disabled: !!busy,
@@ -3226,7 +3295,7 @@ var deskPet = (() => {
       return h(
         "div",
         { style: STACK },
-        h("div", { style: SKIN_GRID }, installed.map(function(skin) {
+        h("div", { className: "dp-cards" }, installed.map(function(skin) {
           var active = skin.id === props.current;
           return h(
             "button",
@@ -3237,29 +3306,33 @@ var deskPet = (() => {
               "data-skin-active": active ? "true" : "false",
               "aria-pressed": active,
               title: skinText(skin.description),
-              style: Object.assign({}, SKIN_CARD, active ? { borderColor: "var(--dsw-alias-brand-primary, #4d6bfe)", boxShadow: "0 0 0 1px var(--dsw-alias-brand-primary, #4d6bfe)" } : null),
+              className: "dp-card",
               onClick: function() {
                 writeSettings({ skin: normalizeSkin(skin.id) });
               }
             },
             preview(skin, skin.thumbUrl),
             h("span", { style: nameStyle }, skinText(skin.name)),
-            h("span", { style: SECONDARY }, active ? t("skin.active") : t(skin.builtin ? "skin.builtin" : skin.fromStore ? "skin.downloadedLabel" : "skin.local"))
+            h("span", { className: "dp-status" }, active ? t("skin.active") : t(skin.builtin ? "skin.builtin" : skin.fromStore ? "skin.downloadedLabel" : "skin.local"))
           );
         })),
-        h(PosePreview, { current: props.current, t, skins: installed.map((skin) => ({ ...skin, label: skinText(skin.name) })) }),
-        installed.filter(function(skin) {
-          return !skin.builtin;
-        }).map(function(skin) {
-          return h(
-            "div",
-            { key: skin.id, style: ROW },
-            h("span", { style: SECONDARY }, skinText(skin.name) + (skin.version ? " · v" + skin.version : "")),
-            action(t("skin.remove"), "remove-skin", function() {
-              run(removeSkin(skin.id), "skin.removed");
-            }, skin.id)
-          );
-        })
+        h(
+          "div",
+          { className: "dp-footer" },
+          h(PosePreview, { current: props.current, t, skins: installed.map((skin) => ({ ...skin, label: skinText(skin.name) })) }),
+          installed.filter(function(skin) {
+            return !skin.builtin;
+          }).map(function(skin) {
+            return h(
+              "div",
+              { key: skin.id, style: { ...ROW, flexWrap: "wrap" } },
+              h("span", { style: SECONDARY }, skinText(skin.name) + (skin.version ? " · v" + skin.version : "")),
+              action(t("skin.remove"), "remove-skin", function() {
+                run(removeSkin(skin.id), "skin.removed");
+              }, skin.id)
+            );
+          })
+        )
       );
     }
     function storePanel() {
@@ -3304,7 +3377,7 @@ var deskPet = (() => {
             setFilter("all");
           })
         ),
-        h("div", { style: SKIN_GRID }, visible.map(function(item) {
+        h("div", { className: "dp-cards" }, visible.map(function(item) {
           var exists = byId.get(item.id);
           var updating = exists && item.update;
           return h(
@@ -3312,7 +3385,7 @@ var deskPet = (() => {
             {
               key: item.id,
               "data-catalog-skin": item.id,
-              style: Object.assign({}, SKIN_CARD, { cursor: "default" }),
+              className: "dp-card",
               title: skinText(item.description)
             },
             preview(item, mountPath(item.preview)),
@@ -3382,7 +3455,7 @@ var deskPet = (() => {
           { style: Object.assign({}, ROW, { flexWrap: "wrap" }) },
           picker("folder"),
           picker("zip"),
-          h("a", { href: routeBase() + "/skins/template.zip", download: "my-pet.zip", style: { fontSize: "12px", color: "inherit" } }, t("skin.template"))
+          h("a", { href: routeBase() + "/skins/template.zip", download: "my-pet.zip", style: { fontSize: "12px" } }, t("skin.template"))
         ),
         h(
           "details",
@@ -3408,30 +3481,29 @@ var deskPet = (() => {
       { style: STACK },
       h(
         "div",
-        { style: Object.assign({}, ROW, { flexWrap: "wrap", gap: "6px" }) },
-        h("span", { style: PRIMARY }, t("skin.label")),
-        ["installed", "store", "import"].map(function(key) {
-          var selected = key === tab[0];
-          return h("button", {
+        { className: "dp-head" },
+        heading("skin", t("skin.label")),
+        tab[0] !== "import" ? action(
+          t(snapshot.refreshing ? "skin.loading" : "skin.refresh"),
+          "refresh-skins",
+          () => show(tab[0], true)
+        ) : null
+      ),
+      h(
+        "div",
+        { className: "dp-tabs", role: "group", "aria-label": t("skin.label") },
+        ["installed", "store", "import"].map((key) => h(
+          "button",
+          {
             key,
             type: "button",
-            "aria-pressed": selected,
+            "aria-pressed": key === tab[0],
             "data-action": "tab-" + key,
-            style: Object.assign(
-              {},
-              SKIN_ACTION,
-              { padding: "5px 10px", fontSize: "12px" },
-              selected ? { color: "var(--dsw-alias-label-primary)", background: "var(--dsw-alias-bg-layer-1)", fontWeight: 600, borderColor: "currentColor" } : null
-            ),
             disabled: !!busy,
-            onClick: function() {
-              show(key, false);
-            }
-          }, t("skin." + key) + (key === "store" && updates.length ? " (" + updates.length + ")" : ""));
-        }),
-        tab[0] !== "import" ? action(t(snapshot.refreshing ? "skin.loading" : "skin.refresh"), "refresh-skins", function() {
-          show(tab[0], true);
-        }) : null
+            onClick: () => show(key, false)
+          },
+          t("skin." + key) + (key === "store" && updates.length ? " (" + updates.length + ")" : "")
+        ))
       ),
       tab[0] === "installed" ? installedPanel() : tab[0] === "store" ? storePanel() : importPanel(),
       snapshot.error ? h("span", { style: SECONDARY }, t("skin.offline")) : null,
@@ -3485,242 +3557,148 @@ var deskPet = (() => {
         }
         writeSettings({ thresholds: normalizeThresholds(next) });
       }
-      return h(
-        "div",
-        { style: STACK },
-        h(SkinPicker, { t, current: normalizeSkin(snapshot.settings.skin) }),
-        h(
-          "label",
-          { style: ROW },
-          h("span", { style: PRIMARY }, t("size.label")),
-          h("input", {
-            type: "range",
-            min: SIZE_MIN,
-            max: SIZE_MAX,
-            step: 4,
-            value: size,
-            "aria-label": t("size.label"),
-            onChange: function(event) {
-              var next = clampSize(Number(event.target.value));
-              setSize(next);
-              writeSettings({ size: next });
-            }
-          }),
-          h("span", { style: SECONDARY }, size + " px")
-        ),
-        h(
+      const settings = snapshot.settings;
+      function button(action, label, onClick) {
+        return h("button", { type: "button", "data-action": action, onClick }, t(label));
+      }
+      function toggle(key, label = key + ".label", hint = key + ".hint", extra = null) {
+        const name = t(label);
+        return h(
           "div",
-          { style: STACK },
-          h("span", { style: PRIMARY }, t("thresholds.label")),
-          h(
-            "div",
-            { style: THRESHOLD_ROW },
-            h(
-              "label",
-              { style: THRESHOLD_ITEM },
-              h("span", { style: SECONDARY }, t("thresholds.full")),
-              h("input", {
-                type: "number",
-                min: 1,
-                max: 97,
-                value: thresholds.full,
-                "data-threshold": "full",
-                "aria-label": t("thresholds.full"),
-                style: NUM_INPUT,
-                onChange: function(event) {
-                  updateThreshold("full", event.target.value);
-                }
-              }),
-              h("span", { style: SECONDARY }, "%")
-            ),
-            h(
-              "label",
-              { style: THRESHOLD_ITEM },
-              h("span", { style: SECONDARY }, t("thresholds.anxious")),
-              h("input", {
-                type: "number",
-                min: 2,
-                max: 98,
-                value: thresholds.anxious,
-                "data-threshold": "anxious",
-                "aria-label": t("thresholds.anxious"),
-                style: NUM_INPUT,
-                onChange: function(event) {
-                  updateThreshold("anxious", event.target.value);
-                }
-              }),
-              h("span", { style: SECONDARY }, "%")
-            ),
-            h(
-              "label",
-              { style: THRESHOLD_ITEM },
-              h("span", { style: SECONDARY }, t("thresholds.critical")),
-              h("input", {
-                type: "number",
-                min: 3,
-                max: 99,
-                value: thresholds.critical,
-                "data-threshold": "critical",
-                "aria-label": t("thresholds.critical"),
-                style: NUM_INPUT,
-                onChange: function(event) {
-                  updateThreshold("critical", event.target.value);
-                }
-              }),
-              h("span", { style: SECONDARY }, "%")
-            ),
-            h(
-              "button",
-              {
-                type: "button",
-                "data-action": "reset-thresholds",
-                onClick: function() {
-                  writeSettings({ thresholds: DEFAULT_THRESHOLDS });
-                }
-              },
-              t("thresholds.reset")
-            )
-          ),
-          h(
-            "span",
-            { style: SECONDARY },
-            t("thresholds.summary", {
-              calmMax: thresholds.full - 1,
-              full: thresholds.full,
-              fullMax: thresholds.anxious - 1,
-              anxious: thresholds.anxious,
-              anxiousMax: thresholds.critical - 1,
-              critical: thresholds.critical
-            })
-          )
-        ),
-        Object.keys(behaviorDefaults).filter((key) => key === "basicMode" || !snapshot.settings.basicMode).map((key) => h(
-          "label",
-          { key, style: ROW },
-          h("input", {
-            type: "checkbox",
-            "data-setting": key,
-            checked: snapshot.settings[key],
-            onChange: (event) => {
-              const checked = event.target.checked;
-              writeSettings({ [key]: checked });
-              if (key === "chatter" && checked) testSpeech();
-              if (key === "chatter" && !checked || key === "basicMode" && checked) store.put({ speechTest: null });
-            }
-          }),
-          h(
-            "span",
-            null,
-            h("span", { style: PRIMARY }, t(key + ".label")),
-            h("span", { style: SECONDARY }, t(key + ".hint"))
-          )
-        )),
-        behavior(snapshot.settings, "chatter") && h(
-          "div",
-          { style: ROW, role: "status" },
-          h("button", { type: "button", style: SKIN_ACTION, "data-action": "test-speech", onClick: testSpeech }, t("chatter.test")),
-          h(Speech, { inline: true, skin: skinMeta(snapshot.settings.skin), sample: snapshot.speechTest })
-        ),
-        h(
-          "label",
-          { style: ROW },
-          h("input", {
-            type: "checkbox",
-            "data-setting": "passThrough",
-            checked: snapshot.settings.passThrough,
-            onChange: function(event) {
-              writeSettings({ passThrough: event.target.checked });
-            }
-          }),
-          h(
-            "span",
-            null,
-            h("span", { style: PRIMARY }, t("passThrough.label")),
-            h("span", { style: SECONDARY }, t("passThrough.hint"))
-          )
-        ),
-        h(
-          "label",
-          { style: ROW },
-          h("input", {
-            type: "checkbox",
-            "data-setting": "snapToSurface",
-            checked: snapshot.settings.snapToSurface,
-            onChange: function(event) {
-              writeSettings({ snapToSurface: event.target.checked });
-            }
-          }),
-          h(
-            "span",
-            null,
-            h("span", { style: PRIMARY }, t("snapToSurface.label")),
-            h("span", { style: SECONDARY }, t("snapToSurface.hint"))
-          )
-        ),
-        h(
-          "label",
-          { style: ROW },
-          h("input", {
-            type: "checkbox",
-            "data-setting": "notifyOnComplete",
-            checked: snapshot.settings.notifyOnComplete,
-            onChange: function(event) {
-              var enabled = event.target.checked;
-              writeSettings({ notifyOnComplete: enabled });
-              if (enabled) requestNotificationPermission();
-            }
-          }),
-          h(
-            "span",
-            null,
-            h("span", { style: PRIMARY }, t("notify.label")),
-            h("span", { style: SECONDARY }, t("notify.hint"))
-          )
-        ),
-        snapshot.settings.notifyOnComplete ? h(
-          "div",
-          { style: Object.assign({}, ROW, { paddingLeft: "24px", flexWrap: "wrap" }) },
+          { key, className: "dp-item" },
           h(
             "label",
-            { style: ROW },
+            { className: "dp-toggle" },
+            h(
+              "span",
+              null,
+              h("span", { className: "dp-caption" }, name),
+              hint && h("span", { className: "dp-note" }, t(hint))
+            ),
             h("input", {
               type: "checkbox",
-              "data-setting": "notifyWhenFocused",
-              checked: snapshot.settings.notifyWhenFocused,
-              onChange: function(event) {
-                writeSettings({ notifyWhenFocused: event.target.checked });
+              role: "switch",
+              "aria-label": name,
+              "data-setting": key,
+              checked: settings[key],
+              onChange: (event) => {
+                const checked = event.target.checked;
+                writeSettings({ [key]: checked });
+                if (key === "notifyOnComplete" && checked) requestNotificationPermission();
+                if (key === "chatter" && checked) testSpeech();
+                if (key === "chatter" && !checked || key === "basicMode" && checked) store.put({ speechTest: null });
+              }
+            })
+          ),
+          extra
+        );
+      }
+      function group(key, action, ...items) {
+        return h(
+          "section",
+          { className: "dp-group" },
+          h("div", { className: "dp-head" }, heading(key, t("group." + key)), action),
+          h("div", { className: "dp-panel" }, ...items)
+        );
+      }
+      const speech = behavior(settings, "chatter") && h(
+        "div",
+        { className: "dp-actions", role: "status" },
+        button("test-speech", "chatter.test", testSpeech),
+        h(Speech, { inline: true, skin: skinMeta(settings.skin), sample: snapshot.speechTest })
+      );
+      const { full, anxious, critical } = thresholds;
+      return h(
+        "div",
+        { className: "dpet-settings" },
+        h("style", null, settingsCSS),
+        h(SkinPicker, { t, current: normalizeSkin(settings.skin) }),
+        group(
+          "display",
+          null,
+          h(
+            "label",
+            { className: "dp-item dp-size" },
+            h("span", { className: "dp-caption" }, t("size.label")),
+            h("input", {
+              type: "range",
+              min: SIZE_MIN,
+              max: SIZE_MAX,
+              step: 4,
+              value: size,
+              "aria-label": t("size.label"),
+              "aria-valuetext": size + " px",
+              onChange: (event) => {
+                const next = clampSize(Number(event.target.value));
+                setSize(next);
+                writeSettings({ size: next });
               }
             }),
-            h("span", { style: SECONDARY }, t("notify.whenFocused"))
+            h("output", null, size + " px")
           ),
           h(
-            "button",
-            {
-              type: "button",
-              "data-action": "test-notify",
-              onClick: function() {
-                sendTestNotification(t, setNotifyMsg);
-              }
-            },
-            t("notify.test")
+            "div",
+            { className: "dp-item" },
+            h(
+              "div",
+              { className: "dp-head" },
+              h("span", { className: "dp-caption" }, t("thresholds.label")),
+              button("reset-thresholds", "thresholds.reset", () => writeSettings({ thresholds: DEFAULT_THRESHOLDS }))
+            ),
+            h("div", { className: "dp-fields" }, ["full", "anxious", "critical"].map((field, i) => h(
+              "label",
+              { key: field, className: "dp-field" },
+              h("span", null, t("thresholds." + field)),
+              h("input", {
+                type: "number",
+                min: i + 1,
+                max: 97 + i,
+                value: thresholds[field],
+                "data-threshold": field,
+                "aria-label": t("thresholds." + field),
+                onChange: (event) => updateThreshold(field, event.target.value)
+              }),
+              "%"
+            ))),
+            h(
+              "div",
+              { className: "dp-meter", "aria-hidden": true },
+              [full, anxious - full, critical - anxious, 100 - critical].map((width, i) => h("span", { key: i, style: { flex: width, background: ["#46b99c", "#6585ec", "#e9ae50", "#eb787c"][i] } }))
+            ),
+            h("span", { className: "dp-note" }, t("thresholds.summary", {
+              calmMax: full - 1,
+              full,
+              fullMax: anxious - 1,
+              anxious,
+              anxiousMax: critical - 1,
+              critical
+            }))
+          )
+        ),
+        group(
+          "behavior",
+          null,
+          ...Object.keys(behaviorDefaults).filter((key) => key === "basicMode" || !settings.basicMode).map((key) => toggle(key, void 0, void 0, key === "chatter" ? speech : null))
+        ),
+        group(
+          "placement",
+          button("reset-position", "position.reset", () => writeSettings({ x: null, y: null })),
+          toggle("passThrough"),
+          toggle("snapToSurface")
+        ),
+        group(
+          "notifications",
+          settings.notifyOnComplete && button(
+            "test-notify",
+            "notify.test",
+            () => sendTestNotification(t, setNotifyMsg)
           ),
-          snapshot.notifyOffline ? h("span", { style: SECONDARY }, t("notify.offline")) : null,
-          snapshot.notifyError ? h("span", { style: SECONDARY }, snapshot.notifyError) : null,
-          notifyMsg ? h("span", { style: SECONDARY }, notifyMsg) : null
-        ) : null,
-        h(
-          "div",
-          { style: ROW },
-          h(
-            "button",
-            {
-              type: "button",
-              "data-action": "reset-position",
-              onClick: function() {
-                writeSettings({ x: null, y: null });
-              }
-            },
-            t("position.reset")
+          toggle("notifyOnComplete", "notify.label", "notify.hint"),
+          settings.notifyOnComplete && toggle("notifyWhenFocused", "notify.whenFocused", null),
+          settings.notifyOnComplete && (snapshot.notifyOffline || snapshot.notifyError || notifyMsg) && h(
+            "div",
+            { className: "dp-item", role: "status" },
+            [snapshot.notifyOffline && t("notify.offline"), snapshot.notifyError, notifyMsg].map((text, i) => text && h("span", { className: "dp-note", key: i }, text))
           )
         )
       );
@@ -3730,6 +3708,10 @@ var deskPet = (() => {
   // src/client/locale.js
   var NS = "dsh-desk-pet";
   var EN = {
+    "group.display": "Size and context",
+    "group.behavior": "Pet behavior",
+    "group.placement": "Position and controls",
+    "group.notifications": "Notifications",
     "preview.all": "Compare all poses",
     "preview.pause": "Pause animations",
     "preview.play": "Play animations",
@@ -3765,7 +3747,7 @@ var deskPet = (() => {
     "trigger.petted": "Click without dragging. Hold Ctrl if mouse-through is on.",
     "skin.badStrip": "Use a horizontal PNG strip with square frames and a separate preview.",
     "basicMode.label": "Basic mode",
-    "basicMode.hint": "Keep task poses and dragging. Pause optional behaviors without changing your preferences or notifications.",
+    "basicMode.hint": "Keep task poses and dragging. Your preferences and notifications stay intact.",
     "nap.label": "Idle naps",
     "nap.hint": "Fall asleep after prolonged inactivity. Click or type to wake.",
     "pointerReaction.label": "Pointer reactions",
@@ -3836,9 +3818,9 @@ var deskPet = (() => {
     "thresholds.reset": "Default",
     "thresholds.summary": "Calm 0–{calmMax}% · Full {full}–{fullMax}% · Anxious {anxious}–{anxiousMax}% · Critical {critical}–100%",
     "snapToSurface.label": "Rest on the composer",
-    "snapToSurface.hint": "Stands the pet on the top edge of the input card and follows it as the draft grows or shrinks. Turn off to place it freely.",
+    "snapToSurface.hint": "Follow the top of the input box. Turn off to place the pet freely.",
     "notify.label": "Completion notifications",
-    "notify.hint": "Show a system notification with the session title and reply summary when a turn finishes. Click the notification to jump back to that conversation.",
+    "notify.hint": "Show the conversation title and reply summary. Click the notification to return to the conversation.",
     "notify.whenFocused": "Also notify while window is focused",
     "notify.test": "Test notification",
     "notify.defaultTitle": "Desk Pet",
@@ -3859,6 +3841,10 @@ var deskPet = (() => {
     "section.title": "Desk Pet"
   };
   var ZH = {
+    "group.display": "显示与状态",
+    "group.behavior": "行为与互动",
+    "group.placement": "位置与操作",
+    "group.notifications": "通知",
     "preview.all": "全部姿态对比",
     "preview.pause": "暂停动效",
     "preview.play": "播放动效",
@@ -3894,7 +3880,7 @@ var deskPet = (() => {
     "trigger.petted": "单击桌宠。开启鼠标穿透时请按住 Ctrl。",
     "skin.badStrip": "请检查横排 PNG 的帧数、方形尺寸和独立缩略图。",
     "basicMode.label": "基础模式",
-    "basicMode.hint": "只保留状态切换和拖动，暂停自主活动、打盹、鼠标回应、动效和气泡。退出后恢复原有偏好。系统通知单独设置。",
+    "basicMode.hint": "只保留姿态切换和拖动，关闭后恢复原有偏好。通知不受影响。",
     "nap.label": "空闲打盹",
     "nap.hint": "长时间无操作时睡觉，点击或打字唤醒。",
     "pointerReaction.label": "鼠标回应",
@@ -3905,7 +3891,7 @@ var deskPet = (() => {
     "autonomous.hint": "空闲时偶尔做喜欢的事。工作时自动停止。",
     "chatter.label": "角色气泡",
     "chatter.test": "测试气泡",
-    "chatter.hint": "摸头、等待确认、完成或出错时说话。空闲闲聊最多每 45 秒一次。使用内置短句，无需对话记录。",
+    "chatter.hint": "摸头或任务有进展时显示内置短句，空闲时每 45 秒最多一次。",
     "preview.open": "动作预览",
     "preview.close": "收起预览",
     "preview.prev": "上一个动作",
@@ -3914,7 +3900,7 @@ var deskPet = (() => {
     "meta.title": "大肥鱼桌宠",
     "meta.description": "贴在输入框顶边的轻量像素桌宠，实时联动当前会话的工作状态与上下文占用率。",
     "passThrough.label": "鼠标穿透",
-    "passThrough.hint": "开启后鼠标经过时宠物会隐藏；按住 Ctrl 可显示、点击和拖动。关闭后无需 Ctrl 即可操作。",
+    "passThrough.hint": "鼠标经过时隐藏桌宠，按住 Ctrl 即可点击或拖动。",
     "skin.label": "宠物形象",
     "skin.whale": "像素大肥鱼",
     "skin.slime": "凝胶史莱姆（经典）",
@@ -3965,9 +3951,9 @@ var deskPet = (() => {
     "thresholds.reset": "恢复默认",
     "thresholds.summary": "悠闲 0–{calmMax}% · 饱饱 {full}–{fullMax}% · 焦虑 {anxious}–{anxiousMax}% · 过载 {critical}–100%",
     "snapToSurface.label": "贴合输入框",
-    "snapToSurface.hint": "让宠物站在输入框卡片顶边，并随输入框变高变矮自动上移或下移。关闭后可自由摆放。",
+    "snapToSurface.hint": "跟随输入框顶边移动，关闭后可自由摆放。",
     "notify.label": "对话完成通知",
-    "notify.hint": "会话回合结束时弹出系统通知，展示标题与任务结论；点击通知可唤起 DSH 并跳转到对应对话。",
+    "notify.hint": "通知包含对话标题和回复摘要，点击可返回对应对话。",
     "notify.whenFocused": "窗口在前台聚焦时也提醒",
     "notify.test": "测试通知",
     "notify.defaultTitle": "大肥鱼桌宠",

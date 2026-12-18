@@ -3,6 +3,10 @@ import { actions } from '../../actions.js'
 var NS = 'dsh-desk-pet'
 
 var EN = {
+  'group.display': 'Size and context',
+  'group.behavior': 'Pet behavior',
+  'group.placement': 'Position and controls',
+  'group.notifications': 'Notifications',
   'preview.all': 'Compare all poses',
   'preview.pause': 'Pause animations',
   'preview.play': 'Play animations',
@@ -38,7 +42,7 @@ var EN = {
   'trigger.petted': 'Click without dragging. Hold Ctrl if mouse-through is on.',
   'skin.badStrip': 'Use a horizontal PNG strip with square frames and a separate preview.',
   'basicMode.label': 'Basic mode',
-  'basicMode.hint': 'Keep task poses and dragging. Pause optional behaviors without changing your preferences or notifications.',
+  'basicMode.hint': 'Keep task poses and dragging. Your preferences and notifications stay intact.',
   'nap.label': 'Idle naps',
   'nap.hint': 'Fall asleep after prolonged inactivity. Click or type to wake.',
   'pointerReaction.label': 'Pointer reactions',
@@ -102,10 +106,10 @@ var EN = {
     'Calm 0–{calmMax}% · Full {full}–{fullMax}% · Anxious {anxious}–{anxiousMax}% · Critical {critical}–100%',
   'snapToSurface.label': 'Rest on the composer',
   'snapToSurface.hint':
-    'Stands the pet on the top edge of the input card and follows it as the draft grows or shrinks. Turn off to place it freely.',
+    'Follow the top of the input box. Turn off to place the pet freely.',
   'notify.label': 'Completion notifications',
   'notify.hint':
-    'Show a system notification with the session title and reply summary when a turn finishes. Click the notification to jump back to that conversation.',
+    'Show the conversation title and reply summary. Click the notification to return to the conversation.',
   'notify.whenFocused': 'Also notify while window is focused',
   'notify.test': 'Test notification',
   'notify.defaultTitle': 'Desk Pet',
@@ -127,6 +131,10 @@ var EN = {
 }
 
 var ZH = {
+  'group.display': '显示与状态',
+  'group.behavior': '行为与互动',
+  'group.placement': '位置与操作',
+  'group.notifications': '通知',
   'preview.all': '全部姿态对比',
   'preview.pause': '暂停动效',
   'preview.play': '播放动效',
@@ -162,7 +170,7 @@ var ZH = {
   'trigger.petted': '单击桌宠。开启鼠标穿透时请按住 Ctrl。',
   'skin.badStrip': '请检查横排 PNG 的帧数、方形尺寸和独立缩略图。',
   'basicMode.label': '基础模式',
-  'basicMode.hint': '只保留状态切换和拖动，暂停自主活动、打盹、鼠标回应、动效和气泡。退出后恢复原有偏好。系统通知单独设置。',
+  'basicMode.hint': '只保留姿态切换和拖动，关闭后恢复原有偏好。通知不受影响。',
   'nap.label': '空闲打盹',
   'nap.hint': '长时间无操作时睡觉，点击或打字唤醒。',
   'pointerReaction.label': '鼠标回应',
@@ -173,14 +181,14 @@ var ZH = {
   'autonomous.hint': '空闲时偶尔做喜欢的事。工作时自动停止。',
   'chatter.label': '角色气泡',
   'chatter.test': '测试气泡',
-  'chatter.hint': '摸头、等待确认、完成或出错时说话。空闲闲聊最多每 45 秒一次。使用内置短句，无需对话记录。',
+  'chatter.hint': '摸头或任务有进展时显示内置短句，空闲时每 45 秒最多一次。',
   'preview.open': '动作预览', 'preview.close': '收起预览',
   'preview.prev': '上一个动作', 'preview.next': '下一个动作', 'preview.fallback': '此动作使用',
   'meta.title': '大肥鱼桌宠',
   'meta.description':
     '贴在输入框顶边的轻量像素桌宠，实时联动当前会话的工作状态与上下文占用率。',
   'passThrough.label': '鼠标穿透',
-  'passThrough.hint': '开启后鼠标经过时宠物会隐藏；按住 Ctrl 可显示、点击和拖动。关闭后无需 Ctrl 即可操作。',
+  'passThrough.hint': '鼠标经过时隐藏桌宠，按住 Ctrl 即可点击或拖动。',
   'skin.label': '宠物形象',
   'skin.whale': '像素大肥鱼',
   'skin.slime': '凝胶史莱姆（经典）',
@@ -224,9 +232,9 @@ var ZH = {
   'thresholds.summary':
     '悠闲 0–{calmMax}% · 饱饱 {full}–{fullMax}% · 焦虑 {anxious}–{anxiousMax}% · 过载 {critical}–100%',
   'snapToSurface.label': '贴合输入框',
-  'snapToSurface.hint': '让宠物站在输入框卡片顶边，并随输入框变高变矮自动上移或下移。关闭后可自由摆放。',
+  'snapToSurface.hint': '跟随输入框顶边移动，关闭后可自由摆放。',
   'notify.label': '对话完成通知',
-  'notify.hint': '会话回合结束时弹出系统通知，展示标题与任务结论；点击通知可唤起 DSH 并跳转到对应对话。',
+  'notify.hint': '通知包含对话标题和回复摘要，点击可返回对应对话。',
   'notify.whenFocused': '窗口在前台聚焦时也提醒',
   'notify.test': '测试通知',
   'notify.defaultTitle': '大肥鱼桌宠',

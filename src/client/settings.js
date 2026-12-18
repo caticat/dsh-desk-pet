@@ -1,3 +1,4 @@
+import { settingsCSS } from './settings-style.js'
 import { Speech } from './personality.js'
 import { PosePreview } from './preview.js'
 import { required as BASE_POSES, optionalPoses as EXTRA_POSES } from '../../actions.js'
@@ -7,7 +8,7 @@ import { skinMeta, BUILTIN_SKINS, routeBase, mountPath, loadSkins, downloadSkin,
 import { PetArt } from './artwork.js'
 import { requestNotificationPermission, sendTestNotification } from './notifications.js'
 
-var STACK = { display: 'flex', flexDirection: 'column', gap: '12px', maxWidth: '520px' }
+var STACK = { display: 'flex', flexDirection: 'column', gap: '12px' }
 var ROW = { display: 'flex', alignItems: 'center', gap: '10px' }
 var PRIMARY = { color: 'var(--dsw-alias-label-primary)' }
 var SECONDARY = {
@@ -25,53 +26,25 @@ var NUM_INPUT = {
   background: 'var(--dsw-alias-bg-layer-2)',
   color: 'var(--dsw-alias-label-primary)',
 }
-var THRESHOLD_ROW = {
-  display: 'flex',
-  flexWrap: 'wrap',
-  alignItems: 'center',
-  gap: '12px',
-}
-var THRESHOLD_ITEM = {
-  display: 'inline-flex',
-  alignItems: 'center',
-  gap: '6px',
-}
-var SKIN_GRID = {
-  display: 'grid',
-  gridTemplateColumns: 'repeat(auto-fill, minmax(min(116px, 100%), 1fr))',
-  gap: '10px',
-}
-var SKIN_CARD = {
-  minWidth: 0,
-  display: 'flex',
-  flexDirection: 'column',
-  alignItems: 'center',
-  justifyContent: 'space-between',
-  gap: '5px',
-  padding: '8px 5px',
-  borderRadius: '10px',
-  border: '1px solid var(--dsw-alias-border-l1)',
-  background: 'var(--dsw-alias-bg-layer-2)',
-  textAlign: 'left',
-  cursor: 'pointer',
-  color: 'var(--dsw-alias-label-primary)',
-}
 var SKIN_THUMB = {
   width: '100%',
   height: '88px',
   borderRadius: '8px',
-  background: 'var(--dsw-alias-bg-layer-1)',
   objectFit: 'contain',
   imageRendering: 'auto',
 }
-var SKIN_ACTION = {
-  fontSize: '11px',
-  padding: '2px 8px',
-  borderRadius: '6px',
-  border: '1px solid var(--dsw-alias-border-l1)',
-  background: 'transparent',
-  color: 'var(--dsw-alias-label-secondary)',
-  cursor: 'pointer',
+const icons = {
+  skin: 'M4 5h16v14H4z M4 16l5-5 4 4 3-3 4 4 M15 9h.1',
+  display: 'M3 7h4m4 0h10M3 17h10m4 0h4 M7 5h4v4H7z M13 15h4v4h-4z',
+  behavior: 'M12 21C8 18 3 14 3 9a5 5 0 0 1 9-3 5 5 0 0 1 9 3c0 5-5 9-9 12z',
+  placement: 'M12 2v4m0 12v4M2 12h4m12 0h4 M20 12a8 8 0 1 1-16 0 8 8 0 1 1 16 0 M14 12a2 2 0 1 1-4 0 2 2 0 1 1 4 0',
+  notifications: 'M5 11a7 7 0 0 1 14 0l2 6H3z M10 20q2 2 4 0 M12 2v2',
+}
+function heading(icon, label) {
+  return h('h3', { className: 'dp-heading' },
+    h('svg', { width: 17, height: 17, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor',
+      strokeWidth: 1.8, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true },
+      h('path', { d: icons[icon] })), label)
 }
 
 // Skin names and blurbs are shipped by the skin itself (both languages), so
@@ -148,40 +121,36 @@ function SkinPicker(props) {
 
   function action(label, key, onClick, id) {
     return h('button', {
-      type: 'button', style: Object.assign({}, SKIN_ACTION, {
-        fontSize: '12px', padding: '5px 10px', cursor: busy ? 'wait' : 'pointer',
-      }),
-      'data-action': key, 'data-skin': id, disabled: !!busy, onClick: onClick,
+      type: 'button', 'data-action': key, 'data-skin': id, disabled: !!busy, onClick: onClick,
     }, label)
   }
 
   function installedPanel() {
     return h('div', { style: STACK },
-      h('div', { style: SKIN_GRID }, installed.map(function (skin) {
+      h('div', { className: 'dp-cards' }, installed.map(function (skin) {
         var active = skin.id === props.current
         return h('button', {
           key: skin.id, type: 'button', 'data-skin': skin.id,
           'data-skin-active': active ? 'true' : 'false', 'aria-pressed': active,
           title: skinText(skin.description),
-          style: Object.assign({}, SKIN_CARD, active
-            ? { borderColor: 'var(--dsw-alias-brand-primary, #4d6bfe)', boxShadow: '0 0 0 1px var(--dsw-alias-brand-primary, #4d6bfe)' }
-            : null),
+          className: 'dp-card',
           onClick: function () { writeSettings({ skin: normalizeSkin(skin.id) }) },
         },
           preview(skin, skin.thumbUrl),
           h('span', { style: nameStyle }, skinText(skin.name)),
-          h('span', { style: SECONDARY }, active ? t('skin.active') : t(skin.builtin ? 'skin.builtin' : (skin.fromStore ? 'skin.downloadedLabel' : 'skin.local')))
+          h('span', { className: 'dp-status' }, active ? t('skin.active') : t(skin.builtin ? 'skin.builtin' : (skin.fromStore ? 'skin.downloadedLabel' : 'skin.local')))
         )
       })),
-      h(PosePreview, { current: props.current, t, skins: installed.map(skin => ({ ...skin, label: skinText(skin.name) })) }),
-      installed.filter(function (skin) { return !skin.builtin }).map(function (skin) {
-        return h('div', { key: skin.id, style: ROW },
-          h('span', { style: SECONDARY }, skinText(skin.name) + (skin.version ? ' · v' + skin.version : '')),
-          action(t('skin.remove'), 'remove-skin', function () {
-            run(removeSkin(skin.id), 'skin.removed')
-          }, skin.id)
-        )
-      })
+      h('div', { className: 'dp-footer' },
+        h(PosePreview, { current: props.current, t, skins: installed.map(skin => ({ ...skin, label: skinText(skin.name) })) }),
+        installed.filter(function (skin) { return !skin.builtin }).map(function (skin) {
+          return h('div', { key: skin.id, style: { ...ROW, flexWrap: 'wrap' } },
+            h('span', { style: SECONDARY }, skinText(skin.name) + (skin.version ? ' · v' + skin.version : '')),
+            action(t('skin.remove'), 'remove-skin', function () {
+              run(removeSkin(skin.id), 'skin.removed')
+            }, skin.id)
+          )
+        }))
     )
   }
 
@@ -198,12 +167,12 @@ function SkinPicker(props) {
             t('skin.' + key) + (key === 'updates' ? ' (' + updates.length + ')' : ''))))),
       !visible.length && !busy && h('div', { style: ROW, role: 'status' }, t('skin.empty'),
         (query || filter !== 'all') && action(t('skin.reset'), 'store-reset', () => { setQuery(''); setFilter('all') })),
-      h('div', { style: SKIN_GRID }, visible.map(function (item) {
+      h('div', { className: 'dp-cards' }, visible.map(function (item) {
         var exists = byId.get(item.id)
         var updating = exists && item.update
         return h('div', {
           key: item.id, 'data-catalog-skin': item.id,
-          style: Object.assign({}, SKIN_CARD, { cursor: 'default' }),
+          className: 'dp-card',
           title: skinText(item.description),
         },
           preview(item, mountPath(item.preview)),
@@ -247,7 +216,7 @@ function SkinPicker(props) {
       h('div', { style: PRIMARY }, t('skin.pack')),
       h('div', { style: SECONDARY }, t('skin.importHint')),
       h('div', { style: Object.assign({}, ROW, { flexWrap: 'wrap' }) }, picker('folder'), picker('zip'),
-        h('a', { href: routeBase() + '/skins/template.zip', download: 'my-pet.zip', style: { fontSize: '12px', color: 'inherit' } }, t('skin.template'))),
+        h('a', { href: routeBase() + '/skins/template.zip', download: 'my-pet.zip', style: { fontSize: '12px' } }, t('skin.template'))),
       h('details', { style: SECONDARY },
         h('summary', { style: { cursor: 'pointer' } }, t('skin.guide')),
         h('div', { style: Object.assign({}, STACK, { padding: '8px 0', lineHeight: 1.6 }) },
@@ -260,21 +229,15 @@ function SkinPicker(props) {
   }
 
   return h('div', { style: STACK },
-    h('div', { style: Object.assign({}, ROW, { flexWrap: 'wrap', gap: '6px' }) },
-      h('span', { style: PRIMARY }, t('skin.label')),
-      ['installed', 'store', 'import'].map(function (key) {
-        var selected = key === tab[0]
-        return h('button', {
-          key: key, type: 'button', 'aria-pressed': selected, 'data-action': 'tab-' + key,
-          style: Object.assign({}, SKIN_ACTION, { padding: '5px 10px', fontSize: '12px' },
-            selected ? { color: 'var(--dsw-alias-label-primary)', background: 'var(--dsw-alias-bg-layer-1)', fontWeight: 600, borderColor: 'currentColor' } : null),
-          disabled: !!busy, onClick: function () { show(key, false) },
-        }, t('skin.' + key) + (key === 'store' && updates.length ? ' (' + updates.length + ')' : ''))
-      }),
-      tab[0] !== 'import' ? action(t(snapshot.refreshing ? 'skin.loading' : 'skin.refresh'), 'refresh-skins', function () {
-        show(tab[0], true)
-      }) : null
-    ),
+    h('div', { className: 'dp-head' },
+      heading('skin', t('skin.label')),
+      tab[0] !== 'import' ? action(t(snapshot.refreshing ? 'skin.loading' : 'skin.refresh'), 'refresh-skins',
+        () => show(tab[0], true)) : null),
+    h('div', { className: 'dp-tabs', role: 'group', 'aria-label': t('skin.label') },
+      ['installed', 'store', 'import'].map(key =>
+        h('button', { key, type: 'button', 'aria-pressed': key === tab[0], 'data-action': 'tab-' + key,
+          disabled: !!busy, onClick: () => show(key, false) },
+        t('skin.' + key) + (key === 'store' && updates.length ? ' (' + updates.length + ')' : '')))),
     tab[0] === 'installed' ? installedPanel() : tab[0] === 'store' ? storePanel() : importPanel(),
     snapshot.error ? h('span', { style: SECONDARY }, t('skin.offline')) : null,
     notice[0] ? h('span', { role: 'status', style: SECONDARY }, notice[0]) : null
@@ -331,227 +294,76 @@ export function makeSettingsSection(t, subscribeLocale) {
       writeSettings({ thresholds: normalizeThresholds(next) })
     }
 
-    return h(
-      'div',
-      { style: STACK },
-      h(SkinPicker, { t: t, current: normalizeSkin(snapshot.settings.skin) }),
-      h(
-        'label',
-        { style: ROW },
-        h('span', { style: PRIMARY }, t('size.label')),
-        h('input', {
-          type: 'range',
-          min: SIZE_MIN,
-          max: SIZE_MAX,
-          step: 4,
-          value: size,
-          'aria-label': t('size.label'),
-          onChange: function (event) {
-            var next = clampSize(Number(event.target.value))
-            setSize(next)
-            writeSettings({ size: next })
-          },
-        }),
-        h('span', { style: SECONDARY }, size + ' px')
-      ),
-      h(
-        'div',
-        { style: STACK },
-        h('span', { style: PRIMARY }, t('thresholds.label')),
-        h(
-          'div',
-          { style: THRESHOLD_ROW },
-          h(
-            'label',
-            { style: THRESHOLD_ITEM },
-            h('span', { style: SECONDARY }, t('thresholds.full')),
-            h('input', {
-              type: 'number',
-              min: 1,
-              max: 97,
-              value: thresholds.full,
-              'data-threshold': 'full',
-              'aria-label': t('thresholds.full'),
-              style: NUM_INPUT,
-              onChange: function (event) { updateThreshold('full', event.target.value) },
-            }),
-            h('span', { style: SECONDARY }, '%')
-          ),
-          h(
-            'label',
-            { style: THRESHOLD_ITEM },
-            h('span', { style: SECONDARY }, t('thresholds.anxious')),
-            h('input', {
-              type: 'number',
-              min: 2,
-              max: 98,
-              value: thresholds.anxious,
-              'data-threshold': 'anxious',
-              'aria-label': t('thresholds.anxious'),
-              style: NUM_INPUT,
-              onChange: function (event) { updateThreshold('anxious', event.target.value) },
-            }),
-            h('span', { style: SECONDARY }, '%')
-          ),
-          h(
-            'label',
-            { style: THRESHOLD_ITEM },
-            h('span', { style: SECONDARY }, t('thresholds.critical')),
-            h('input', {
-              type: 'number',
-              min: 3,
-              max: 99,
-              value: thresholds.critical,
-              'data-threshold': 'critical',
-              'aria-label': t('thresholds.critical'),
-              style: NUM_INPUT,
-              onChange: function (event) { updateThreshold('critical', event.target.value) },
-            }),
-            h('span', { style: SECONDARY }, '%')
-          ),
-          h(
-            'button',
-            {
-              type: 'button',
-              'data-action': 'reset-thresholds',
-              onClick: function () {
-                writeSettings({ thresholds: DEFAULT_THRESHOLDS })
-              },
-            },
-            t('thresholds.reset')
-          )
-        ),
-        h(
-          'span',
-          { style: SECONDARY },
-          t('thresholds.summary', {
-            calmMax: thresholds.full - 1,
-            full: thresholds.full,
-            fullMax: thresholds.anxious - 1,
-            anxious: thresholds.anxious,
-            anxiousMax: thresholds.critical - 1,
-            critical: thresholds.critical,
-          })
-        )
-      ),
-      Object.keys(behaviorDefaults).filter(key => key === 'basicMode' || !snapshot.settings.basicMode).map(key =>
-        h('label', { key, style: ROW },
-          h('input', { type: 'checkbox', 'data-setting': key, checked: snapshot.settings[key],
-            onChange: event => {
+    const settings = snapshot.settings
+    function button(action, label, onClick) {
+      return h('button', { type: 'button', 'data-action': action, onClick }, t(label))
+    }
+    function toggle(key, label = key + '.label', hint = key + '.hint', extra = null) {
+      const name = t(label)
+      return h('div', { key, className: 'dp-item' },
+        h('label', { className: 'dp-toggle' },
+          h('span', null, h('span', { className: 'dp-caption' }, name),
+            hint && h('span', { className: 'dp-note' }, t(hint))),
+          h('input', { type: 'checkbox', role: 'switch', 'aria-label': name, 'data-setting': key,
+            checked: settings[key], onChange: event => {
               const checked = event.target.checked
               writeSettings({ [key]: checked })
+              if (key === 'notifyOnComplete' && checked) requestNotificationPermission()
               if (key === 'chatter' && checked) testSpeech()
               if ((key === 'chatter' && !checked) || (key === 'basicMode' && checked)) store.put({ speechTest: null })
+            } })),
+        extra)
+    }
+    function group(key, action, ...items) {
+      return h('section', { className: 'dp-group' },
+        h('div', { className: 'dp-head' }, heading(key, t('group.' + key)), action),
+        h('div', { className: 'dp-panel' }, ...items))
+    }
+    const speech = behavior(settings, 'chatter') && h('div', { className: 'dp-actions', role: 'status' },
+      button('test-speech', 'chatter.test', testSpeech),
+      h(Speech, { inline: true, skin: skinMeta(settings.skin), sample: snapshot.speechTest }))
+    const { full, anxious, critical } = thresholds
+    return h('div', { className: 'dpet-settings' },
+      h('style', null, settingsCSS),
+      h(SkinPicker, { t, current: normalizeSkin(settings.skin) }),
+      group('display', null,
+        h('label', { className: 'dp-item dp-size' },
+          h('span', { className: 'dp-caption' }, t('size.label')),
+          h('input', { type: 'range', min: SIZE_MIN, max: SIZE_MAX, step: 4, value: size,
+            'aria-label': t('size.label'), 'aria-valuetext': size + ' px',
+            onChange: event => {
+              const next = clampSize(Number(event.target.value))
+              setSize(next)
+              writeSettings({ size: next })
             } }),
-          h('span', null, h('span', { style: PRIMARY }, t(key + '.label')),
-            h('span', { style: SECONDARY }, t(key + '.hint'))))),
-      behavior(snapshot.settings, 'chatter') && h('div', { style: ROW, role: 'status' },
-        h('button', { type: 'button', style: SKIN_ACTION, 'data-action': 'test-speech', onClick: testSpeech }, t('chatter.test')),
-        h(Speech, { inline: true, skin: skinMeta(snapshot.settings.skin), sample: snapshot.speechTest })),
-      h(
-        'label',
-        { style: ROW },
-        h('input', {
-          type: 'checkbox',
-          'data-setting': 'passThrough',
-          checked: snapshot.settings.passThrough,
-          onChange: function (event) {
-            writeSettings({ passThrough: event.target.checked })
-          },
-        }),
-        h(
-          'span',
-          null,
-          h('span', { style: PRIMARY }, t('passThrough.label')),
-          h('span', { style: SECONDARY }, t('passThrough.hint'))
-        )
-      ),
-      h(
-        'label',
-        { style: ROW },
-        h('input', {
-          type: 'checkbox',
-          'data-setting': 'snapToSurface',
-          checked: snapshot.settings.snapToSurface,
-          onChange: function (event) {
-            writeSettings({ snapToSurface: event.target.checked })
-          },
-        }),
-        h(
-          'span',
-          null,
-          h('span', { style: PRIMARY }, t('snapToSurface.label')),
-          h('span', { style: SECONDARY }, t('snapToSurface.hint'))
-        )
-      ),
-      h(
-        'label',
-        { style: ROW },
-        h('input', {
-          type: 'checkbox',
-          'data-setting': 'notifyOnComplete',
-          checked: snapshot.settings.notifyOnComplete,
-          onChange: function (event) {
-            var enabled = event.target.checked
-            writeSettings({ notifyOnComplete: enabled })
-            if (enabled) requestNotificationPermission()
-          },
-        }),
-        h(
-          'span',
-          null,
-          h('span', { style: PRIMARY }, t('notify.label')),
-          h('span', { style: SECONDARY }, t('notify.hint'))
-        )
-      ),
-      snapshot.settings.notifyOnComplete
-        ? h(
-            'div',
-            { style: Object.assign({}, ROW, { paddingLeft: '24px', flexWrap: 'wrap' }) },
-            h(
-              'label',
-              { style: ROW },
-              h('input', {
-                type: 'checkbox',
-                'data-setting': 'notifyWhenFocused',
-                checked: snapshot.settings.notifyWhenFocused,
-                onChange: function (event) {
-                  writeSettings({ notifyWhenFocused: event.target.checked })
-                },
-              }),
-              h('span', { style: SECONDARY }, t('notify.whenFocused'))
-            ),
-            h(
-              'button',
-              {
-                type: 'button',
-                'data-action': 'test-notify',
-                onClick: function () {
-                  sendTestNotification(t, setNotifyMsg)
-                },
-              },
-              t('notify.test')
-            ),
-            snapshot.notifyOffline ? h('span', { style: SECONDARY }, t('notify.offline')) : null,
-            snapshot.notifyError ? h('span', { style: SECONDARY }, snapshot.notifyError) : null,
-            notifyMsg ? h('span', { style: SECONDARY }, notifyMsg) : null
-          )
-        : null,
-      h(
-        'div',
-        { style: ROW },
-        h(
-          'button',
-          {
-            type: 'button',
-            'data-action': 'reset-position',
-            onClick: function () {
-              writeSettings({ x: null, y: null })
-            },
-          },
-          t('position.reset')
-        )
-      )
-    )
+          h('output', null, size + ' px')),
+        h('div', { className: 'dp-item' },
+          h('div', { className: 'dp-head' }, h('span', { className: 'dp-caption' }, t('thresholds.label')),
+            button('reset-thresholds', 'thresholds.reset', () => writeSettings({ thresholds: DEFAULT_THRESHOLDS }))),
+          h('div', { className: 'dp-fields' }, ['full', 'anxious', 'critical'].map((field, i) =>
+            h('label', { key: field, className: 'dp-field' },
+              h('span', null, t('thresholds.' + field)),
+              h('input', { type: 'number', min: i + 1, max: 97 + i, value: thresholds[field],
+                'data-threshold': field, 'aria-label': t('thresholds.' + field),
+                onChange: event => updateThreshold(field, event.target.value) }), '%'))),
+          h('div', { className: 'dp-meter', 'aria-hidden': true },
+            [full, anxious - full, critical - anxious, 100 - critical].map((width, i) =>
+              h('span', { key: i, style: { flex: width, background: ['#46b99c','#6585ec','#e9ae50','#eb787c'][i] } }))),
+          h('span', { className: 'dp-note' }, t('thresholds.summary', {
+            calmMax: full - 1, full, fullMax: anxious - 1, anxious, anxiousMax: critical - 1, critical,
+          })))),
+      group('behavior', null,
+        ...Object.keys(behaviorDefaults).filter(key => key === 'basicMode' || !settings.basicMode)
+          .map(key => toggle(key, undefined, undefined, key === 'chatter' ? speech : null))),
+      group('placement', button('reset-position', 'position.reset', () => writeSettings({ x: null, y: null })),
+        toggle('passThrough'), toggle('snapToSurface')),
+      group('notifications', settings.notifyOnComplete && button('test-notify', 'notify.test',
+        () => sendTestNotification(t, setNotifyMsg)),
+        toggle('notifyOnComplete', 'notify.label', 'notify.hint'),
+        settings.notifyOnComplete && toggle('notifyWhenFocused', 'notify.whenFocused', null),
+        settings.notifyOnComplete && (snapshot.notifyOffline || snapshot.notifyError || notifyMsg) &&
+          h('div', { className: 'dp-item', role: 'status' },
+            [snapshot.notifyOffline && t('notify.offline'), snapshot.notifyError, notifyMsg].map((text, i) =>
+              text && h('span', { className: 'dp-note', key: i }, text)))))
   }
 }

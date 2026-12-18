@@ -1401,6 +1401,10 @@ const resetPosition = findAll(settingsTree, (n) => n.props && n.props['data-acti
 check('size slider is present and bounded up to 256', !!slider && slider.props.min === 32 && slider.props.max === 256,
   slider && JSON.stringify(slider.props))
 check('three custom threshold inputs are present', thresholdInputs.length === 3, String(thresholdInputs.length))
+check('all ten preferences are labelled keyboard switches', toggles.length === 10 &&
+  toggles.every(n => n.props.role === 'switch' && n.props['aria-label'] && !n.props.disabled))
+check('display, behavior, placement and notifications have separate groups',
+  findAll(settingsTree, n => n.props?.className === 'dp-group').length === 4)
 const settingToggle = name => toggles.find(n => n.props['data-setting'] === name)
 for (const key of ['passThrough', 'snapToSurface', 'notifyOnComplete', 'notifyWhenFocused', 'autonomous', 'nap', 'pointerReaction', 'animations', 'basicMode', 'chatter']) {
   check(key + ' default', settingToggle(key)?.props.checked === (!['basicMode', 'chatter'].includes(key)))
