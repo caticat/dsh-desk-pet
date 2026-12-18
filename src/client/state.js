@@ -52,6 +52,7 @@ function readSettings() {
     ...behaviorDefaults,
     passThrough: false,
     lines: {},
+    personalities: {},
     snapToSurface: true,
     notifyOnComplete: true,
     notifyWhenFocused: true,
@@ -66,6 +67,9 @@ function readSettings() {
     if (!raw) return next
     var parsed = JSON.parse(raw)
     if (!parsed || typeof parsed !== 'object') return next
+    for (const [id, value] of Object.entries(parsed.personalities || {})) {
+      if (SKIN_ID_RE.test(id) && ['playful', 'focused', 'quiet'].includes(value)) next.personalities[id] = value
+    }
     if (parsed.lines && typeof parsed.lines === 'object') {
       for (const [key, text] of Object.entries(parsed.lines)) {
         if (/^[a-z0-9][a-z0-9_-]{0,47}:(en|zh):[a-z-]+$/.test(key) && typeof text === 'string' && text.trim()) {

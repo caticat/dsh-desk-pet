@@ -248,6 +248,7 @@ var deskPet = (() => {
       ...behaviorDefaults,
       passThrough: false,
       lines: {},
+      personalities: {},
       snapToSurface: true,
       notifyOnComplete: true,
       notifyWhenFocused: true,
@@ -262,6 +263,9 @@ var deskPet = (() => {
       if (!raw) return next;
       var parsed = JSON.parse(raw);
       if (!parsed || typeof parsed !== "object") return next;
+      for (const [id, value] of Object.entries(parsed.personalities || {})) {
+        if (SKIN_ID_RE.test(id) && ["playful", "focused", "quiet"].includes(value)) next.personalities[id] = value;
+      }
       if (parsed.lines && typeof parsed.lines === "object") {
         for (const [key, text] of Object.entries(parsed.lines)) {
           if (/^[a-z0-9][a-z0-9_-]{0,47}:(en|zh):[a-z-]+$/.test(key) && typeof text === "string" && text.trim()) {
@@ -803,6 +807,8 @@ var deskPet = (() => {
     quiet: { hello: "I’m here.", petted: "Mm…", celebrating: "There we go.", waiting: "Still there?", "idle-full": "Tea time." }
   };
   function profileName(skin) {
+    const choices = store.get().settings.personalities;
+    if (skin && Object.hasOwn(choices, skin.id)) return choices[skin.id];
     return skin?.motion?.personality ?? (skin?.id === "sakiko" ? "quiet" : "playful");
   }
   function personality(skin) {
@@ -811,10 +817,10 @@ var deskPet = (() => {
   function usePastime(skin, enabled, session, ref, accent2, animated) {
     const [activity, setActivity] = React.useState(null);
     const previous = React.useRef(null);
+    const profile = personality(skin);
     React.useEffect(() => {
       setActivity(null);
       if (!enabled || !skin || !window.setTimeout) return;
-      const profile = personality(skin);
       const defaults = skin.id === "slime" ? ["stretch", "peek"] : profile.choices;
       const choices = (skin.motion?.pastimes || defaults).filter((key) => animated && (key === "peek" || key === "stretch") || skin.poses?.[key]?.body);
       if (!choices.length) return;
@@ -847,7 +853,7 @@ var deskPet = (() => {
         window.removeEventListener("keydown", reset);
         window.removeEventListener("pointerdown", reset, true);
       };
-    }, [enabled, skin, session, animated]);
+    }, [enabled, skin, session, animated, profile]);
     return enabled && activity?.skin === skin && activity?.session === session ? activity.key : null;
   }
   function preset(skin, event, lang) {
@@ -3855,6 +3861,27 @@ var deskPet = (() => {
           group(
             "behavior",
             null,
+            !settings.basicMode && h(
+              "label",
+              { className: "dp-item dp-head" },
+              h("span", { className: "dp-caption" }, t("profile.title")),
+              h("select", {
+                "data-action": "personality",
+                style: { ...NUM_INPUT, width: "auto", minHeight: 30 },
+                value: Object.hasOwn(settings.personalities, settings.skin) ? settings.personalities[settings.skin] : "auto",
+                onChange: (event) => {
+                  const personalities = { ...settings.personalities };
+                  if (event.target.value === "auto") delete personalities[settings.skin];
+                  else personalities[settings.skin] = event.target.value;
+                  writeSettings({ personalities });
+                }
+              }, ["auto", "playful", "focused", "quiet"].map((value) => h("option", { key: value, value }, t("profile." + value)))),
+              h(
+                "span",
+                { className: "dp-note", style: { width: "100%" } },
+                t("profile.hint", { name: skinText(currentSkin?.name) || settings.skin })
+              )
+            ),
             ...Object.keys(behaviorDefaults).filter((key) => key === "basicMode" || !settings.basicMode).map((key) => toggle(key, void 0, void 0, key === "chatter" ? speech : null))
           ),
           group(
@@ -3886,6 +3913,12 @@ var deskPet = (() => {
   // src/client/locale.js
   var NS = "dsh-desk-pet";
   var EN = {
+    "profile.title": "Personality",
+    "profile.auto": "Skin default",
+    "profile.playful": "Playful",
+    "profile.focused": "Focused",
+    "profile.quiet": "Quiet",
+    "profile.hint": "Changes idle timing and preset lines for {name}. Custom phrases take priority.",
     "skin.preferences": "Settings",
     "lines.title": "View and edit phrases",
     "lines.hint": "Saved locally for this pet and language. Clear a field to use the preset. Up to 32 characters.",
@@ -4032,6 +4065,12 @@ var deskPet = (() => {
     "section.title": "Desk Pet"
   };
   var ZH = {
+    "profile.title": "角色性格",
+    "profile.auto": "跟随皮肤",
+    "profile.playful": "活泼",
+    "profile.focused": "专注",
+    "profile.quiet": "安静",
+    "profile.hint": "调整{name}的空闲节奏和预设台词，自定义台词优先。",
     "skin.preferences": "桌宠设置",
     "lines.title": "查看和编辑台词",
     "lines.hint": "按角色和语言自动保存在本机。每句最多 32 个字符，清空可恢复预设。",

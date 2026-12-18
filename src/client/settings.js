@@ -384,6 +384,19 @@ export function makeSettingsSection(t, subscribeLocale) {
               calmMax: full - 1, full, fullMax: anxious - 1, anxious, anxiousMax: critical - 1, critical,
             })))),
         group('behavior', null,
+          !settings.basicMode && h('label', { className: 'dp-item dp-head' },
+            h('span', { className: 'dp-caption' }, t('profile.title')),
+            h('select', { 'data-action': 'personality', style: { ...NUM_INPUT, width: 'auto', minHeight: 30 },
+              value: Object.hasOwn(settings.personalities, settings.skin) ? settings.personalities[settings.skin] : 'auto',
+              onChange: event => {
+                const personalities = { ...settings.personalities }
+                if (event.target.value === 'auto') delete personalities[settings.skin]
+                else personalities[settings.skin] = event.target.value
+                writeSettings({ personalities })
+              } }, ['auto', 'playful', 'focused', 'quiet'].map(value =>
+                h('option', { key: value, value }, t('profile.' + value)))),
+            h('span', { className: 'dp-note', style: { width: '100%' } },
+              t('profile.hint', { name: skinText(currentSkin?.name) || settings.skin }))),
           ...Object.keys(behaviorDefaults).filter(key => key === 'basicMode' || !settings.basicMode)
             .map(key => toggle(key, undefined, undefined, key === 'chatter' ? speech : null))),
         group('placement', button('reset-position', 'position.reset', () => writeSettings({ x: null, y: null })),

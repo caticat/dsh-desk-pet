@@ -3,6 +3,12 @@ import { actions } from '../../actions.js'
 var NS = 'dsh-desk-pet'
 
 var EN = {
+  'profile.title': "Personality",
+  'profile.auto': "Skin default",
+  'profile.playful': "Playful",
+  'profile.focused': "Focused",
+  'profile.quiet': "Quiet",
+  'profile.hint': "Changes idle timing and preset lines for {name}. Custom phrases take priority.",
   'skin.preferences': 'Settings',
   'lines.title': 'View and edit phrases',
   'lines.hint': 'Saved locally for this pet and language. Clear a field to use the preset. Up to 32 characters.',
@@ -138,6 +144,12 @@ var EN = {
 }
 
 var ZH = {
+  'profile.title': "角色性格",
+  'profile.auto': "跟随皮肤",
+  'profile.playful': "活泼",
+  'profile.focused': "专注",
+  'profile.quiet': "安静",
+  'profile.hint': "调整{name}的空闲节奏和预设台词，自定义台词优先。",
   'skin.preferences': '桌宠设置',
   'lines.title': '查看和编辑台词',
   'lines.hint': '按角色和语言自动保存在本机。每句最多 32 个字符，清空可恢复预设。',

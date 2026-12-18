@@ -20,6 +20,8 @@ const voices = {
 }
 
 function profileName(skin) {
+  const choices = store.get().settings.personalities
+  if (skin && Object.hasOwn(choices, skin.id)) return choices[skin.id]
   return skin?.motion?.personality ?? (skin?.id === 'sakiko' ? 'quiet' : 'playful')
 }
 
@@ -31,10 +33,10 @@ export function personality(skin) {
 export function usePastime(skin, enabled, session, ref, accent, animated) {
   const [activity, setActivity] = React.useState(null)
   const previous = React.useRef(null)
+  const profile = personality(skin)
   React.useEffect(() => {
     setActivity(null)
     if (!enabled || !skin || !window.setTimeout) return
-    const profile = personality(skin)
     const defaults = skin.id === 'slime' ? ['stretch', 'peek'] : profile.choices
     const choices = (skin.motion?.pastimes || defaults).filter(key =>
       animated && (key === 'peek' || key === 'stretch') || skin.poses?.[key]?.body)
@@ -68,7 +70,7 @@ export function usePastime(skin, enabled, session, ref, accent, animated) {
       window.removeEventListener('keydown', reset)
       window.removeEventListener('pointerdown', reset, true)
     }
-  }, [enabled, skin, session, animated])
+  }, [enabled, skin, session, animated, profile])
   return enabled && activity?.skin === skin && activity?.session === session ? activity.key : null
 }
 
