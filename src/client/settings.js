@@ -1,4 +1,5 @@
 import { settingsCSS } from './settings-style.js'
+import { LineEditor } from './line-editor.js'
 import { Speech } from './personality.js'
 import { PosePreview } from './preview.js'
 import { required as BASE_POSES, optionalPoses as EXTRA_POSES } from '../../actions.js'
@@ -73,7 +74,7 @@ function SkinPreview(props) {
 function SkinPicker(props) {
   var t = props.t
   var snapshot = useSkins()
-  var tab = React.useState('installed')
+  var tab = props.tab
   var notice = React.useState('')
   var refresh = React.useState(0)
   var installed = snapshot.list || BUILTIN_SKINS
@@ -254,17 +255,17 @@ function SkinPicker(props) {
   }
 
   return h('div', { style: STACK },
-    h('div', { className: 'dp-head' },
-      heading('skin', t('skin.label')),
-      tab[0] !== 'import' ? action(t(snapshot.refreshing ? 'skin.loading' : 'skin.refresh'), 'refresh-skins',
-        () => show(tab[0], true)) : null),
     h('div', { className: 'dp-tabs', role: 'group', 'aria-label': t('skin.label') },
-      ['installed', 'store', 'import'].map(key =>
+      ['installed', 'store', 'import', 'preferences'].map(key =>
         h('button', { key, type: 'button', 'aria-pressed': key === tab[0], 'data-action': 'tab-' + key,
           disabled: !!busy, onClick: () => show(key, false) },
         t('skin.' + key) + (key === 'store' && updates.length ? ' (' + updates.length + ')' : '')))),
-    tab[0] === 'installed' ? installedPanel() : tab[0] === 'store' ? storePanel() : importPanel(),
-    snapshot.error ? h('span', { style: SECONDARY }, t('skin.offline')) : null,
+    tab[0] !== 'preferences' && h('div', { className: 'dp-head' },
+      heading('skin', t(tab[0] === 'installed' ? 'skin.label' : 'skin.' + tab[0])),
+      tab[0] !== 'import' && action(t(snapshot.refreshing ? 'skin.loading' : 'skin.refresh'), 'refresh-skins',
+        () => show(tab[0], true))),
+    tab[0] === 'preferences' ? null : tab[0] === 'installed' ? installedPanel() : tab[0] === 'store' ? storePanel() : importPanel(),
+    tab[0] !== 'preferences' && snapshot.error ? h('span', { style: SECONDARY }, t('skin.offline')) : null,
     notice[0] ? h('span', { role: 'status', style: SECONDARY }, notice[0]) : null
   )
 }
@@ -272,6 +273,7 @@ function SkinPicker(props) {
 export function makeSettingsSection(t, subscribeLocale) {
   return function PetSettings() {
     var snapshot = useSnapshot()
+    const tab = React.useState('installed')
     function testSpeech() {
       store.put({ speechTest: { until: Date.now() + 3400 } })
     }
@@ -344,51 +346,55 @@ export function makeSettingsSection(t, subscribeLocale) {
         h('div', { className: 'dp-head' }, heading(key, t('group.' + key)), action),
         h('div', { className: 'dp-panel' }, ...items))
     }
-    const speech = behavior(settings, 'chatter') && h('div', { className: 'dp-actions', role: 'status' },
-      button('test-speech', 'chatter.test', testSpeech),
-      h(Speech, { inline: true, skin: skinMeta(settings.skin), sample: snapshot.speechTest }))
+    const currentSkin = skinMeta(settings.skin)
+    const speech = h('div', null,
+      behavior(settings, 'chatter') && h('div', { className: 'dp-actions', role: 'status' },
+        button('test-speech', 'chatter.test', testSpeech),
+        h(Speech, { inline: true, skin: currentSkin, sample: snapshot.speechTest })),
+      h(LineEditor, { key: settings.skin, skin: currentSkin, name: skinText(currentSkin?.name) || settings.skin, settings, t }))
     const { full, anxious, critical } = thresholds
     return h('div', { className: 'dpet-settings' },
       h('style', null, settingsCSS),
-      h(SkinPicker, { t, current: normalizeSkin(settings.skin) }),
-      group('display', null,
-        h('label', { className: 'dp-item dp-size' },
-          h('span', { className: 'dp-caption' }, t('size.label')),
-          h('input', { type: 'range', min: SIZE_MIN, max: SIZE_MAX, step: 4, value: size,
-            'aria-label': t('size.label'), 'aria-valuetext': size + ' px',
-            onChange: event => {
-              const next = clampSize(Number(event.target.value))
-              setSize(next)
-              writeSettings({ size: next })
-            } }),
-          h('output', null, size + ' px')),
-        h('div', { className: 'dp-item' },
-          h('div', { className: 'dp-head' }, h('span', { className: 'dp-caption' }, t('thresholds.label')),
-            button('reset-thresholds', 'thresholds.reset', () => writeSettings({ thresholds: DEFAULT_THRESHOLDS }))),
-          h('div', { className: 'dp-fields' }, ['full', 'anxious', 'critical'].map((field, i) =>
-            h('label', { key: field, className: 'dp-field' },
-              h('span', null, t('thresholds.' + field)),
-              h('input', { type: 'number', min: i + 1, max: 97 + i, value: thresholds[field],
-                'data-threshold': field, 'aria-label': t('thresholds.' + field),
-                onChange: event => updateThreshold(field, event.target.value) }), '%'))),
-          h('div', { className: 'dp-meter', 'aria-hidden': true },
-            [full, anxious - full, critical - anxious, 100 - critical].map((width, i) =>
-              h('span', { key: i, style: { flex: width, background: ['#46b99c','#6585ec','#e9ae50','#eb787c'][i] } }))),
-          h('span', { className: 'dp-note' }, t('thresholds.summary', {
-            calmMax: full - 1, full, fullMax: anxious - 1, anxious, anxiousMax: critical - 1, critical,
-          })))),
-      group('behavior', null,
-        ...Object.keys(behaviorDefaults).filter(key => key === 'basicMode' || !settings.basicMode)
-          .map(key => toggle(key, undefined, undefined, key === 'chatter' ? speech : null))),
-      group('placement', button('reset-position', 'position.reset', () => writeSettings({ x: null, y: null })),
-        toggle('passThrough'), toggle('snapToSurface')),
-      group('notifications', settings.notifyOnComplete && button('test-notify', 'notify.test',
-        () => sendTestNotification(t, setNotifyMsg)),
-        toggle('notifyOnComplete', 'notify.label', 'notify.hint'),
-        settings.notifyOnComplete && toggle('notifyWhenFocused', 'notify.whenFocused', null),
-        settings.notifyOnComplete && (snapshot.notifyOffline || snapshot.notifyError || notifyMsg) &&
-          h('div', { className: 'dp-item', role: 'status' },
-            [snapshot.notifyOffline && t('notify.offline'), snapshot.notifyError, notifyMsg].map((text, i) =>
-              text && h('span', { className: 'dp-note', key: i }, text)))))
+      h(SkinPicker, { t, tab, current: normalizeSkin(settings.skin) }),
+      tab[0] === 'preferences' && h('div', { className: 'dp-settings-body' },
+        group('display', null,
+          h('label', { className: 'dp-item dp-size' },
+            h('span', { className: 'dp-caption' }, t('size.label')),
+            h('input', { type: 'range', min: SIZE_MIN, max: SIZE_MAX, step: 4, value: size,
+              'aria-label': t('size.label'), 'aria-valuetext': size + ' px',
+              onChange: event => {
+                const next = clampSize(Number(event.target.value))
+                setSize(next)
+                writeSettings({ size: next })
+              } }),
+            h('output', null, size + ' px')),
+          h('div', { className: 'dp-item' },
+            h('div', { className: 'dp-head' }, h('span', { className: 'dp-caption' }, t('thresholds.label')),
+              button('reset-thresholds', 'thresholds.reset', () => writeSettings({ thresholds: DEFAULT_THRESHOLDS }))),
+            h('div', { className: 'dp-fields' }, ['full', 'anxious', 'critical'].map((field, i) =>
+              h('label', { key: field, className: 'dp-field' },
+                h('span', null, t('thresholds.' + field)),
+                h('input', { type: 'number', min: i + 1, max: 97 + i, value: thresholds[field],
+                  'data-threshold': field, 'aria-label': t('thresholds.' + field),
+                  onChange: event => updateThreshold(field, event.target.value) }), '%'))),
+            h('div', { className: 'dp-meter', 'aria-hidden': true },
+              [full, anxious - full, critical - anxious, 100 - critical].map((width, i) =>
+                h('span', { key: i, style: { flex: width, background: ['#46b99c','#6585ec','#e9ae50','#eb787c'][i] } }))),
+            h('span', { className: 'dp-note' }, t('thresholds.summary', {
+              calmMax: full - 1, full, fullMax: anxious - 1, anxious, anxiousMax: critical - 1, critical,
+            })))),
+        group('behavior', null,
+          ...Object.keys(behaviorDefaults).filter(key => key === 'basicMode' || !settings.basicMode)
+            .map(key => toggle(key, undefined, undefined, key === 'chatter' ? speech : null))),
+        group('placement', button('reset-position', 'position.reset', () => writeSettings({ x: null, y: null })),
+          toggle('passThrough'), toggle('snapToSurface')),
+        group('notifications', settings.notifyOnComplete && button('test-notify', 'notify.test',
+          () => sendTestNotification(t, setNotifyMsg)),
+          toggle('notifyOnComplete', 'notify.label', 'notify.hint'),
+          settings.notifyOnComplete && toggle('notifyWhenFocused', 'notify.whenFocused', null),
+          settings.notifyOnComplete && (snapshot.notifyOffline || snapshot.notifyError || notifyMsg) &&
+            h('div', { className: 'dp-item', role: 'status' },
+              [snapshot.notifyOffline && t('notify.offline'), snapshot.notifyError, notifyMsg].map((text, i) =>
+                text && h('span', { className: 'dp-note', key: i }, text))))))
   }
 }

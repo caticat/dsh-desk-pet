@@ -3,6 +3,13 @@ import { actions } from '../../actions.js'
 var NS = 'dsh-desk-pet'
 
 var EN = {
+  'skin.preferences': 'Settings',
+  'lines.title': 'View and edit phrases',
+  'lines.hint': 'Saved locally for this pet and language. Clear a field to use the preset. Up to 32 characters.',
+  'lines.reset': 'Restore presets',
+  'lines.hello': 'Greeting', 'lines.peek': 'Peek', 'lines.stretch': 'Stretch',
+  'lines.language': 'Phrase language', 'lines.preview': 'Preview',
+  'lines.idle': 'Idle activities', 'lines.interaction': 'Interactions',
   'group.display': 'Size and context',
   'group.behavior': 'Pet behavior',
   'group.placement': 'Position and controls',
@@ -131,6 +138,13 @@ var EN = {
 }
 
 var ZH = {
+  'skin.preferences': '桌宠设置',
+  'lines.title': '查看和编辑台词',
+  'lines.hint': '按角色和语言自动保存在本机。每句最多 32 个字符，清空可恢复预设。',
+  'lines.reset': '恢复预设',
+  'lines.hello': '问候', 'lines.peek': '探头', 'lines.stretch': '伸懒腰',
+  'lines.language': '台词语言', 'lines.preview': '预览',
+  'lines.idle': '空闲活动', 'lines.interaction': '互动反馈',
   'group.display': '显示与状态',
   'group.behavior': '行为与互动',
   'group.placement': '位置与操作',
@@ -181,7 +195,7 @@ var ZH = {
   'autonomous.hint': '空闲时偶尔做喜欢的事。工作时自动停止。',
   'chatter.label': '角色气泡',
   'chatter.test': '测试气泡',
-  'chatter.hint': '摸头或任务有进展时显示内置短句，空闲时每 45 秒最多一次。',
+  'chatter.hint': '摸头、等待确认或任务结束时显示台词，空闲时每 45 秒最多一次。',
   'preview.open': '动作预览', 'preview.close': '收起预览',
   'preview.prev': '上一个动作', 'preview.next': '下一个动作', 'preview.fallback': '此动作使用',
   'meta.title': '大肥鱼桌宠',

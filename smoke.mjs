@@ -381,7 +381,7 @@ function styleOf(node) {
 console.log('module loading')
 const env = makeEnv()
 env.React = makeReact()
-const plugin = loadPlugin(env)
+const plugin = loadPlugin(env, { passThrough: true })
 
 check('registers under its package name', env.moduleId === 'dsh-desk-pet', env.moduleId)
 check('declares slots injection', Array.isArray(plugin.inject) && plugin.inject.indexOf('slots') >= 0)
@@ -410,7 +410,7 @@ let tree = Pet.render({})
 let pet = petOf(tree)
 check('pet renders', !!pet)
 check('overlay wrapper is click-through', styleOf(tree).pointerEvents === 'none', styleOf(tree).pointerEvents)
-check('pet starts click-through', styleOf(pet).pointerEvents === 'none', styleOf(pet).pointerEvents)
+check('stored mouse-through stays enabled', styleOf(pet).pointerEvents === 'none', styleOf(pet).pointerEvents)
 
 // Measure against a fixed rectangle so hover has something to test.
 const rect = { left: 1000, top: 600, right: 1056, bottom: 656, width: 56, height: 56 }
@@ -492,7 +492,7 @@ console.log('mouse-through turned off')
 
 const envOff = makeEnv()
 envOff.React = makeReact()
-const pluginOff = loadPlugin(envOff, { passThrough: false, size: 72, x: null, y: null })
+const pluginOff = loadPlugin(envOff, { size: 72, x: null, y: null })
 const appliedOff = applyPlugin(pluginOff, envOff, makeSessions())
 const PetOff = prepare(appliedOff.registrations.find((r) => r.id === 'pet').component)
 let treeOff = PetOff.render({})
@@ -1391,6 +1391,11 @@ globalThis.document = env.document
 console.log('')
 console.log('settings surface')
 
+function chooseTab(panel, key) {
+  const tree = expand(panel.render({}))
+  findAll(tree, n => n.props?.['data-action'] === 'tab-' + key)[0].props.onClick()
+}
+chooseTab(Settings, 'preferences')
 const settingsTree = Settings.render({})
 const slider = findAll(settingsTree, (n) => n.props && n.props.type === 'range')[0]
 const thresholdInputs = findAll(settingsTree, (n) => n.props && n.props.type === 'number')
@@ -1508,12 +1513,12 @@ check('size clamps to the maximum (256)', clamped.size === 256, JSON.stringify(c
   const content = () => JSON.stringify(expand(ui.render({})))
   local.document.documentElement = { lang: 'zh' }
   check('English DSH overrides Chinese browser for names and controls',
-    content().includes('Pixel Whale Maid') && content().includes('Basic mode'))
+    content().includes('Pixel Whale Maid') && content().includes('Settings'))
   language = 'zh-CN'
   local.document.documentElement.lang = 'en'
   changed()
   check('live language change updates labels and skin names together',
-    content().includes('像素大肥鱼') && content().includes('基础模式'))
+    content().includes('像素大肥鱼') && content().includes('桌宠设置'))
   check('activates cleanly under strict Cordis proxy without uninjected service reads',
     threw === null && regs.some((r) => r.name === 'shell.overlay' && r.id === 'pet'),
     threw ? threw.message : JSON.stringify(regs.map((r) => r.name)))
@@ -1527,6 +1532,7 @@ console.log('skin registry')
 {
   // The built-in list is available before any Host response arrives, so the pet
   // never renders an empty picker while the skin route is still in flight.
+  chooseTab(Settings, 'installed')
   const skinsTree = expand(Settings.render({}))
   const cards = findAll(skinsTree, (n) => n.props && n.props['data-skin'] !== undefined && n.props.onClick)
   const ids = cards.map((n) => n.props['data-skin'])
@@ -1660,6 +1666,23 @@ console.log('optional skin download')
   const current = () => local.window.__DSH_DESK_PET__.settings().skin
   render()
   await tick()
+  check('skin selection has no general preferences', !action('reset-position'))
+  action('tab-preferences').props.onClick()
+  check('settings tab isolates general controls', !!action('reset-position') && !action('preview-toggle'))
+  const line = key => findAll(render(), n => n.props?.['data-line'] === key)[0]
+  check('mouse-through defaults off', !findAll(render(), n => n.props?.['data-setting'] === 'passThrough')[0].props.checked)
+  check('phrases can be viewed when speech is off', !!line('hello')?.props.placeholder)
+  action('line-language').props.onChange({ target: { value: 'zh' } })
+  line('hello').props.onChange({ target: { value: '你好！' } })
+  action('line-language').props.onChange({ target: { value: 'en' } })
+  check('English and Chinese overrides are separate', !line('hello').props.value && line('hello').props.placeholder === 'Here I am!')
+  action('line-language').props.onChange({ target: { value: 'zh' } })
+  check('custom phrase persists locally', line('hello').props.value === '你好！' && JSON.parse(local.storage.get('dsh-desk-pet.settings')).lines['whale:zh:hello'] === '你好！')
+  check('diagnostics omit custom pet text', !local.window.__DSH_DESK_PET__.settings().lines)
+  action('reset-lines').props.onClick()
+  check('reset returns to the preset', !line('hello').props.value)
+  action('tab-installed').props.onClick()
+  await tick()
   action('preview-toggle').props.onClick()
   const options = findAll(action('preview-pose'), n => n.type === 'option')
   check('preview lists every action', options.length === 16)
@@ -1680,6 +1703,7 @@ console.log('optional skin download')
   action('preview-toggle').props.onClick()
   check('only installed pets appear initially', !action('download-skin') && !action('remove-skin'))
   action('tab-import').props.onClick()
+  check('import hides settings', !action('reset-position'))
   check('local import offers folder and ZIP pickers', !!action('import-folder') && !!action('import-zip'))
   check('local import offers single image and offline ZIP sample', !!action('import-image') &&
     findAll(render(), n => n.props?.download === 'my-pet.zip').length === 1)
@@ -1695,6 +1719,7 @@ console.log('optional skin download')
   const card = findAll(render(), n => n.props?.['data-catalog-skin'] === 'sakiko')[0]
   const controls = findAll(card, n => n.type === 'label' || n.props?.onClick || n.props?.onChange)
   const button = controls[0]
+  check('store hides settings', !action('reset-position'))
   check('catalog is passive on startup', downloads === 0 && current() === 'whale')
   check('only a dedicated button can download, never the preview or card',
     card?.type === 'div' && controls.length === 1 && button.type === 'button' &&
@@ -1796,6 +1821,7 @@ console.log('extended pet actions')
   send('turn/end', { reason: { kind: 'completed' } }, 'replace')
   expect('idle-calm', 'history never triggers celebration')
   const preferences = prepare(app.registrations.find(r => r.slot === 'settings.section').component)
+  chooseTab(preferences, 'preferences')
   const setting = key => findAll(preferences.render({}), n => n.props?.['data-setting'] === key)[0]
   function toggleOption(key, checked) {
     setting(key).props.onChange({ target: { checked } })
@@ -2093,6 +2119,7 @@ console.log('completion notifications')
       JSON.stringify({ openedSessions, revealedCalls }))
 
     const panel = prepare(regs.find(r => r.meta.name === 'settings.section').component)
+    chooseTab(panel, 'preferences')
     const toggle = findAll(panel.render({}), n => n.props && n.props['data-setting'] === 'notifyOnComplete')[0]
     toggle.props.onChange({ target: { checked: false } })
     pollFn()

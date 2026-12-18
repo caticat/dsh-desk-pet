@@ -46,7 +46,9 @@ export default {
           return rect ? { top: Math.round(rect.top), left: Math.round(rect.left), w: Math.round(rect.width), h: Math.round(rect.height) } : null
         },
         settings: function () {
-          return Object.assign({}, store.get().settings)
+          const visible = Object.assign({}, store.get().settings)
+          delete visible.lines
+          return visible
         },
       }
       try {

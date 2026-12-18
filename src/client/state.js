@@ -50,7 +50,8 @@ export function behavior(settings, key) {
 function readSettings() {
   var next = {
     ...behaviorDefaults,
-    passThrough: true,
+    passThrough: false,
+    lines: {},
     snapToSurface: true,
     notifyOnComplete: true,
     notifyWhenFocused: true,
@@ -65,6 +66,13 @@ function readSettings() {
     if (!raw) return next
     var parsed = JSON.parse(raw)
     if (!parsed || typeof parsed !== 'object') return next
+    if (parsed.lines && typeof parsed.lines === 'object') {
+      for (const [key, text] of Object.entries(parsed.lines)) {
+        if (/^[a-z0-9][a-z0-9_-]{0,47}:(en|zh):[a-z-]+$/.test(key) && typeof text === 'string' && text.trim()) {
+          next.lines[key] = text.slice(0, 32)
+        }
+      }
+    }
     // Older versions grouped pointer reactions with idle activities.
     if (parsed.autonomous === false) next.pointerReaction = false
     for (const key of Object.keys(behaviorDefaults)) {

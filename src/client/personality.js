@@ -1,3 +1,4 @@
+import { store } from './state.js'
 import { React, h, services } from './runtime.js'
 
 const profiles = {
@@ -71,14 +72,20 @@ export function usePastime(skin, enabled, session, ref, accent, animated) {
   return enabled && activity?.skin === skin && activity?.session === session ? activity.key : null
 }
 
-function phrase(skin, event) {
-  if (services.language?.() === 'en') return voices[profileName(skin)][event] || english[event]
+export function preset(skin, event, lang) {
+  if (lang === 'en') return voices[profileName(skin)][event] || english[event]
   return personality(skin).phrases[event] || common[event]
 }
 
-function Bubble({ text, style }) {
+function phrase(skin, event) {
+  const lang = services.language()
+  const settings = store.get().settings
+  return settings.lines[settings.skin + ':' + lang + ':' + event]?.trim() || preset(skin, event, lang)
+}
+
+export function Bubble({ text, style }) {
   return h('span', { className: 'dsh-desk-pet__speech', style: {
-    display: 'inline-block', whiteSpace: 'nowrap', padding: '5px 10px', borderRadius: '12px',
+    display: 'inline-block', whiteSpace: 'normal', overflowWrap: 'anywhere', maxWidth: 'min(176px, 95vw)', width: 'max-content', boxSizing: 'border-box', padding: '5px 10px', borderRadius: '12px',
     fontSize: '13px', lineHeight: '20px', color: '#273757', background: '#fff',
     border: '1px solid #c7d2e7', boxShadow: '0 2px 9px #182b5024', ...style,
   } }, text)
@@ -114,6 +121,6 @@ export function Speech({ skin, event, idle, token, sample, x, y, size, inline, d
   const center = Math.max(88, Math.min(window.innerWidth - 88, x + size / 2))
   return h(Bubble, { text: line.text, style: {
     position: 'absolute', left: center - x, transform: 'translateX(-50%)',
-    ...(y < 40 ? { top: '100%' } : { bottom: '100%' }), pointerEvents: 'none',
+    ...(y < 100 ? { top: '100%' } : { bottom: '100%' }), pointerEvents: 'none',
   } })
 }

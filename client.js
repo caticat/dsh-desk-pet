@@ -246,7 +246,8 @@ var deskPet = (() => {
   function readSettings() {
     var next = {
       ...behaviorDefaults,
-      passThrough: true,
+      passThrough: false,
+      lines: {},
       snapToSurface: true,
       notifyOnComplete: true,
       notifyWhenFocused: true,
@@ -261,6 +262,13 @@ var deskPet = (() => {
       if (!raw) return next;
       var parsed = JSON.parse(raw);
       if (!parsed || typeof parsed !== "object") return next;
+      if (parsed.lines && typeof parsed.lines === "object") {
+        for (const [key, text] of Object.entries(parsed.lines)) {
+          if (/^[a-z0-9][a-z0-9_-]{0,47}:(en|zh):[a-z-]+$/.test(key) && typeof text === "string" && text.trim()) {
+            next.lines[key] = text.slice(0, 32);
+          }
+        }
+      }
       if (parsed.autonomous === false) next.pointerReaction = false;
       for (const key of Object.keys(behaviorDefaults)) {
         if (typeof parsed[key] === "boolean") next[key] = parsed[key];
@@ -842,14 +850,23 @@ var deskPet = (() => {
     }, [enabled, skin, session, animated]);
     return enabled && activity?.skin === skin && activity?.session === session ? activity.key : null;
   }
-  function phrase(skin, event) {
-    if (services.language?.() === "en") return voices[profileName(skin)][event] || english[event];
+  function preset(skin, event, lang) {
+    if (lang === "en") return voices[profileName(skin)][event] || english[event];
     return personality(skin).phrases[event] || common[event];
+  }
+  function phrase(skin, event) {
+    const lang = services.language();
+    const settings = store.get().settings;
+    return settings.lines[settings.skin + ":" + lang + ":" + event]?.trim() || preset(skin, event, lang);
   }
   function Bubble({ text, style }) {
     return h("span", { className: "dsh-desk-pet__speech", style: {
       display: "inline-block",
-      whiteSpace: "nowrap",
+      whiteSpace: "normal",
+      overflowWrap: "anywhere",
+      maxWidth: "min(176px, 95vw)",
+      width: "max-content",
+      boxSizing: "border-box",
       padding: "5px 10px",
       borderRadius: "12px",
       fontSize: "13px",
@@ -891,7 +908,7 @@ var deskPet = (() => {
       position: "absolute",
       left: center - x,
       transform: "translateX(-50%)",
-      ...y < 40 ? { top: "100%" } : { bottom: "100%" },
+      ...y < 100 ? { top: "100%" } : { bottom: "100%" },
       pointerEvents: "none"
     } });
   }
@@ -2621,6 +2638,16 @@ var deskPet = (() => {
   width:100%; max-width:680px; container-type:inline-size; padding:2px 2px 24px;
   display:grid; grid-template-columns:minmax(0,1fr); gap:18px;
 }
+.dpet-settings .dp-settings-body {display:grid;gap:18px;grid-template-columns:minmax(0,1fr)}
+.dpet-settings .dp-lines {margin-top:10px;font-size:13px}
+.dpet-settings .dp-lines summary {cursor:pointer;color:var(--accent);font-weight:500}
+.dpet-settings .dp-lines .dp-head {margin-top:12px}
+.dpet-settings .dp-line {display:grid;grid-template-columns:minmax(54px,20%) 1fr auto;gap:6px;align-items:center;margin:6px 0}
+.dpet-settings .dp-line input,.dpet-settings .dp-lines select {min-width:0;padding:6px 8px;border-radius:7px;color:inherit;background:var(--surface);border:1px solid var(--rule);font:inherit}
+.dpet-settings .dp-line input::placeholder {color:var(--muted);opacity:1}
+.dpet-settings .dp-line button {padding:3px 7px}
+.dpet-settings .dp-line label {font-size:12px;overflow-wrap:anywhere}
+.dpet-settings .dp-example {display:flex;justify-content:center;align-items:center;background:var(--soft);border-radius:10px;padding:10px;margin:6px 0}
 .dpet-settings,.dpet-settings * {box-sizing:border-box}
 .dpet-settings :is(button,input,select,a):focus-visible {outline:2px solid var(--accent);outline-offset:2px}
 .dpet-settings button,.dpet-settings a[download] {
@@ -2695,6 +2722,92 @@ var deskPet = (() => {
 @media (prefers-reduced-motion:reduce) {.dpet-settings *,.dpet-settings *::before{transition:none!important}}
 @media (forced-colors:active) {.dpet-settings input[role="switch"]{appearance:auto;padding:0}.dpet-settings input[role="switch"]::before{display:none}}
 `;
+
+  // src/client/line-editor.js
+  function LineEditor({ skin, name, settings, t }) {
+    const [language, setLanguage] = React.useState("");
+    const [example, setExample] = React.useState("");
+    const lang = language || services.language();
+    const prefix = settings.skin + ":" + lang + ":";
+    const custom = (key) => settings.lines[prefix + key] || "";
+    const defaults = skin?.id === "slime" ? ["stretch", "peek"] : personality(skin).choices;
+    const idle = (skin?.motion?.pastimes || defaults).filter((key) => key === "stretch" || key === "peek" || skin?.poses?.[key]?.body);
+    const modified = Object.keys(settings.lines).some((key) => key.startsWith(prefix));
+    function change(key, value) {
+      const lines = { ...settings.lines };
+      if (value.trim()) lines[prefix + key] = value.slice(0, 32);
+      else delete lines[prefix + key];
+      writeSettings({ lines });
+    }
+    function row(key) {
+      const title = t((["hello", "peek", "stretch"].includes(key) ? "lines." : "pose.") + key);
+      const id = "dpet-line-" + key;
+      return h(
+        "div",
+        { key },
+        h(
+          "div",
+          { className: "dp-line" },
+          h("label", { htmlFor: id }, title),
+          h("input", {
+            id,
+            type: "text",
+            lang,
+            maxLength: 32,
+            "data-line": key,
+            placeholder: preset(skin, key, lang),
+            value: custom(key),
+            onChange: (event) => change(key, event.target.value)
+          }),
+          h("button", {
+            type: "button",
+            "data-preview-line": key,
+            "aria-pressed": example === key,
+            "aria-label": t("lines.preview") + " · " + title,
+            onClick: () => setExample(example === key ? "" : key)
+          }, t("lines.preview"))
+        ),
+        example === key && h(
+          "div",
+          { className: "dp-example", role: "status", lang },
+          h(Bubble, { text: custom(key).trim() || preset(skin, key, lang) })
+        )
+      );
+    }
+    return h(
+      "details",
+      { className: "dp-lines" },
+      h("summary", null, t("lines.title") + " · " + name),
+      h("span", { className: "dp-note" }, t("lines.hint")),
+      h(
+        "div",
+        { className: "dp-head" },
+        h(
+          "select",
+          {
+            value: lang,
+            "aria-label": t("lines.language"),
+            "data-action": "line-language",
+            onChange: (event) => setLanguage(event.target.value)
+          },
+          h("option", { value: "zh" }, "中文"),
+          h("option", { value: "en" }, "English")
+        ),
+        h("button", {
+          type: "button",
+          "data-action": "reset-lines",
+          disabled: !modified,
+          onClick: () => writeSettings({ lines: Object.fromEntries(
+            Object.entries(settings.lines).filter(([key]) => !key.startsWith(prefix))
+          ) })
+        }, t("lines.reset"))
+      ),
+      h("div", { className: "dp-note" }, t("lines.interaction")),
+      ["hello", "petted", "waiting", "celebrating", "error"].map(row),
+      idle.length > 0 && h("div", { className: "dp-note" }, t("lines.idle")),
+      idle.map(row)
+    );
+  }
 
   // src/client/preview.js
   function PosePreview({ skins, current, t }) {
@@ -3241,7 +3354,7 @@ var deskPet = (() => {
   function SkinPicker(props) {
     var t = props.t;
     var snapshot = useSkins();
-    var tab = React.useState("installed");
+    var tab = props.tab;
     var notice = React.useState("");
     var refresh = React.useState(0);
     var installed = snapshot.list || BUILTIN_SKINS;
@@ -3535,18 +3648,8 @@ var deskPet = (() => {
       { style: STACK },
       h(
         "div",
-        { className: "dp-head" },
-        heading("skin", t("skin.label")),
-        tab[0] !== "import" ? action(
-          t(snapshot.refreshing ? "skin.loading" : "skin.refresh"),
-          "refresh-skins",
-          () => show(tab[0], true)
-        ) : null
-      ),
-      h(
-        "div",
         { className: "dp-tabs", role: "group", "aria-label": t("skin.label") },
-        ["installed", "store", "import"].map((key) => h(
+        ["installed", "store", "import", "preferences"].map((key) => h(
           "button",
           {
             key,
@@ -3559,14 +3662,25 @@ var deskPet = (() => {
           t("skin." + key) + (key === "store" && updates.length ? " (" + updates.length + ")" : "")
         ))
       ),
-      tab[0] === "installed" ? installedPanel() : tab[0] === "store" ? storePanel() : importPanel(),
-      snapshot.error ? h("span", { style: SECONDARY }, t("skin.offline")) : null,
+      tab[0] !== "preferences" && h(
+        "div",
+        { className: "dp-head" },
+        heading("skin", t(tab[0] === "installed" ? "skin.label" : "skin." + tab[0])),
+        tab[0] !== "import" && action(
+          t(snapshot.refreshing ? "skin.loading" : "skin.refresh"),
+          "refresh-skins",
+          () => show(tab[0], true)
+        )
+      ),
+      tab[0] === "preferences" ? null : tab[0] === "installed" ? installedPanel() : tab[0] === "store" ? storePanel() : importPanel(),
+      tab[0] !== "preferences" && snapshot.error ? h("span", { style: SECONDARY }, t("skin.offline")) : null,
       notice[0] ? h("span", { role: "status", style: SECONDARY }, notice[0]) : null
     );
   }
   function makeSettingsSection(t, subscribeLocale) {
     return function PetSettings() {
       var snapshot = useSnapshot();
+      const tab = React.useState("installed");
       function testSpeech() {
         store.put({ speechTest: { until: Date.now() + 3400 } });
       }
@@ -3655,104 +3769,114 @@ var deskPet = (() => {
           h("div", { className: "dp-panel" }, ...items)
         );
       }
-      const speech = behavior(settings, "chatter") && h(
+      const currentSkin = skinMeta(settings.skin);
+      const speech = h(
         "div",
-        { className: "dp-actions", role: "status" },
-        button("test-speech", "chatter.test", testSpeech),
-        h(Speech, { inline: true, skin: skinMeta(settings.skin), sample: snapshot.speechTest })
+        null,
+        behavior(settings, "chatter") && h(
+          "div",
+          { className: "dp-actions", role: "status" },
+          button("test-speech", "chatter.test", testSpeech),
+          h(Speech, { inline: true, skin: currentSkin, sample: snapshot.speechTest })
+        ),
+        h(LineEditor, { key: settings.skin, skin: currentSkin, name: skinText(currentSkin?.name) || settings.skin, settings, t })
       );
       const { full, anxious, critical } = thresholds;
       return h(
         "div",
         { className: "dpet-settings" },
         h("style", null, settingsCSS),
-        h(SkinPicker, { t, current: normalizeSkin(settings.skin) }),
-        group(
-          "display",
-          null,
-          h(
-            "label",
-            { className: "dp-item dp-size" },
-            h("span", { className: "dp-caption" }, t("size.label")),
-            h("input", {
-              type: "range",
-              min: SIZE_MIN,
-              max: SIZE_MAX,
-              step: 4,
-              value: size,
-              "aria-label": t("size.label"),
-              "aria-valuetext": size + " px",
-              onChange: (event) => {
-                const next = clampSize(Number(event.target.value));
-                setSize(next);
-                writeSettings({ size: next });
-              }
-            }),
-            h("output", null, size + " px")
-          ),
-          h(
-            "div",
-            { className: "dp-item" },
+        h(SkinPicker, { t, tab, current: normalizeSkin(settings.skin) }),
+        tab[0] === "preferences" && h(
+          "div",
+          { className: "dp-settings-body" },
+          group(
+            "display",
+            null,
             h(
-              "div",
-              { className: "dp-head" },
-              h("span", { className: "dp-caption" }, t("thresholds.label")),
-              button("reset-thresholds", "thresholds.reset", () => writeSettings({ thresholds: DEFAULT_THRESHOLDS }))
-            ),
-            h("div", { className: "dp-fields" }, ["full", "anxious", "critical"].map((field, i) => h(
               "label",
-              { key: field, className: "dp-field" },
-              h("span", null, t("thresholds." + field)),
+              { className: "dp-item dp-size" },
+              h("span", { className: "dp-caption" }, t("size.label")),
               h("input", {
-                type: "number",
-                min: i + 1,
-                max: 97 + i,
-                value: thresholds[field],
-                "data-threshold": field,
-                "aria-label": t("thresholds." + field),
-                onChange: (event) => updateThreshold(field, event.target.value)
+                type: "range",
+                min: SIZE_MIN,
+                max: SIZE_MAX,
+                step: 4,
+                value: size,
+                "aria-label": t("size.label"),
+                "aria-valuetext": size + " px",
+                onChange: (event) => {
+                  const next = clampSize(Number(event.target.value));
+                  setSize(next);
+                  writeSettings({ size: next });
+                }
               }),
-              "%"
-            ))),
+              h("output", null, size + " px")
+            ),
             h(
               "div",
-              { className: "dp-meter", "aria-hidden": true },
-              [full, anxious - full, critical - anxious, 100 - critical].map((width, i) => h("span", { key: i, style: { flex: width, background: ["#46b99c", "#6585ec", "#e9ae50", "#eb787c"][i] } }))
-            ),
-            h("span", { className: "dp-note" }, t("thresholds.summary", {
-              calmMax: full - 1,
-              full,
-              fullMax: anxious - 1,
-              anxious,
-              anxiousMax: critical - 1,
-              critical
-            }))
-          )
-        ),
-        group(
-          "behavior",
-          null,
-          ...Object.keys(behaviorDefaults).filter((key) => key === "basicMode" || !settings.basicMode).map((key) => toggle(key, void 0, void 0, key === "chatter" ? speech : null))
-        ),
-        group(
-          "placement",
-          button("reset-position", "position.reset", () => writeSettings({ x: null, y: null })),
-          toggle("passThrough"),
-          toggle("snapToSurface")
-        ),
-        group(
-          "notifications",
-          settings.notifyOnComplete && button(
-            "test-notify",
-            "notify.test",
-            () => sendTestNotification(t, setNotifyMsg)
+              { className: "dp-item" },
+              h(
+                "div",
+                { className: "dp-head" },
+                h("span", { className: "dp-caption" }, t("thresholds.label")),
+                button("reset-thresholds", "thresholds.reset", () => writeSettings({ thresholds: DEFAULT_THRESHOLDS }))
+              ),
+              h("div", { className: "dp-fields" }, ["full", "anxious", "critical"].map((field, i) => h(
+                "label",
+                { key: field, className: "dp-field" },
+                h("span", null, t("thresholds." + field)),
+                h("input", {
+                  type: "number",
+                  min: i + 1,
+                  max: 97 + i,
+                  value: thresholds[field],
+                  "data-threshold": field,
+                  "aria-label": t("thresholds." + field),
+                  onChange: (event) => updateThreshold(field, event.target.value)
+                }),
+                "%"
+              ))),
+              h(
+                "div",
+                { className: "dp-meter", "aria-hidden": true },
+                [full, anxious - full, critical - anxious, 100 - critical].map((width, i) => h("span", { key: i, style: { flex: width, background: ["#46b99c", "#6585ec", "#e9ae50", "#eb787c"][i] } }))
+              ),
+              h("span", { className: "dp-note" }, t("thresholds.summary", {
+                calmMax: full - 1,
+                full,
+                fullMax: anxious - 1,
+                anxious,
+                anxiousMax: critical - 1,
+                critical
+              }))
+            )
           ),
-          toggle("notifyOnComplete", "notify.label", "notify.hint"),
-          settings.notifyOnComplete && toggle("notifyWhenFocused", "notify.whenFocused", null),
-          settings.notifyOnComplete && (snapshot.notifyOffline || snapshot.notifyError || notifyMsg) && h(
-            "div",
-            { className: "dp-item", role: "status" },
-            [snapshot.notifyOffline && t("notify.offline"), snapshot.notifyError, notifyMsg].map((text, i) => text && h("span", { className: "dp-note", key: i }, text))
+          group(
+            "behavior",
+            null,
+            ...Object.keys(behaviorDefaults).filter((key) => key === "basicMode" || !settings.basicMode).map((key) => toggle(key, void 0, void 0, key === "chatter" ? speech : null))
+          ),
+          group(
+            "placement",
+            button("reset-position", "position.reset", () => writeSettings({ x: null, y: null })),
+            toggle("passThrough"),
+            toggle("snapToSurface")
+          ),
+          group(
+            "notifications",
+            settings.notifyOnComplete && button(
+              "test-notify",
+              "notify.test",
+              () => sendTestNotification(t, setNotifyMsg)
+            ),
+            toggle("notifyOnComplete", "notify.label", "notify.hint"),
+            settings.notifyOnComplete && toggle("notifyWhenFocused", "notify.whenFocused", null),
+            settings.notifyOnComplete && (snapshot.notifyOffline || snapshot.notifyError || notifyMsg) && h(
+              "div",
+              { className: "dp-item", role: "status" },
+              [snapshot.notifyOffline && t("notify.offline"), snapshot.notifyError, notifyMsg].map((text, i) => text && h("span", { className: "dp-note", key: i }, text))
+            )
           )
         )
       );
@@ -3762,6 +3886,17 @@ var deskPet = (() => {
   // src/client/locale.js
   var NS = "dsh-desk-pet";
   var EN = {
+    "skin.preferences": "Settings",
+    "lines.title": "View and edit phrases",
+    "lines.hint": "Saved locally for this pet and language. Clear a field to use the preset. Up to 32 characters.",
+    "lines.reset": "Restore presets",
+    "lines.hello": "Greeting",
+    "lines.peek": "Peek",
+    "lines.stretch": "Stretch",
+    "lines.language": "Phrase language",
+    "lines.preview": "Preview",
+    "lines.idle": "Idle activities",
+    "lines.interaction": "Interactions",
     "group.display": "Size and context",
     "group.behavior": "Pet behavior",
     "group.placement": "Position and controls",
@@ -3897,6 +4032,17 @@ var deskPet = (() => {
     "section.title": "Desk Pet"
   };
   var ZH = {
+    "skin.preferences": "桌宠设置",
+    "lines.title": "查看和编辑台词",
+    "lines.hint": "按角色和语言自动保存在本机。每句最多 32 个字符，清空可恢复预设。",
+    "lines.reset": "恢复预设",
+    "lines.hello": "问候",
+    "lines.peek": "探头",
+    "lines.stretch": "伸懒腰",
+    "lines.language": "台词语言",
+    "lines.preview": "预览",
+    "lines.idle": "空闲活动",
+    "lines.interaction": "互动反馈",
     "group.display": "显示与状态",
     "group.behavior": "行为与互动",
     "group.placement": "位置与操作",
@@ -3947,7 +4093,7 @@ var deskPet = (() => {
     "autonomous.hint": "空闲时偶尔做喜欢的事。工作时自动停止。",
     "chatter.label": "角色气泡",
     "chatter.test": "测试气泡",
-    "chatter.hint": "摸头或任务有进展时显示内置短句，空闲时每 45 秒最多一次。",
+    "chatter.hint": "摸头、等待确认或任务结束时显示台词，空闲时每 45 秒最多一次。",
     "preview.open": "动作预览",
     "preview.close": "收起预览",
     "preview.prev": "上一个动作",
@@ -4184,7 +4330,9 @@ var deskPet = (() => {
             return rect ? { top: Math.round(rect.top), left: Math.round(rect.left), w: Math.round(rect.width), h: Math.round(rect.height) } : null;
           },
           settings: function() {
-            return Object.assign({}, store.get().settings);
+            const visible = Object.assign({}, store.get().settings);
+            delete visible.lines;
+            return visible;
           }
         };
         try {
