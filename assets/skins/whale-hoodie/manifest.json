@@ -1,0 +1,58 @@
+{
+  "id": "whale-hoodie",
+  "name": {
+    "zh": "卫衣大肥鱼 (Claude)",
+    "en": "Hoodie Whale (Claude)"
+  },
+  "description": {
+    "zh": "米白连帽卫衣 + Claude 工牌换装版大肥鱼，9 态 512px 高清动态精灵",
+    "en": "Cream hoodie & Claude badge outfit reskin, 9 animated poses at 512px"
+  },
+  "version": "1.0.0",
+  "builtin": true,
+  "renderer": "layers",
+  "overhang": 0.18,
+  "preview": "preview.png",
+  "poses": {
+    "idle-calm": {
+      "body": "idle-calm/body.png",
+      "ahoge": "idle-calm/ahoge.png",
+      "blink": "idle-calm/blink.png"
+    },
+    "idle-full": {
+      "body": "idle-full/body.png",
+      "ahoge": "idle-full/ahoge.png"
+    },
+    "idle-anxious": {
+      "body": "idle-anxious/body.png",
+      "ahoge": "idle-anxious/ahoge.png"
+    },
+    "idle-critical": {
+      "body": "idle-critical/body.png",
+      "ahoge": "idle-critical/ahoge.png"
+    },
+    "thinking": {
+      "body": "thinking/body.png",
+      "ahoge": "thinking/ahoge.png",
+      "blink": "thinking/blink.png"
+    },
+    "working-calm": {
+      "body": "working-calm/body.png",
+      "ahoge": "working-calm/ahoge.png",
+      "blink": "working-calm/blink.png"
+    },
+    "working-stressed": {
+      "body": "working-stressed/body.png",
+      "ahoge": "working-stressed/ahoge.png"
+    },
+    "waiting": {
+      "body": "waiting/body.png",
+      "ahoge": "waiting/ahoge.png",
+      "blink": "waiting/blink.png"
+    },
+    "grabbed": {
+      "body": "grabbed/body.png",
+      "ahoge": "grabbed/ahoge.png"
+    }
+  }
+}

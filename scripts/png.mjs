@@ -11,6 +11,7 @@ export function readPng(file) {
   let pos = 8
   let width = 0
   let height = 0
+  let channels = 4
   const idat = []
   while (pos < buf.length) {
     const len = buf.readUInt32BE(pos)
@@ -22,9 +23,10 @@ export function readPng(file) {
       height = data.readUInt32BE(4)
       const depth = data[8]
       const colorType = data[9]
-      if (depth !== 8 || colorType !== 6) {
-        throw new Error(`${file}: expected RGBA8, got depth ${depth} colour ${colorType}`)
-      }
+      if (depth !== 8) throw new Error(`${file}: only 8-bit PNGs are supported (got ${depth})`)
+      if (colorType === 6) channels = 4
+      else if (colorType === 2) channels = 3
+      else throw new Error(`${file}: expected RGB or RGBA, got colour type ${colorType}`)
     } else if (type === 'IDAT') {
       idat.push(data)
     } else if (type === 'IEND') {
@@ -32,9 +34,9 @@ export function readPng(file) {
     }
   }
   const raw = zlib.inflateSync(Buffer.concat(idat))
-  const bpp = 4
+  const bpp = channels
   const stride = width * bpp
-  const out = Buffer.alloc(width * height * bpp)
+  const pixels = Buffer.alloc(width * height * bpp)
   let rp = 0
   let prev = Buffer.alloc(stride)
   for (let y = 0; y < height; y++) {
@@ -58,8 +60,17 @@ export function readPng(file) {
       }
       line[x] = v & 0xff
     }
-    line.copy(out, y * stride)
+    line.copy(pixels, y * stride)
     prev = line
+  }
+  // Normalize to RGBA so callers never branch on the source layout.
+  if (channels === 4) return { width, height, data: pixels }
+  const out = Buffer.alloc(width * height * 4)
+  for (let i = 0; i < width * height; i++) {
+    out[i * 4] = pixels[i * 3]
+    out[i * 4 + 1] = pixels[i * 3 + 1]
+    out[i * 4 + 2] = pixels[i * 3 + 2]
+    out[i * 4 + 3] = 255
   }
   return { width, height, data: out }
 }

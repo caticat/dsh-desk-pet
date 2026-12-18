@@ -2,22 +2,5 @@
   "repo": "caticat/dsh-desk-pet",
   "branch": "master",
   "baseUrl": "https://raw.githubusercontent.com/caticat/dsh-desk-pet/master/assets/skins",
-  "skins": [
-    {
-      "id": "whale-hoodie",
-      "name": {
-        "zh": "卫衣大肥鱼",
-        "en": "Hoodie Whale"
-      },
-      "description": {
-        "zh": "休闲连帽卫衣款大肥鱼，沿用同款 9 态动作与动态装饰（发布后可一键下载）",
-        "en": "Casual hoodie whale reusing the same 9 poses and animated decoration (downloadable once published)"
-      },
-      "version": "0.1.0",
-      "overhang": 0.18,
-      "status": "planned",
-      "preview": "https://raw.githubusercontent.com/caticat/dsh-desk-pet/master/assets/skins/whale-hoodie/preview.png",
-      "manifestUrl": "https://raw.githubusercontent.com/caticat/dsh-desk-pet/master/assets/skins/whale-hoodie/manifest.json"
-    }
-  ]
+  "skins": []
 }
