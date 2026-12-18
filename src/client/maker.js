@@ -24,6 +24,8 @@ export function SkinMaker({ t, busy, install }) {
   async function choose(key, file) {
     if (!file || locked) return
     if (!/\.(png|gif|webp)$/i.test(file.name) || file.size > 4 * 1048576) return setError('skin.limits')
+    const total = Object.entries(art).reduce((sum, [id, item]) => id === key ? sum : sum + item.file.size, file.size)
+    if (total > 32 * 1048576) return setError('skin.limits')
     setWorking(true)
     const url = URL.createObjectURL(file)
     urls.current.add(url)

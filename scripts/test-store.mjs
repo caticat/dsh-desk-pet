@@ -98,6 +98,9 @@ try {
     if (frames === 16) assert.deepEqual(result.skin.motion, motion)
     else assert.match(result.error, /Invalid strip/)
   }
+  const mixed = await folder({ ...local, id: 'mixed', preview: 'cover.png',
+    motion: { strips: { thinking: { layer: 'body', frames: 2, fps: 4 } } } }, 400)
+  assert.match(mixed.error, /Invalid strip/)
   await folder({ ...local, id: 'whale' }, 400)
   await folder({ ...local, id: 'incomplete', poses: {} }, 400)
   await folder({ ...local, id: 'broken', preview: 'missing.png' }, 400)

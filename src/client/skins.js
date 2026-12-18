@@ -179,8 +179,11 @@ export function loadSkins(query) {
         var normalized = normalizeSkinEntry(data.skins[i])
         if (normalized) list.push(normalized)
       }
+      // A valid Host always has bundled skins. A transient empty response must
+      // not erase a user's choice or cached artwork.
+      if (!list.length) throw new Error('Empty skin list')
       putSkins({
-        list: list.length ? list : BUILTIN_SKINS.slice(),
+        list,
         offline: !!data.offline, refreshing: false,
         catalog: Array.isArray(data.catalog) ? data.catalog : [],
         loaded: true,

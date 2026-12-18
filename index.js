@@ -346,7 +346,8 @@ async function listUserSkins() {
     const previewOK = manifest.preview && await present(manifest.preview)
     if (required.some(key => !normalized.poses[key]) || (manifest.preview && !previewOK)) normalized.needsRepair = true
     if (!previewOK) {
-      normalized.preview = normalized.poses['idle-calm']?.body || Object.values(normalized.poses)[0]?.body || null
+      const still = Object.keys(normalized.poses).filter(key => normalized.motion.strips?.[key]?.layer !== 'body')
+      normalized.preview = normalized.poses[still.includes('idle-calm') ? 'idle-calm' : still[0]]?.body || null
     }
     list.push(normalized)
   }
@@ -493,7 +494,10 @@ function serveStaticFile(res, rootDir, relPath) {
     'Content-Length': stat.size,
     'Cache-Control': rootDir.startsWith(USER_SKINS_DIR) ? 'no-store' : 'public, max-age=3600',
   })
-  fs.createReadStream(full).pipe(res)
+  const stream = fs.createReadStream(full)
+  // A concurrent skin swap can remove the old path after stat.
+  stream.on('error', () => res.destroy?.())
+  stream.pipe(res)
 }
 
 export async function handleDeskPetRequest(req, res) {

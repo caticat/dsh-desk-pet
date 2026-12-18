@@ -1,4 +1,4 @@
-# Desk Pet for DSH
+# Desk Pet for DSH 1.0.0
 
 [中文说明](./README.md) · [Acceptance checks](#acceptance-checks)
 
@@ -15,7 +15,11 @@ Open **Settings → Desk Pet** and choose the **Settings** tab for display, beha
 - **Context thresholds** default to 15%, 60% and 85%. Above each threshold the pet changes its resting expression. The working pose changes at 60%.
 - **Completion notifications** are independent of speech. A system notification may include the conversation title and reply summary. Use the test button to check system permissions.
 
+**Personality** lets each pet follow its skin or use Playful, Focused or Quiet behavior. Your saved phrases take priority.
+
 ## Skins and animation
+
+Drag the frame slider to inspect an animated layer. Use **Import → Create a skin** to assign artwork, export a ZIP or install it locally. Export before leaving the tab. See the [skin authoring guide](./SKINS.md). Run `npm run verify` from the installed package to check it offline.
 
 **Installed → Preview poses** shows the trigger for each pose. Choose **Compare all poses** to check proportions, outfit colors, eye alignment and the baseline. Click a tile, then pause the main preview to inspect a frame. Neither control changes the active pet.
 

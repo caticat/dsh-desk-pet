@@ -59,6 +59,13 @@ export function skinPlan(manifest) {
         (strips.has(file) && strips.get(file) !== clip.frames)) throw new Error('Invalid strip: ' + pose)
     strips.set(file, clip.frames)
   }
+  // A strip used as a still layer would compress every frame into one image.
+  for (const [pose, entry] of Object.entries(manifest.poses)) {
+    const layers = typeof entry === 'string' ? { body: entry } : entry
+    for (const [layer, file] of Object.entries(layers || {})) {
+      if (strips.has(file) && clips[pose]?.layer !== layer) throw new Error('Invalid strip: ' + pose)
+    }
+  }
   const idle = manifest.poses['idle-calm']
   if (strips.has(manifest.preview || idle.body || idle)) throw new Error('Invalid strip: preview')
   return { files, strips }

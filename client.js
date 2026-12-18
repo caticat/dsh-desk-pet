@@ -595,8 +595,9 @@ var deskPet = (() => {
         var normalized = normalizeSkinEntry(data.skins[i]);
         if (normalized) list.push(normalized);
       }
+      if (!list.length) throw new Error("Empty skin list");
       putSkins({
-        list: list.length ? list : BUILTIN_SKINS.slice(),
+        list,
         offline: !!data.offline,
         refreshing: false,
         catalog: Array.isArray(data.catalog) ? data.catalog : [],
@@ -2730,6 +2731,8 @@ var deskPet = (() => {
     async function choose(key, file) {
       if (!file || locked) return;
       if (!/\.(png|gif|webp)$/i.test(file.name) || file.size > 4 * 1048576) return setError("skin.limits");
+      const total = Object.entries(art).reduce((sum, [id, item]) => id === key ? sum : sum + item.file.size, file.size);
+      if (total > 32 * 1048576) return setError("skin.limits");
       setWorking(true);
       const url = URL.createObjectURL(file);
       urls.current.add(url);
