@@ -1498,7 +1498,7 @@ console.log('skin registry')
   // A Host failure must degrade to the built-ins rather than blank the panel.
   const failing = makeEnv()
   failing.React = makeReact()
-  failing.fetch = () => Promise.reject(new Error('offline'))
+  failing.window.fetch = () => Promise.reject(new Error('offline'))
   globalThis.window = failing.window
   globalThis.document = failing.document
   const offlinePlugin = loadPlugin(failing)
@@ -1506,6 +1506,10 @@ console.log('skin registry')
   const OfflineSettings = prepare(
     offlineApplied.registrations.find((r) => r.slot === 'settings.section' && r.id === 'pet').component
   )
+  const offlinePanel = prepare(offlineApplied.registrations.find(r => r.slot === 'shell.overlay').component)
+  offlinePanel.render({})
+  await new Promise(resolve => setTimeout(resolve, 0))
+  check('failed Host still renders a vector pet', !!svgOf(expand(offlinePanel.render({}))))
   const offlineIds = findAll(expand(OfflineSettings.render({})), (n) => n.props && n.props['data-skin'] !== undefined)
     .map((n) => n.props['data-skin'])
   check('a failing skin route still lists the built-ins',
@@ -1698,7 +1702,7 @@ console.log('extended pet actions')
     for (const listener of listeners) listener()
   }
   local.window.fetch = async () => ({ ok: true, json: async () => ({ skins: [
-    { id: 'whale', poses: { 'idle-calm': { body: 'calm.png' }, thinking: { body: 'think.png' } } },
+    { id: 'whale', poses: { 'idle-calm': { body: 'calm.png' }, thinking: { body: 'think.png', tail: 'tail.png', earL: 'l.png', earR: 'r.png', fxL: 'spark.png', fxR: 'drop.png' } } },
   ] }) })
   const app = applyPlugin(loadPlugin(local, { passThrough: false }), local, sessions)
   const panel = prepare(app.registrations.find(r => r.slot === 'shell.overlay').component)
@@ -1715,6 +1719,17 @@ console.log('extended pet actions')
   row.running = true
   send('turn/start')
   expect('thinking', 'new turn starts thinking')
+  const art = expand(render())
+  for (const file of ['tail.png', 'l.png', 'r.png', 'spark.png', 'drop.png']) {
+    check('renderer includes ' + file, findAll(art, n => n.props?.src === file).length === 1)
+  }
+  send('tool/call', { name: 'bash', callId: 'long' })
+  render()
+  advance(2200)
+  for (let i = 0; i < 180; i++) send('assistant/live-chunk', { chunk: { type: 'text-delta' } })
+  expect('executing', 'an outstanding command survives long streams')
+  send('turn/start')
+  render()
   send('tool/call', { name: 'read_file', callId: 'r' })
   expect('reading', 'a read bypasses the thinking hold immediately')
   advance(375)
@@ -1989,6 +2004,19 @@ console.log('completion notifications')
     pollFn()
     await new Promise(r => setTimeout(r, 0))
     check('recovery does not replay a fallback notification', createdToasts.length === before + 1)
+    local.window.fetch = async () => ({ ok: false, status: 404 })
+    pollFn()
+    await new Promise(r => setTimeout(r, 0))
+    row.origin = undefined
+    const entries = [{ event: { type: 'turn/start' } }]
+    localSessions.binding = () => ({ eventSource: { getSnapshot: () => ({ entries }) } })
+    turn()
+    entries.push({ event: { type: 'turn/end', data: { reason: { kind: 'aborted' } } } })
+    turn()
+    check('offline fallback requires a confirmed outcome, including direct sources', createdToasts.length === before + 1)
+    entries.at(-1).event.data.reason.kind = 'completed'
+    turn()
+    check('confirmed direct-source turns still notify offline', createdToasts.length === before + 2)
 
     globalThis.window = env.window
     globalThis.document = env.document

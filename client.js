@@ -758,7 +758,7 @@ window.__ModuleLoader__.load({
       } catch (error) { return null }
     }
 
-    function readActivity(sessionId, running) {
+    function readActivity(sessionId, running, tracker) {
       var qFace = bindingFaceNamed(sessionId, 'userQuestions')
       try {
         if (qFace && hasPendingQuestions(qFace.getSnapshot())) return 'waiting'
@@ -770,11 +770,20 @@ window.__ModuleLoader__.load({
       } catch (error) { /* The summary is available before the event window. */ }
       if (!Array.isArray(entries)) return running ? 'working' : 'idle'
 
-      var tools = new Map()
-      var approvals = 0
-      var compacting = false
-      var phase = 'working'
-      for (var i = Math.max(0, entries.length - 160); i < entries.length; i++) {
+      // Apply appends incrementally. On history replacement reconstruct only
+      // the latest turn, including long calls with thousands of stream chunks.
+      var start = tracker.count || 0
+      if (!start || start > entries.length || entries[start - 1] !== tracker.last || entries[0] !== tracker.first) {
+        start = entries.length
+        while (start > 0) {
+          var entry = entries[--start]
+          var boundary = (entry.event || entry).type
+          if (boundary === 'turn/start' || boundary === 'turn/end') break
+        }
+        Object.assign(tracker, { tools: new Map(), approvals: 0, compacting: false, phase: 'working' })
+      }
+      var { tools, approvals, compacting, phase } = tracker
+      for (var i = start; i < entries.length; i++) {
         var ev = entries[i].event || entries[i]
         var type = ev.type || ''
         var data = ev.data || {}
@@ -808,6 +817,7 @@ window.__ModuleLoader__.load({
           phase = 'thinking'
         }
       }
+      Object.assign(tracker, { approvals, compacting, phase, first: entries[0], last: entries[entries.length - 1], count: entries.length })
       if (approvals) return 'waiting'
       if (compacting) return 'compacting'
       if (!running) return 'idle'
@@ -906,8 +916,8 @@ window.__ModuleLoader__.load({
         if (!sessionId) return undefined
 
         var disposed = false
-        var disposers = []
-        var bound = false
+        var tracker = {}
+        var bindings = new Map()
         var frame = 0
 
         function publish() {
@@ -915,7 +925,7 @@ window.__ModuleLoader__.load({
           if (activeProbe !== entry) return
           var percent = readOccupancy(sessionId)
           var running = readRunning(sessionId)
-          var activity = readActivity(sessionId, running)
+          var activity = readActivity(sessionId, running, tracker)
           var cue = store.get().toolCue
           store.put({
             toolCue: cue?.sessionId === sessionId && activity !== 'waiting' && activity !== 'compacting' ? cue : null,
@@ -972,24 +982,38 @@ window.__ModuleLoader__.load({
           }
         }
 
+        function watch(name, source, listener) {
+          var old = bindings.get(name)
+          if (old && old.source === source) return
+          if (old) old.off?.()
+          bindings.delete(name)
+          if (name === 'events') tracker = {}
+          if (source && typeof source.subscribe === 'function') {
+            bindings.set(name, { source: source, off: source.subscribe(listener) })
+          }
+        }
         function bind() {
-          if (bound) return
-          var face = bindingFace(sessionId)
-          if (!face && !sessionEvents(sessionId)) return
-          bound = true
-          if (face && typeof face.subscribe === 'function') disposers.push(face.subscribe(publish))
-          var qFace = bindingFaceNamed(sessionId, 'userQuestions')
-          if (qFace && typeof qFace.subscribe === 'function') {
-            disposers.push(qFace.subscribe(publish))
-          }
-          var es = sessionEvents(sessionId)
-          if (es && typeof es.subscribe === 'function') {
-            disposers.push(es.subscribe(function () {
-              if (disposed || activeProbe !== entry) return
-              reactToAppend(sessionId, es)
+          watch('list', sessionApi?.list, function () {
+            if (disposed) return
+            var rank = originRank(sessionId)
+            if (rank !== entry.rank) {
+              entry.rank = rank
+              electProbe()
+            }
+            bind()
+            if (activeProbe === entry) {
               publish()
-            }))
-          }
+              scheduleAnchor()
+            }
+          })
+          watch('pressure', bindingFace(sessionId), publish)
+          watch('questions', bindingFaceNamed(sessionId, 'userQuestions'), publish)
+          var es = sessionEvents(sessionId)
+          watch('events', es, function () {
+            if (disposed || activeProbe !== entry) return
+            reactToAppend(sessionId, es)
+            publish()
+          })
         }
 
         var entry = {
@@ -1018,35 +1042,13 @@ window.__ModuleLoader__.load({
         // PetLayer overlay, so the session probe does not attach duplicate
         // global scroll/resize listeners.
 
-        // A Session still opening has no binding yet; the list snapshot is the
-        // cheap signal that retries the binding exactly once it exists.
-        var sessions = sessionApi
-        if (sessions && sessions.list && typeof sessions.list.subscribe === 'function') {
-          disposers.push(
-            sessions.list.subscribe(function () {
-              var rank = originRank(sessionId)
-              if (rank !== entry.rank) {
-                entry.rank = rank
-                electProbe()
-              }
-              bind()
-              if (activeProbe !== entry) return
-              publish()
-              scheduleAnchor()
-            })
-          )
-        }
-
+        bind()
         return function () {
           disposed = true
-          for (var i = 0; i < disposers.length; i++) {
-            try {
-              disposers[i]()
-            } catch (error) {
-              /* Disposal is best effort. */
-            }
+          for (var binding of bindings.values()) {
+            try { binding.off?.() } catch (error) { /* Already detached. */ }
           }
-          disposers.length = 0
+          bindings.clear()
           if (frame) window.cancelAnimationFrame(frame)
           if (cardObserver) {
             try {
@@ -2426,11 +2428,19 @@ window.__ModuleLoader__.load({
       var pose = props.pose || 'idle-calm'
       var level = props.level || 'calm'
       var size = props.size
-      var layers = layersOf(props.skin, pose) || WHALE_SPRITES[pose] || WHALE_SPRITES['idle-calm'] || null
+      var failed = React.useState(null)
+      var layers = layersOf(props.skin, pose)
+      var broken = failed[0] && failed[0].list === skinState.list ? failed[0].urls : []
+      if (layers && broken.includes(layers.body)) layers = layersOf(props.skin, 'idle-calm')
 
       function layerImg(key, className, src, zIndex) {
-        if (!src) return null
+        if (!src || broken.includes(src)) return null
         return h('img', {
+          onError: function () {
+            failed[1](function (prev) {
+              return { list: skinState.list, urls: (prev?.list === skinState.list ? prev.urls : []).concat(src) }
+            })
+          },
           key: key,
           className: className,
           src: src,
@@ -2442,14 +2452,9 @@ window.__ModuleLoader__.load({
         })
       }
 
-      // Sprites arrive with the Host's skin list, so the very first frames of a
-      // layer skin have no artwork. Hold the box empty instead of reserving a
-      // blank sticker: the pet simply appears once its pose URLs are known.
-      if (!layers || !layers.body) {
-        return h('div', {
-          className: 'dsh-desk-pet__sprite-box',
-          style: { position: 'relative', width: '100%', height: '100%', isolation: 'isolate' },
-        })
+      // Keep the selected skin intact. A later successful refresh retries its artwork.
+      if (!layers?.body || broken.includes(layers.body)) {
+        return h(PetArt, { level: level, pose: pose, size: size, preview: props.preview })
       }
 
       return h(
@@ -2458,8 +2463,13 @@ window.__ModuleLoader__.load({
           className: 'dsh-desk-pet__sprite-box',
           style: { position: 'relative', width: '100%', height: '100%', isolation: 'isolate' },
         },
+        layerImg('tail', 'dsh-desk-pet__tail', layers.tail, 0),
         layerImg('ahoge', 'dsh-desk-pet__ahoge', layers.ahoge, 1),
         layerImg('body', 'dsh-desk-pet__sprite', layers.body, 2),
+        layerImg('earL', 'dsh-desk-pet__ear-l', layers.earL, 3),
+        layerImg('earR', 'dsh-desk-pet__ear-r', layers.earR, 3),
+        layerImg('fxL', 'dsh-desk-pet__fx-l', layers.fxL, 4),
+        layerImg('fxR', 'dsh-desk-pet__fx-r', layers.fxR, 4),
         layerImg('blink', 'dsh-desk-pet__blink', layers.blink, 3),
         // Hand-drawn reactions already carry their own heart, sparkle or tears.
         (pose === 'petted' || pose === 'celebrating' || pose === 'error') &&
@@ -3739,8 +3749,7 @@ window.__ModuleLoader__.load({
     }
 
     function completedTurn(id) {
-      var session = bindingSession(id)
-      var source = session && session.eventSource
+      var source = sessionEvents(id)
       var snap = source && typeof source.getSnapshot === 'function' && source.getSnapshot()
       var entries = snap && snap.entries
       var kind = null
@@ -3766,7 +3775,7 @@ window.__ModuleLoader__.load({
           if (summary) break
         }
       }
-      return { sessionId: id, turn: turn, kind: kind || 'completed', summary: summary }
+      return kind ? { sessionId: id, turn: turn, kind: kind, summary: summary } : null
     }
 
     function startNotifyPoller(t) {
@@ -3787,7 +3796,7 @@ window.__ModuleLoader__.load({
         try {
           event = completedTurn(id)
         } catch (error) {
-          event = { sessionId: id, kind: 'completed' }
+          return
         }
         if (!event) return
         // Preserve queued events for other sessions when the Host reconnects.

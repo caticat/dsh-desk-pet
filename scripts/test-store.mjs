@@ -95,6 +95,15 @@ try {
   assert(!legacy.skins.find(s => s.id === 'test-store').poses.reading)
   await download()
   assert(fs.existsSync(book))
+  const body = path.join(home, '.dsh/desk-pet-skins/test-store/art/body.png')
+  for (const damage of [() => fs.unlinkSync(body), () => fs.writeFileSync(body, Buffer.alloc(120))]) {
+    damage()
+    const broken = await call('')
+    assert.equal(broken.catalog[0].update, true)
+    assert(!broken.skins.find(s => s.id === 'test-store').poses['idle-calm'])
+    await download()
+    assert.deepEqual(fs.readFileSync(body), image)
+  }
   version = '2.0.0'
   assert.equal((await call('?refresh=1')).catalog[0].update, true)
   invalid = true
@@ -102,6 +111,12 @@ try {
   assert.equal((await call('')).skins.find(s => s.id === 'test-store').version, '1.0.0')
   invalid = false
   assert.equal((await download()).skin.version, '2.0.0')
+  version = '1.9.9'
+  assert.equal((await call('?refresh=1')).catalog[0].update, false)
+  assert.match((await download(502)).error, /downgrade/)
+  assert.equal((await call('')).skins.find(s => s.id === 'test-store').version, '2.0.0')
+  version = '2.0.0'
+  await call('?refresh=1')
   offline = true
   const cached = await call('?refresh=1')
   assert(cached.offline && cached.catalog[0].version === version && !cached.catalog[0].update)

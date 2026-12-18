@@ -6,7 +6,8 @@
  * and catalog skins, serve layer assets safely, and download/remove catalog
  * skins without browser CORS issues.
  */
-import { readLimited, parseImport, artworkList, validateArtwork, optionalPoses, MAX_ASSET_BYTES, MAX_SKIN_BYTES } from './skin-files.js'
+import { readLimited, parseImport, artworkList, validateArtwork, required, MAX_ASSET_BYTES, MAX_SKIN_BYTES } from './skin-files.js'
+import semver from 'semver'
 import { spawn } from 'node:child_process'
 import fs from 'node:fs'
 import fsp from 'node:fs/promises'
@@ -282,6 +283,30 @@ async function bundledSkins() {
   return list
 }
 
+function upgradeAllowed(installed, candidate) {
+  if (installed === candidate) return true
+  return !!semver.valid(installed) && !!semver.valid(candidate) && semver.gt(candidate, installed)
+}
+
+// Read only signature bytes; full decoding belongs to the browser.
+async function artworkPresent(file) {
+  let handle
+  try {
+    handle = await fsp.open(file, 'r')
+    const stat = await handle.stat()
+    if (!stat.isFile() || stat.size < 20 || stat.size > MAX_ASSET_BYTES) return false
+    const sample = Buffer.alloc(28)
+    await handle.read(sample, 0, 16, 0)
+    await handle.read(sample, 16, 12, stat.size - 12)
+    validateArtwork(file, sample)
+    return true
+  } catch {
+    return false
+  } finally {
+    await handle?.close()
+  }
+}
+
 async function listUserSkins() {
   let entries
   try {
@@ -296,24 +321,30 @@ async function listUserSkins() {
     if (manifest?.id !== entry.name || CODE_SKINS.has(entry.name)) continue
     const normalized = normalizeSkinManifest(manifest, 'user', entry.name)
     if (!normalized) continue
-    // The 0.3 installer saved the complete manifest but only copied nine poses.
-    // Hide absent layers until the user elects to repair the installation.
+    // Validate every installed layer once per file, including shared images.
     const root = path.join(USER_SKINS_DIR, entry.name)
-    await Promise.all(optionalPoses.map(async key => {
-      const pose = manifest.poses?.[key]
-      if (!pose) return
-      const layers = typeof pose === 'string' ? { body: pose } : pose
-      for (const [layer, file] of Object.entries(layers)) {
-        if (!normalized.poses[key]?.[layer]) continue
-        try {
-          await fsp.access(path.join(root, file))
-        } catch {
-          normalized.needsRepair = true
-          if (layer === 'body') delete normalized.poses[key]
-          else delete normalized.poses[key][layer]
-        }
+    const checks = new Map()
+    function present(file) {
+      if (!isSafeRelPath(file)) return false
+      if (!checks.has(file)) {
+        checks.set(file, artworkPresent(path.join(root, file)))
+      }
+      return checks.get(file)
+    }
+    await Promise.all(Object.entries(normalized.poses).map(async ([key, layers]) => {
+      const raw = manifest.poses[key]
+      for (const layer of Object.keys(layers)) {
+        if (await present(typeof raw === 'string' ? raw : raw[layer])) continue
+        normalized.needsRepair = true
+        if (layer === 'body') delete normalized.poses[key]
+        else delete layers[layer]
       }
     }))
+    const previewOK = manifest.preview && await present(manifest.preview)
+    if (required.some(key => !normalized.poses[key]) || (manifest.preview && !previewOK)) normalized.needsRepair = true
+    if (!previewOK) {
+      normalized.preview = normalized.poses['idle-calm']?.body || Object.values(normalized.poses)[0]?.body || null
+    }
     list.push(normalized)
   }
   return list
@@ -385,6 +416,7 @@ async function installSkin(manifest, read, origin, revision) {
       if (origin !== 'store' || (!legacy && old?.installSource !== 'store')) {
         throw new Error('Skin id already exists: ' + id)
       }
+      if (!upgradeAllowed(old.version, manifest.version)) throw new Error('Refusing skin downgrade')
     }
     const saved = { ...manifest, installSource: origin, revision }
     await fsp.mkdir(USER_SKINS_DIR, { recursive: true })
@@ -507,7 +539,8 @@ export async function handleDeskPetRequest(req, res) {
     const catalog = (await readCatalog()).map(item => {
       const skin = skins.find(s => s.id === item.id)
       return { ...item, installed: !!skin,
-        update: !!skin?.fromStore && (skin.needsRepair || skin.version !== item.version || (!!skin.revision && skin.revision !== item.revision)) }
+        update: !!skin?.fromStore && upgradeAllowed(skin.version, item.version) &&
+          (!!skin.needsRepair || skin.version !== item.version) }
     })
     sendJson(res, 200, { skins, catalog, offline })
     return
