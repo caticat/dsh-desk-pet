@@ -1,11 +1,10 @@
 import { Speech } from './personality.js'
 import { PosePreview } from './preview.js'
 import { required as BASE_POSES, optionalPoses as EXTRA_POSES } from '../../actions.js'
-import { React, h } from './runtime.js'
+import { React, h, services } from './runtime.js'
 import { store, behavior, behaviorDefaults, SIZE_MIN, SIZE_MAX, DEFAULT_THRESHOLDS, normalizeSkin, normalizeThresholds, clampSize, writeSettings, useSnapshot } from './state.js'
 import { skinMeta, BUILTIN_SKINS, routeBase, mountPath, loadSkins, downloadSkin, importError, importSkin, removeSkin, useSkins } from './skins.js'
 import { PetArt } from './artwork.js'
-import { detectFallbackLang } from './locale.js'
 import { requestNotificationPermission, sendTestNotification } from './notifications.js'
 
 var STACK = { display: 'flex', flexDirection: 'column', gap: '12px', maxWidth: '520px' }
@@ -81,7 +80,7 @@ function skinText(value) {
   if (!value) return ''
   if (typeof value === 'string') return value
   if (typeof value !== 'object') return ''
-  var lang = detectFallbackLang(null)
+  var lang = services.language?.() || 'en'
   var text = value[lang] || value.en || value.zh
   return typeof text === 'string' ? text : ''
 }
@@ -106,6 +105,16 @@ function SkinPicker(props) {
   var refresh = React.useState(0)
   var installed = snapshot.list || BUILTIN_SKINS
   var catalog = snapshot.catalog || []
+  const [query, setQuery] = React.useState('')
+  const [filter, setFilter] = React.useState('all')
+  const byId = new Map(installed.map(skin => [skin.id, skin]))
+  const updates = catalog.filter(item => item.update && byId.has(item.id))
+  const visible = catalog.filter(item => {
+    if (filter === 'updates' && !updates.includes(item)) return false
+    if (filter === 'available' && byId.has(item.id)) return false
+    const names = [item.id, skinText(item.name), item.name?.zh, item.name?.en]
+    return names.join(' ').toLowerCase().includes(query.trim().toLowerCase())
+  })
   var busy = !!snapshot.busy || snapshot.refreshing
   var nameStyle = { fontSize: '12px', textAlign: 'center', overflowWrap: 'anywhere' }
 
@@ -126,7 +135,7 @@ function SkinPicker(props) {
       notice[1](t(okKey))
     }).catch(function (error) {
       var message = String(error.message || error)
-      notice[1](t('skin.error') + ' · ' + (okKey === 'skin.imported' ? importError(message, t) : message))
+      notice[1](t('skin.error') + ' · ' + importError(message, t))
     })
   }
 
@@ -179,8 +188,18 @@ function SkinPicker(props) {
   function storePanel() {
     return h('div', { style: STACK },
       snapshot.offline ? h('span', { style: SECONDARY }, t('skin.cached')) : null,
-      h('div', { style: SKIN_GRID }, catalog.map(function (item) {
-        var exists = installed.some(function (s) { return s.id === item.id })
+      h('div', { style: { ...ROW, flexWrap: 'wrap' } },
+        h('input', { type: 'search', placeholder: t('skin.search'), 'aria-label': t('skin.search'),
+          'data-action': 'store-search', value: query, style: { ...NUM_INPUT, width: 'auto', minWidth: 100, flex: 1 },
+          onChange: event => setQuery(event.target.value) }),
+        h('select', { 'aria-label': t('skin.filter'), 'data-action': 'store-filter', value: filter,
+          style: { ...NUM_INPUT, width: 'auto' }, onChange: event => setFilter(event.target.value) },
+          ['all', 'available', 'updates'].map(key => h('option', { key, value: key },
+            t('skin.' + key) + (key === 'updates' ? ' (' + updates.length + ')' : ''))))),
+      !visible.length && !busy && h('div', { style: ROW, role: 'status' }, t('skin.empty'),
+        (query || filter !== 'all') && action(t('skin.reset'), 'store-reset', () => { setQuery(''); setFilter('all') })),
+      h('div', { style: SKIN_GRID }, visible.map(function (item) {
+        var exists = byId.get(item.id)
         var updating = exists && item.update
         return h('div', {
           key: item.id, 'data-catalog-skin': item.id,
@@ -189,7 +208,8 @@ function SkinPicker(props) {
         },
           preview(item, mountPath(item.preview)),
           h('span', { style: nameStyle }, skinText(item.name)),
-          item.version ? h('span', { style: SECONDARY }, 'v' + item.version) : null,
+          item.version ? h('span', { style: SECONDARY },
+            (updating && exists.version && !item.repair ? 'v' + exists.version + ' → ' : '') + 'v' + item.version) : null,
           exists && !updating ? h('span', { style: SECONDARY }, t('skin.installed')) :
             action(snapshot.busy === item.id ? t('skin.downloading') : t(!updating ? 'skin.download' : item.repair ? 'skin.repair' : 'skin.update'),
               'download-skin', function () {
@@ -249,7 +269,7 @@ function SkinPicker(props) {
           style: Object.assign({}, SKIN_ACTION, { padding: '5px 10px', fontSize: '12px' },
             selected ? { color: 'var(--dsw-alias-label-primary)', background: 'var(--dsw-alias-bg-layer-1)', fontWeight: 600, borderColor: 'currentColor' } : null),
           disabled: !!busy, onClick: function () { show(key, false) },
-        }, t('skin.' + key))
+        }, t('skin.' + key) + (key === 'store' && updates.length ? ' (' + updates.length + ')' : ''))
       }),
       tab[0] !== 'import' ? action(t(snapshot.refreshing ? 'skin.loading' : 'skin.refresh'), 'refresh-skins', function () {
         show(tab[0], true)

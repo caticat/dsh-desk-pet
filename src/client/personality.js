@@ -12,9 +12,18 @@ const common = { peek: '看看这边～', stretch: '伸个懒腰～', reading: '
 const english = { hello: 'Here I am!', peek: 'Peekaboo!', error: 'Something went wrong.', 'idle-full': 'Break time!', stretch: 'Big stretch!', 'working-calm': 'Practice time.',
   reading: 'One more page.', petted: 'Thanks!', celebrating: 'All done!', waiting: 'Your turn.' }
 
+const voices = {
+  playful: { hello: 'Here I am!', petted: 'One more pat!', celebrating: 'Nailed it!', waiting: 'Your turn!' },
+  focused: { hello: 'Ready to work!', petted: 'Thanks for the boost!', celebrating: 'All done!', waiting: 'Ready for review.' },
+  quiet: { hello: 'I’m here.', petted: 'Mm…', celebrating: 'There we go.', waiting: 'Still there?', 'idle-full': 'Tea time.' },
+}
+
+function profileName(skin) {
+  return skin?.motion?.personality ?? (skin?.id === 'sakiko' ? 'quiet' : 'playful')
+}
+
 export function personality(skin) {
-  const name = skin?.motion?.personality ?? (skin?.id === 'sakiko' ? 'quiet' : 'playful')
-  return profiles[name]
+  return profiles[profileName(skin)]
 }
 
 // Timers only exist while the active session is idle. Never simulate a tool call.
@@ -63,7 +72,7 @@ export function usePastime(skin, enabled, session, ref, accent, animated) {
 }
 
 function phrase(skin, event) {
-  if (services.language?.() === 'en') return english[event]
+  if (services.language?.() === 'en') return voices[profileName(skin)][event] || english[event]
   return personality(skin).phrases[event] || common[event]
 }
 

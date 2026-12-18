@@ -37,9 +37,11 @@
     "smoke.mjs",
     "scripts/test-store.mjs",
     "scripts/check-skins.mjs",
+    "scripts/inspect-skin.mjs",
     "scripts/check-bundle.mjs",
     "README.md",
     "CHECKLIST.md",
+    "README.en.md",
     "LICENSE"
   ],
   "dsh": {
@@ -56,6 +58,7 @@
     "node": ">=20"
   },
   "scripts": {
+    "inspect:skin": "node scripts/inspect-skin.mjs",
     "build": "node scripts/build-client.mjs",
     "check:source": "node scripts/build-client.mjs --check",
     "check": "node --check actions.js && node --check client.js && node --check index.js && node --check skin-files.js && node scripts/check-bundle.mjs",

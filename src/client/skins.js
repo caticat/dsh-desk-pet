@@ -238,6 +238,10 @@ export function downloadSkin(id, activate) {
 
 export function importError(message, t) {
   var detail = message.slice(message.indexOf(':') + 1).trim()
+  if (/already exists|already installed/i.test(message)) return t('skin.conflict')
+  if (/skin is busy/i.test(message)) return t('skin.busy')
+  if (/^Unknown layer:/.test(message)) return t('skin.badLayer') + ' · ' + detail
+  if (/fetch|network|offline|timed? ?out/i.test(message)) return t('skin.retry')
   if (/^Missing pose:/.test(message)) return t('skin.missing') + ' · ' + detail
   if (/^Missing image:/.test(message)) return t('skin.missingImage') + ' · ' + detail
   if (/^Invalid strip:/.test(message)) return t('skin.badStrip') + ' · ' + detail

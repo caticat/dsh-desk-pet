@@ -4,15 +4,30 @@ import { PetArt, WhaleArt } from './artwork.js'
 
 // Local controls only. Never dispatch a session event or change the active skin.
 export function PosePreview({ skins, current, t }) {
+  const [compare, setCompare] = React.useState(false)
+  const [paused, setPaused] = React.useState(false)
   const [opened, setOpened] = React.useState(false)
   const [selection, setSelection] = React.useState('')
   const [pose, setPose] = React.useState('idle-calm')
   const skin = skins.find(item => item.id === selection) || skins.find(item => item.id === current) || skins[0]
   if (!skin) return null
   const layerSkin = skin.kind !== 'slime'
-  const level = actions[pose].level || 'calm'
-  const fallback = actions[pose].fallback
-  const art = { level, pose, size: 128, skin: skin.id, preview: true }
+  const defined = key => !layerSkin || !!skin.poses?.[key]?.body
+  const count = poseKeys.filter(defined).length
+  const fallbackName = key => {
+    const alternative = actions[key].fallback
+    if (alternative && defined(alternative)) return t('pose.' + alternative)
+    return defined('idle-calm') ? t('pose.idle-calm') : t('skin.slime')
+  }
+  const clip = skin.motion?.strips?.[pose]
+  function picture(key, size) {
+    const level = actions[key].level || 'calm'
+    return h('div', { key: skin.id + key, 'data-pet-pose': key, 'data-pet-skin-kind': skin.kind,
+      'data-pet-animated': size < 128 ? 'false' : 'true',
+      'data-pet-paused': paused ? 'true' : 'false', 'data-pet': level,
+      style: { width: size, height: size, position: 'relative', flexShrink: 0 } },
+      h(layerSkin ? WhaleArt : PetArt, { level, pose: key, size, skin: skin.id, preview: true }))
+  }
   const control = { minWidth: 0, maxWidth: '100%', border: '1px solid var(--dsw-alias-border-l1)', borderRadius: 6,
     padding: '5px 8px', font: 'inherit', background: 'var(--dsw-alias-bg-layer-1)', color: 'inherit' }
   const button = { ...control, cursor: 'pointer' }
@@ -21,9 +36,7 @@ export function PosePreview({ skins, current, t }) {
     h('button', { type: 'button', style: button, 'data-action': 'preview-toggle', 'aria-expanded': opened,
       onClick: () => setOpened(!opened) }, t(opened ? 'preview.close' : 'preview.open')),
     opened && h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 14, alignItems: 'center', padding: '12px 0' } },
-      h('div', { key: skin.id + pose, 'data-pet-pose': pose, 'data-pet-skin-kind': skin.kind,
-        'data-pet': level, style: { width: 128, height: 128, position: 'relative' } },
-        h(layerSkin ? WhaleArt : PetArt, art)),
+      picture(pose, 128),
       h('div', { style: { display: 'grid', gap: 8, flex: '1 1 160px', minWidth: 0 } },
         h('select', { 'aria-label': t('skin.label'), 'data-action': 'preview-skin', style: control, value: skin.id,
           onChange: event => setSelection(event.target.value) },
@@ -35,6 +48,27 @@ export function PosePreview({ skins, current, t }) {
             poseKeys.map(key => h('option', { key, value: key }, t('pose.' + key)))),
           h('button', { type: 'button', style: button, 'aria-label': t('preview.next'), onClick: () => move(1) }, '›')),
         h('span', { role: 'status' }, poseKeys.indexOf(pose) + 1 + ' / ' + poseKeys.length + ' · ' + pose),
+        h('span', { 'data-action': 'trigger-hint' }, t('trigger.' + pose)),
+        clip && h('span', null, t('preview.strip', clip)),
+        h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 5 } },
+          h('button', { type: 'button', style: button, 'data-action': 'preview-pause', 'aria-pressed': paused,
+            onClick: () => setPaused(!paused) }, t(paused ? 'preview.play' : 'preview.pause')),
+          h('button', { type: 'button', style: button, 'data-action': 'preview-all', 'aria-expanded': compare,
+            onClick: () => setCompare(!compare) }, t('preview.all'))),
         layerSkin && !skin.poses?.[pose]?.body && h('span', null, t('preview.fallback') + ' ' +
-          (skin.poses?.[fallback]?.body ? t('pose.' + fallback) : skin.poses?.['idle-calm']?.body ? t('pose.idle-calm') : t('skin.slime'))))))
+          fallbackName(pose))),
+      compare && h('div', { style: { flexBasis: '100%' } },
+        h('div', { style: { marginBottom: 8 } }, t('preview.coverage', { n: count })),
+        h('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(103px,1fr))', gap: 6 } },
+          poseKeys.map(key => {
+            const body = skin.poses?.[key]?.body
+            const shared = body && poseKeys.some(other => other !== key && skin.poses?.[other]?.body === body)
+            return h('button', { key, type: 'button', 'data-compare': key, 'aria-pressed': pose === key,
+              title: t('trigger.' + key), onClick: () => setPose(key),
+              style: { ...button, padding: 4, display: 'flex', alignItems: 'center', flexDirection: 'column',
+                boxShadow: pose === key ? '0 0 0 2px var(--dsw-alias-brand-primary, #4d6bfe)' : undefined } },
+              picture(key, 88), t('pose.' + key),
+              !defined(key) ? h('small', null, t('preview.fallback') + ' ' + fallbackName(key)) :
+                shared ? h('small', null, t('preview.reused')) : null)
+          })))))
 }

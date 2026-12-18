@@ -1,4 +1,5 @@
 export var CSS = [
+  '[data-pet-paused="true"] *{animation-play-state:paused!important}',
   '[data-pet-animated="false"] *{animation:none!important;transition:none!important}',
   '@keyframes dsh-strip{from{transform:translateX(0)}to{transform:translateX(-100%)}}',
   '@media (prefers-reduced-motion: reduce){.dsh-desk-pet__strip img{animation:none!important}}',

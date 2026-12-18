@@ -1,4 +1,4 @@
-import { required, optionalPoses } from './actions.js'
+import { required, optionalPoses, normalizeMotion, spriteLayers } from './actions.js'
 
 // Decode a single skin in memory. Never extract archive paths to disk.
 const MiB = 1024 * 1024
@@ -23,7 +23,7 @@ function safePath(file) {
     !/^(con|prn|aux|nul|com\d|lpt\d)(\.|$)/i.test(part))
 }
 
-function parseManifest(bytes) {
+export function parseManifest(bytes) {
   if (!bytes || bytes.length > 65536) throw new Error('Missing or oversized manifest.json')
   try {
     return JSON.parse(bytes.toString('utf8').replace(/^\uFEFF/, ''))
@@ -32,7 +32,7 @@ function parseManifest(bytes) {
   }
 }
 
-export function validateArtwork(file, bytes) {
+export function validateArtwork(file, bytes, frames) {
   const ext = file.split('.').pop().toLowerCase()
   const valid = {
     png: bytes.toString('hex', 0, 8) === '89504e470d0a1a0a' && bytes.toString('ascii', 12, 16) === 'IHDR' &&
@@ -41,7 +41,29 @@ export function validateArtwork(file, bytes) {
     gif: /^GIF8[79]a$/.test(bytes.toString('ascii', 0, 6)),
   }
   if (bytes.length < 20 || bytes.length > MAX_ASSET_BYTES || valid[ext] !== true) throw new Error('Invalid image: ' + file)
+  if (frames && (bytes.length < 24 || !bytes.readUInt32BE(20) ||
+      bytes.readUInt32BE(16) !== frames * bytes.readUInt32BE(20))) throw new Error('Invalid strip: ' + file)
 }
+
+export function skinPlan(manifest) {
+  const files = artworkList(manifest, new Set(spriteLayers.map(([key]) => key)))
+  const strips = new Map()
+  const clips = normalizeMotion(manifest.motion).strips || {}
+  if (Object.keys(manifest.motion?.strips || {}).length !== Object.keys(clips).length) {
+    throw new Error('Invalid strip: motion.strips')
+  }
+  for (const [pose, clip] of Object.entries(clips)) {
+    const art = manifest.poses[pose]
+    const file = typeof art === 'string' && clip.layer === 'body' ? art : art?.[clip.layer]
+    if (!file || !files.has(file) || !/\.png$/i.test(file) ||
+        (strips.has(file) && strips.get(file) !== clip.frames)) throw new Error('Invalid strip: ' + pose)
+    strips.set(file, clip.frames)
+  }
+  const idle = manifest.poses['idle-calm']
+  if (strips.has(manifest.preview || idle.body || idle)) throw new Error('Invalid strip: preview')
+  return { files, strips }
+}
+
 
 export function artworkList(manifest, layers) {
   if (!manifest || (manifest.renderer && manifest.renderer !== 'layers')) throw new Error('Expected a layer skin')

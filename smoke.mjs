@@ -1450,6 +1450,10 @@ check('size clamps to the maximum (256)', clamped.size === 256, JSON.stringify(c
   globalThis.window = local.window
   globalThis.document = local.document
   const reloaded = loadPlugin(local)
+  const dictionaries = {}
+  let language = 'en-US'
+  let changed
+  let settingsComponent
   const declared = new Set(reloaded.inject || [])
   const regs = []
   const baseCtx = {
@@ -1458,6 +1462,7 @@ check('size clamps to the maximum (256)', clamped.size === 256, JSON.stringify(c
         return fn()
       },
       register(meta, component) {
+        if (meta.name === 'settings.section') settingsComponent = component
         regs.push(meta)
         return () => {}
       },
@@ -1467,7 +1472,11 @@ check('size clamps to the maximum (256)', clamped.size === 256, JSON.stringify(c
     },
     inject(deps, fn) {
       if (deps.includes('locale')) {
-        fn({ locale: { getLocale: () => ({ locale: 'zh-CN' }), subscribe: () => () => {} } })
+        fn({ locale: {
+          getLocale: () => ({ locale: language }),
+          register(ns, tag, entries) { dictionaries[tag] = entries },
+          subscribe(listener) { changed = listener; return () => {} },
+        } })
       }
     },
   }
@@ -1486,6 +1495,21 @@ check('size clamps to the maximum (256)', clamped.size === 256, JSON.stringify(c
   } catch (err) {
     threw = err
   }
+  const { en, zh } = dictionaries
+  const placeholders = text => (text.match(/\{\w+\}/g) || []).sort().join()
+  check('both languages have matching keys and parameters',
+    Object.keys(en).length === Object.keys(zh).length &&
+    Object.keys(en).every(key => !!zh[key] && placeholders(en[key]) === placeholders(zh[key]) && !/\p{Script=Han}/u.test(en[key])))
+  const ui = prepare(settingsComponent)
+  const content = () => JSON.stringify(expand(ui.render({})))
+  local.document.documentElement = { lang: 'zh' }
+  check('English DSH overrides Chinese browser for names and controls',
+    content().includes('Pixel Whale Maid') && content().includes('Basic mode'))
+  language = 'zh-CN'
+  local.document.documentElement.lang = 'en'
+  changed()
+  check('live language change updates labels and skin names together',
+    content().includes('像素大肥鱼') && content().includes('基础模式'))
   check('activates cleanly under strict Cordis proxy without uninjected service reads',
     threw === null && regs.some((r) => r.name === 'shell.overlay' && r.id === 'pet'),
     threw ? threw.message : JSON.stringify(regs.map((r) => r.name)))
@@ -1641,6 +1665,14 @@ console.log('optional skin download')
     check('preview without side effects: ' + pose, current() === 'whale' && downloads === 0 &&
       findAll(render(), n => n.props?.['data-pet-pose'] === pose).length === 1)
   }
+  action('preview-all').props.onClick()
+  const grid = findAll(render(), n => n.props?.['data-compare'])
+  check('static comparison shows all poses with trigger explanations', grid.length === 16 &&
+    grid.every(n => n.props.title && !n.props.title.startsWith('trigger.')))
+  grid[10].props.onClick()
+  action('preview-pause').props.onClick()
+  check('comparing and pausing leaves the live skin untouched', action('preview-pose').props.value === 'reading' &&
+    action('preview-pause').props['aria-pressed'] && current() === 'whale' && !downloads)
   action('preview-toggle').props.onClick()
   check('only installed pets appear initially', !action('download-skin') && !action('remove-skin'))
   action('tab-import').props.onClick()
@@ -1649,6 +1681,13 @@ console.log('optional skin download')
     findAll(render(), n => n.props?.download === 'my-pet.zip').length === 1)
   action('tab-store').props.onClick()
   await tick()
+  const filterStore = (key, value) => action('store-' + key).props.onChange({ target: { value } })
+  filterStore('filter', 'updates')
+  check('updates filter hides uninstalled skins', !action('download-skin') && !!action('store-reset'))
+  action('store-reset').props.onClick()
+  filterStore('search', '小祥')
+  check('search matches the secondary language', !!action('download-skin') && downloads === 0)
+  filterStore('search', 'SAKIKO')
   const card = findAll(render(), n => n.props?.['data-catalog-skin'] === 'sakiko')[0]
   const controls = findAll(card, n => n.type === 'label' || n.props?.onClick || n.props?.onChange)
   const button = controls[0]
