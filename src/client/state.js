@@ -36,6 +36,8 @@ export function clampSize(value) {
 
 function readSettings() {
   var next = {
+    autonomous: true,
+    chatter: false,
     passThrough: true,
     snapToSurface: true,
     notifyOnComplete: true,
@@ -51,6 +53,9 @@ function readSettings() {
     if (!raw) return next
     var parsed = JSON.parse(raw)
     if (!parsed || typeof parsed !== 'object') return next
+    for (const key of ['autonomous', 'chatter']) {
+      if (typeof parsed[key] === 'boolean') next[key] = parsed[key]
+    }
     if (typeof parsed.passThrough === 'boolean') next.passThrough = parsed.passThrough
     if (typeof parsed.snapToSurface === 'boolean') next.snapToSurface = parsed.snapToSurface
     if (typeof parsed.notifyOnComplete === 'boolean') next.notifyOnComplete = parsed.notifyOnComplete

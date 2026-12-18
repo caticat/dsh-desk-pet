@@ -75,6 +75,18 @@ try {
     sleepAfterMs: 20000, durations: { petted: 2250, reading: -1, error: 99999, fake: 2000 },
   } })
   assert.deepEqual(custom.skin.motion, { sleepAfterMs: 20000, durations: { petted: 2250 } })
+  const layered = { ...poses, reading: { body: 'art/body.png', fxL: 'page.png' } }
+  const strip = fs.readFileSync(new URL('../assets/skins/whale/page-strip.png', import.meta.url))
+  for (const frames of [15, 16]) {
+    const form = new FormData()
+    const motion = { personality: 'quiet', pastimes: ['peek', 'reading'], strips: { reading: { layer: 'fxL', frames, fps: 8 } } }
+    form.append('manifest.json', new Blob([JSON.stringify({ id: 'animated', poses: layered, motion })]), 'manifest.json')
+    form.append('art/body.png', new Blob([image]), 'body.png')
+    form.append('page.png', new Blob([strip]), 'page.png')
+    const result = await call('/import', form, null, frames === 16 ? 200 : 400)
+    if (frames === 16) assert.deepEqual(result.skin.motion, motion)
+    else assert.match(result.error, /Invalid strip/)
+  }
   await folder({ ...local, id: 'whale' }, 400)
   await folder({ ...local, id: 'incomplete', poses: {} }, 400)
   await folder({ ...local, id: 'broken', preview: 'missing.png' }, 400)

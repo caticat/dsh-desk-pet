@@ -3,6 +3,11 @@ import { actions } from '../../actions.js'
 var NS = 'dsh-desk-pet'
 
 var EN = {
+  'skin.badStrip': 'Use a horizontal PNG strip with square frames and a separate preview.',
+  'autonomous.label': 'Idle activities',
+  'autonomous.hint': 'Occasional activities and pointer reactions. Work takes priority.',
+  'chatter.label': 'Speech bubbles',
+  'chatter.hint': 'Short local phrases, at most once every 45 seconds. No model calls.',
   'preview.open': 'Preview poses', 'preview.close': 'Close preview',
   'preview.prev': 'Previous pose', 'preview.next': 'Next pose', 'preview.fallback': 'Using',
   'meta.title': 'Desk Pet',
@@ -80,6 +85,11 @@ var EN = {
 }
 
 var ZH = {
+  'skin.badStrip': '请检查横排 PNG 的帧数、方形尺寸和独立缩略图。',
+  'autonomous.label': '自主活动',
+  'autonomous.hint': '空闲时偶尔做喜欢的事、回应鼠标。工作时自动停止。',
+  'chatter.label': '角色气泡',
+  'chatter.hint': '使用本地短句，最多每 45 秒一次，不调用模型。',
   'preview.open': '动作预览', 'preview.close': '收起预览',
   'preview.prev': '上一个动作', 'preview.next': '下一个动作', 'preview.fallback': '此动作使用',
   'meta.title': '大肥鱼桌宠',

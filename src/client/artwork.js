@@ -167,9 +167,14 @@ export function WhaleArt(props) {
   var broken = failed[0] && failed[0].list === skinState.list ? failed[0].urls : []
   if (layers && broken.includes(layers.body)) layers = layersOf(props.skin, 'idle-calm')
 
+  const meta = skinMeta(props.skin)
+  const actual = Object.keys(meta?.poses || {}).find(key => meta.poses[key] === layers)
+  const clip = meta?.motion?.strips?.[actual]
+
   function layerImg(key, className, src, zIndex) {
     if (!src || broken.includes(src)) return null
-    return h('img', {
+    const strip = clip?.layer === key
+    const image = h('img', {
       onError: function () {
         failed[1](function (prev) {
           return { list: skinState.list, urls: (prev?.list === skinState.list ? prev.urls : []).concat(src) }
@@ -182,8 +187,14 @@ export function WhaleArt(props) {
       width: size,
       height: size,
       draggable: false,
-      style: Object.assign({}, LAYER_STYLE, { zIndex: zIndex }),
+      style: { ...LAYER_STYLE, zIndex, ...(strip ? {
+        width: (clip.frames * 100) + '%', maxWidth: 'none', objectFit: 'fill',
+        animation: 'dsh-strip ' + clip.frames / clip.fps + 's steps(' + clip.frames + ',end) infinite',
+      } : {}) },
     })
+    if (!strip) return image
+    return h('span', { key: key + src, className: 'dsh-desk-pet__strip',
+      style: { ...LAYER_STYLE, overflow: 'hidden', zIndex } }, image)
   }
 
   // Keep the selected skin intact. A later successful refresh retries its artwork.

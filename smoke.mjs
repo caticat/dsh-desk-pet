@@ -1401,11 +1401,10 @@ const resetPosition = findAll(settingsTree, (n) => n.props && n.props['data-acti
 check('size slider is present and bounded up to 256', !!slider && slider.props.min === 32 && slider.props.max === 256,
   slider && JSON.stringify(slider.props))
 check('three custom threshold inputs are present', thresholdInputs.length === 3, String(thresholdInputs.length))
-check('four toggles: mouse-through, rest-on-panels, notify-on-complete, notify-when-focused', toggles.length === 4, String(toggles.length))
-check('mouse-through toggle defaults on', toggles[0] && toggles[0].props.checked === true, toggles[0] && toggles[0].props.checked)
-check('rest-on-panels toggle defaults on', toggles[1] && toggles[1].props.checked === true, toggles[1] && toggles[1].props.checked)
-check('completion notification toggle defaults on', toggles[2] && toggles[2].props.checked === true, toggles[2] && toggles[2].props.checked)
-check('notify-when-focused toggle defaults on', toggles[3] && toggles[3].props.checked === true, toggles[3] && toggles[3].props.checked)
+const settingToggle = name => toggles.find(n => n.props['data-setting'] === name)
+for (const key of ['passThrough', 'snapToSurface', 'notifyOnComplete', 'notifyWhenFocused', 'autonomous', 'chatter']) {
+  check(key + ' default', settingToggle(key)?.props.checked === (key !== 'chatter'))
+}
 const testNotifyBtn = findAll(settingsTree, (n) => n.props && n.props['data-action'] === 'test-notify')[0]
 check('test notification button is present when notifications are on', !!testNotifyBtn)
 check('reset thresholds and reset position buttons are present', !!resetThresholds && !!resetPosition)
@@ -1427,7 +1426,7 @@ check('45% switches live to anxious after lowering anxious threshold to 40',
 resetThresholds.props.onClick()
 check('restoring default thresholds returns 45% to full', petOf(Pet.render({})).props['data-pet'] === 'full')
 
-const toggle = toggles[0]
+const toggle = settingToggle('passThrough')
 
 // Turning mouse-through off from settings persists and flips the behaviour.
 toggle.props.onChange({ target: { checked: false } })
@@ -1726,7 +1725,8 @@ console.log('extended pet actions')
     for (const listener of listeners) listener()
   }
   local.window.fetch = async () => ({ ok: true, json: async () => ({ skins: [
-    { id: 'whale', motion: { durations: { petted: 2100, reading: -10 } }, poses: { 'idle-calm': { body: 'calm.png' }, thinking: { body: 'think.png', tail: 'tail.png', earL: 'l.png', earR: 'r.png', fxL: 'spark.png', fxR: 'drop.png' } } },
+    { id: 'whale', motion: { pastimes: ['idle-full'], strips: { thinking: { layer: 'fxL', frames: 16, fps: 8 } },
+      durations: { petted: 2100, reading: -10 } }, poses: { 'idle-full': { body: 'snack.png' }, 'idle-calm': { body: 'calm.png' }, thinking: { body: 'think.png', tail: 'tail.png', earL: 'l.png', earR: 'r.png', fxL: 'spark.png', fxR: 'drop.png' } } },
   ] }) })
   const app = applyPlugin(loadPlugin(local, { passThrough: false }), local, sessions)
   const panel = prepare(app.registrations.find(r => r.slot === 'shell.overlay').component)
@@ -1740,10 +1740,19 @@ console.log('extended pet actions')
   }
   send('turn/end', { reason: { kind: 'completed' } }, 'replace')
   expect('idle-calm', 'history never triggers celebration')
+  advance(40000)
+  expect('idle-full', 'idle activity follows skin preferences')
+  local.fire('window', 'keydown', { key: 'a' })
+  expect('idle-calm', 'input cancels an idle activity')
+  advance(40000)
+  expect('idle-full', 'autonomy resumes after inactivity')
   row.running = true
   send('turn/start')
   expect('thinking', 'new turn starts thinking')
   const art = expand(render())
+  check('sprite strip is isolated on the specified layer',
+    findAll(art, n => n.props?.src === 'spark.png')[0]?.props.style.animation === 'dsh-strip 2s steps(16,end) infinite' &&
+    !findAll(art, n => n.props?.src === 'think.png')[0]?.props.style.animation)
   for (const file of ['tail.png', 'l.png', 'r.png', 'spark.png', 'drop.png']) {
     check('renderer includes ' + file, findAll(art, n => n.props?.src === file).length === 1)
   }

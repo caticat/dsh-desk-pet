@@ -46,7 +46,7 @@ for (const id of dirs) {
   for (const pose of names) {
     const entry = poses[pose]
     const layers = typeof entry === 'string' ? { body: entry } : entry
-    for (const rel of Object.values(layers)) {
+    for (const [layer, rel] of Object.entries(layers)) {
       if (typeof rel !== 'string') continue
       if (!fs.existsSync(path.join(skinsRoot, id, rel))) {
         console.error(id.padEnd(18), 'MISSING asset', pose, rel)
@@ -54,7 +54,9 @@ for (const id of dirs) {
       } else {
         if (size) {
           const png = fs.readFileSync(path.join(skinsRoot, id, rel))
-          if (png.readUInt32BE(16) !== size || png.readUInt32BE(20) !== size) {
+          const clip = manifest.motion?.strips?.[pose]
+          const frames = clip?.layer === layer ? clip.frames : 1
+          if (png.readUInt32BE(16) !== size * frames || png.readUInt32BE(20) !== size) {
             console.error(id, pose, rel, 'expected a square canvas of', size)
             failures++
           }

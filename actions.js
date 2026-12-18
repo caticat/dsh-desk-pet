@@ -35,6 +35,21 @@ export function normalizeMotion(raw) {
     if (actions[key].duration && Number.isInteger(ms) && ms >= 500 && ms <= 10000) durations[key] = ms
   }
   if (Object.keys(durations).length) motion.durations = durations
+  if (['playful', 'focused', 'quiet'].includes(raw?.personality)) motion.personality = raw.personality
+  if (Array.isArray(raw?.pastimes)) {
+    const choices = raw.pastimes.filter(key => ['peek', 'stretch', 'idle-full', 'reading', 'working-calm'].includes(key))
+    if (choices.length) motion.pastimes = [...new Set(choices)]
+  }
+  // Horizontal square-frame strips use existing layer paths and import limits.
+  const strips = {}
+  for (const pose of poseKeys) {
+    const clip = raw?.strips?.[pose]
+    if (!clip || !['body', 'fxL', 'fxR', 'tail'].includes(clip.layer)) continue
+    if (!Number.isInteger(clip.frames) || clip.frames < 2 || clip.frames > 32 ||
+        !Number.isInteger(clip.fps) || clip.fps < 1 || clip.fps > 24) continue
+    strips[pose] = { layer: clip.layer, frames: clip.frames, fps: clip.fps }
+  }
+  if (Object.keys(strips).length) motion.strips = strips
   return motion
 }
 

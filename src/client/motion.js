@@ -1,3 +1,4 @@
+import { usePastime } from './personality.js'
 import { actions } from '../../actions.js'
 import { activityPose, priorityPose } from './policy.js'
 import { skinMeta } from './skins.js'
@@ -26,10 +27,17 @@ export function accent(ref, name) {
     wake: [{ translate: '0 0' }, { translate: '0 -7%' }, { translate: '0 0' }],
     land: [{ scale: '1' }, { scale: '1.08 .9' }, { scale: '.98 1.03' }, { scale: '1' }],
     relief: [{ rotate: '0deg' }, { rotate: '-5deg' }, { rotate: '2deg' }, { rotate: '0deg' }],
+    stretch: [
+      { transformOrigin: '50% 96%', scale: '1' },
+      { transformOrigin: '50% 96%', scale: '1.035 .96', offset: .18 },
+      { transformOrigin: '50% 96%', scale: '.98 1.055', rotate: '-3deg', offset: .48 },
+      { transformOrigin: '50% 96%', scale: '.98 1.045', rotate: '2deg', offset: .72 },
+      { transformOrigin: '50% 96%', scale: '1', rotate: '0deg' },
+    ],
     peek: [{ rotate: '0deg' }, { rotate: '5deg' }, { rotate: '5deg' }, { rotate: '0deg' }],
   }
-  node.animate(frames[name], {
-    duration: name === 'peek' ? 1500 : name === 'relief' ? 850 : 380,
+  return node.animate(frames[name], {
+    duration: name === 'stretch' ? 2300 : name === 'peek' ? 1500 : name === 'relief' ? 850 : 380,
     easing: 'ease-in-out',
   })
 }
@@ -52,7 +60,8 @@ export function usePetPose(snapshot, dragging, ref) {
     }, Math.max(0, cue.until - nowMs()))
     return function () { window.clearTimeout(timer) }
   }, [cue])
-  const delay = skinMeta(snapshot.settings.skin)?.motion?.sleepAfterMs ?? actions.sleeping.delay
+  const skin = skinMeta(snapshot.settings.skin)
+  const delay = skin?.motion?.sleepAfterMs ?? actions.sleeping.delay
   const liveCue = cue && cue.sessionId === session && cue.until > nowMs() && cue.pose
   var desired = priorityPose(activityPose(level, mode, snapshot.running), liveCue)
   var inWork = !!actions[desired]?.hold
@@ -99,44 +108,37 @@ export function usePetPose(snapshot, dragging, ref) {
   React.useEffect(function () {
     sleeping[1](false)
     if (!idle || !window.setTimeout) return
-    var nap, glance, asleep = false
-    function look() {
-      glance = window.setTimeout(function () {
-        if (!document.hidden) accent(ref, 'peek')
-        look()
-      }, 20000 + Math.random() * 25000)
-    }
+    var nap, asleep = false
     function reset() {
       if (asleep) {
         asleep = false
         sleeping[1](false)
         accent(ref, 'wake')
-        look()
       }
       window.clearTimeout(nap)
       nap = window.setTimeout(function () {
-        window.clearTimeout(glance)
         asleep = true
         sleeping[1](true)
       }, delay)
     }
     reset()
-    look()
     window.addEventListener('keydown', reset)
     window.addEventListener('pointerdown', reset, true)
     return function () {
       window.removeEventListener('keydown', reset)
       window.removeEventListener('pointerdown', reset, true)
       window.clearTimeout(nap)
-      window.clearTimeout(glance)
     }
   }, [idle, session, delay])
 
   const stream = inWork && held[0]?.session === session ? held[0].pose : desired
-  return priorityPose(
+  const pastime = usePastime(skin, idle && !liveCue && !sleeping[0] && level === 'calm' &&
+    snapshot.settings.autonomous && !prefersReducedMotion(), session, ref, accent)
+  const pose = priorityPose(
     dragging && 'grabbed',
     reaction && reaction.sessionId === session && reaction.until > nowMs() && reaction.pose,
     idle && sleeping[0] && 'sleeping',
-    stream
+    pastime && actions[pastime] ? pastime : stream
   )
+  return { pose, pastime }
 }

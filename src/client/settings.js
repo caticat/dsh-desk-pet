@@ -410,11 +410,18 @@ export function makeSettingsSection(t, subscribeLocale) {
           })
         )
       ),
+      ['autonomous', 'chatter'].map(key =>
+        h('label', { key, style: ROW },
+          h('input', { type: 'checkbox', 'data-setting': key, checked: snapshot.settings[key],
+            onChange: event => writeSettings({ [key]: event.target.checked }) }),
+          h('span', null, h('span', { style: PRIMARY }, t(key + '.label')),
+            h('span', { style: SECONDARY }, t(key + '.hint'))))),
       h(
         'label',
         { style: ROW },
         h('input', {
           type: 'checkbox',
+          'data-setting': 'passThrough',
           checked: snapshot.settings.passThrough,
           onChange: function (event) {
             writeSettings({ passThrough: event.target.checked })
@@ -432,6 +439,7 @@ export function makeSettingsSection(t, subscribeLocale) {
         { style: ROW },
         h('input', {
           type: 'checkbox',
+          'data-setting': 'snapToSurface',
           checked: snapshot.settings.snapToSurface,
           onChange: function (event) {
             writeSettings({ snapToSurface: event.target.checked })

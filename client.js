@@ -234,6 +234,8 @@ var deskPet = (() => {
   }
   function readSettings() {
     var next = {
+      autonomous: true,
+      chatter: false,
       passThrough: true,
       snapToSurface: true,
       notifyOnComplete: true,
@@ -249,6 +251,9 @@ var deskPet = (() => {
       if (!raw) return next;
       var parsed = JSON.parse(raw);
       if (!parsed || typeof parsed !== "object") return next;
+      for (const key of ["autonomous", "chatter"]) {
+        if (typeof parsed[key] === "boolean") next[key] = parsed[key];
+      }
       if (typeof parsed.passThrough === "boolean") next.passThrough = parsed.passThrough;
       if (typeof parsed.snapToSurface === "boolean") next.snapToSurface = parsed.snapToSurface;
       if (typeof parsed.notifyOnComplete === "boolean") next.notifyOnComplete = parsed.notifyOnComplete;
@@ -395,6 +400,19 @@ var deskPet = (() => {
       if (actions[key].duration && Number.isInteger(ms) && ms >= 500 && ms <= 1e4) durations[key] = ms;
     }
     if (Object.keys(durations).length) motion.durations = durations;
+    if (["playful", "focused", "quiet"].includes(raw?.personality)) motion.personality = raw.personality;
+    if (Array.isArray(raw?.pastimes)) {
+      const choices = raw.pastimes.filter((key) => ["peek", "stretch", "idle-full", "reading", "working-calm"].includes(key));
+      if (choices.length) motion.pastimes = [...new Set(choices)];
+    }
+    const strips = {};
+    for (const pose of poseKeys) {
+      const clip = raw?.strips?.[pose];
+      if (!clip || !["body", "fxL", "fxR", "tail"].includes(clip.layer)) continue;
+      if (!Number.isInteger(clip.frames) || clip.frames < 2 || clip.frames > 32 || !Number.isInteger(clip.fps) || clip.fps < 1 || clip.fps > 24) continue;
+      strips[pose] = { layer: clip.layer, frames: clip.frames, fps: clip.fps };
+    }
+    if (Object.keys(strips).length) motion.strips = strips;
     return motion;
   }
   var spriteLayers = [
@@ -603,6 +621,7 @@ var deskPet = (() => {
     var detail = message.slice(message.indexOf(":") + 1).trim();
     if (/^Missing pose:/.test(message)) return t("skin.missing") + " · " + detail;
     if (/^Missing image:/.test(message)) return t("skin.missingImage") + " · " + detail;
+    if (/^Invalid strip:/.test(message)) return t("skin.badStrip") + " · " + detail;
     if (/^Invalid image/.test(message)) return t("skin.badImage") + " · " + detail;
     if (/skin id/i.test(message)) return t("skin.badId");
     if (/manifest|JSON/i.test(message)) return t("skin.badManifest");
@@ -721,6 +740,412 @@ var deskPet = (() => {
     return mode === "idle" ? "idle-" + level : mode;
   }
 
+  // src/client/locale.js
+  var NS = "dsh-desk-pet";
+  var EN = {
+    "skin.badStrip": "Use a horizontal PNG strip with square frames and a separate preview.",
+    "autonomous.label": "Idle activities",
+    "autonomous.hint": "Occasional activities and pointer reactions. Work takes priority.",
+    "chatter.label": "Speech bubbles",
+    "chatter.hint": "Short local phrases, at most once every 45 seconds. No model calls.",
+    "preview.open": "Preview poses",
+    "preview.close": "Close preview",
+    "preview.prev": "Previous pose",
+    "preview.next": "Next pose",
+    "preview.fallback": "Using",
+    "meta.title": "Desk Pet",
+    "meta.description": "A lightweight pixel desktop pet perched on the composer card, reacting to context pressure and session activity.",
+    "passThrough.label": "Mouse-through",
+    "passThrough.hint": "Hovering hides the pet. Hold Ctrl to show, click and drag it. Turn this off to interact without Ctrl.",
+    "skin.label": "Appearance",
+    "skin.whale": "Pixel Whale Maid",
+    "skin.slime": "Gel Slime (Classic)",
+    "skin.refresh": "Refresh",
+    "skin.active": "In use",
+    "skin.builtin": "Built-in",
+    "skin.installed": "Installed",
+    "skin.noPreview": "No preview",
+    "skin.download": "Download and use",
+    "skin.update": "Update",
+    "skin.repair": "Repair",
+    "skin.store": "Skin store",
+    "skin.import": "Import",
+    "skin.local": "Local",
+    "skin.downloadedLabel": "Downloaded",
+    "skin.loading": "Refreshing…",
+    "skin.folder": "Choose folder",
+    "skin.zip": "Choose ZIP",
+    "skin.image": "Import an image",
+    "skin.single": "One image for every pose. No manifest needed.",
+    "skin.pack": "Import a pose pack",
+    "skin.importHint": "Choose a folder with manifest.json and artwork at its root, or a ZIP with one skin. Select it under Installed to use it.",
+    "skin.template": "Download sample ZIP",
+    "skin.guide": "How to create a skin · files and pose keys",
+    "skin.steps": "Unzip the sample and replace its images. Edit name and id in manifest.json. Use a unique ID of 1–48 lowercase letters or digits, with - or _ allowed after the first character. Use matching square transparent images.",
+    "skin.required": "9 required keys · images can be shared",
+    "skin.optional": "7 optional keys · add entries to poses as shown below",
+    "skin.limits": "PNG, WebP or GIF. Up to 4 MiB each and 32 MiB total. Copied to the DSH host without overwriting existing IDs.",
+    "skin.missing": "Missing pose or body path",
+    "skin.missingImage": "Missing image, check the filename and path",
+    "skin.badId": "Choose a valid unused id in manifest.json",
+    "skin.badManifest": "Check manifest.json syntax and location. Include exactly one manifest (≤ 64 KiB).",
+    "skin.badImage": "Check image format, path and size (≤ 4 MiB per file)",
+    "skin.importing": "Importing…",
+    "skin.imported": "Imported. Select the new skin to use it.",
+    "skin.cached": "Refresh failed. Showing the last available catalog.",
+    "skin.downloading": "Downloading…",
+    "skin.downloaded": "Skin downloaded and ready.",
+    "skin.remove": "Remove",
+    "skin.removed": "Skin removed.",
+    "skin.error": "Action failed",
+    "skin.offline": "Skin catalogue unavailable; built-in skins still work.",
+    "size.label": "Size",
+    "thresholds.label": "Context thresholds",
+    "thresholds.full": "Full",
+    "thresholds.anxious": "Anxious",
+    "thresholds.critical": "Critical",
+    "thresholds.reset": "Default",
+    "thresholds.summary": "Calm 0–{calmMax}% · Full {full}–{fullMax}% · Anxious {anxious}–{anxiousMax}% · Critical {critical}–100%",
+    "snapToSurface.label": "Rest on the composer",
+    "snapToSurface.hint": "Stands the pet on the top edge of the input card and follows it as the draft grows or shrinks. Turn off to place it freely.",
+    "notify.label": "Completion notifications",
+    "notify.hint": "Show a system notification with the session title and reply summary when a turn finishes. Click the notification to jump back to that conversation.",
+    "notify.whenFocused": "Also notify while window is focused",
+    "notify.test": "Test notification",
+    "notify.defaultTitle": "Desk Pet",
+    "notify.doneBody": "Conversation finished.",
+    "notify.errorBody": "Turn ended with an error.",
+    "notify.truncatedBody": "Output reached the length limit.",
+    "notify.testTitle": "Desk Pet Notification",
+    "notify.testBody": "System notifications are working. Click to focus DSH.",
+    "notify.pending": "Waiting for the system…",
+    "notify.permission": "Click Test notification to grant permission.",
+    "notify.offline": "Host notification feed unavailable. Using session activity. Reload the DSH Host to restore the feed.",
+    "notify.timeout": "No display confirmation. Check notification settings and Do Not Disturb.",
+    "notify.testSent": "Notification display confirmed. Banner visibility depends on system settings.",
+    "notify.testDenied": "Blocked: notification permission is denied.",
+    "notify.testUnsupported": "System notifications are unavailable in this environment.",
+    "notify.testError": "Failed to show notification",
+    "position.reset": "Reset position",
+    "section.title": "Desk Pet"
+  };
+  var ZH = {
+    "skin.badStrip": "请检查横排 PNG 的帧数、方形尺寸和独立缩略图。",
+    "autonomous.label": "自主活动",
+    "autonomous.hint": "空闲时偶尔做喜欢的事、回应鼠标。工作时自动停止。",
+    "chatter.label": "角色气泡",
+    "chatter.hint": "使用本地短句，最多每 45 秒一次，不调用模型。",
+    "preview.open": "动作预览",
+    "preview.close": "收起预览",
+    "preview.prev": "上一个动作",
+    "preview.next": "下一个动作",
+    "preview.fallback": "此动作使用",
+    "meta.title": "大肥鱼桌宠",
+    "meta.description": "贴在输入框顶边的轻量像素桌宠，实时联动当前会话的工作状态与上下文占用率。",
+    "passThrough.label": "鼠标穿透",
+    "passThrough.hint": "开启后鼠标经过时宠物会隐藏；按住 Ctrl 可显示、点击和拖动。关闭后无需 Ctrl 即可操作。",
+    "skin.label": "宠物形象",
+    "skin.whale": "像素大肥鱼",
+    "skin.slime": "凝胶史莱姆（经典）",
+    "skin.refresh": "刷新",
+    "skin.active": "使用中",
+    "skin.builtin": "内置",
+    "skin.installed": "已安装",
+    "skin.noPreview": "暂无预览",
+    "skin.download": "下载并启用",
+    "skin.update": "更新",
+    "skin.repair": "修复",
+    "skin.store": "皮肤商店",
+    "skin.import": "本地导入",
+    "skin.local": "本地",
+    "skin.downloadedLabel": "已下载",
+    "skin.loading": "刷新中…",
+    "skin.folder": "选择文件夹",
+    "skin.zip": "选择 ZIP",
+    "skin.image": "导入单张图片",
+    "skin.single": "自动生成皮肤，所有动作共用这张图。",
+    "skin.pack": "导入多动作皮肤",
+    "skin.importHint": "选择直接包含 manifest.json 和图片的文件夹，或包含一套皮肤的 ZIP。导入后在「已安装」里点击启用。",
+    "skin.template": "下载示例 ZIP",
+    "skin.guide": "如何制作皮肤？查看文件要求和动作名称",
+    "skin.steps": "解压示例，按原文件名替换图片。在 manifest.json 中修改显示名 name 和唯一标识 id（1–48 位小写字母或数字，可在首位后使用 - 和 _）。建议用同尺寸的透明方图。",
+    "skin.required": "必填 9 项 · 多个动作可共用一张图",
+    "skin.optional": "选填 7 项 · 在 poses 中按下方示例添加",
+    "skin.limits": "PNG、WebP 或 GIF，每张 ≤ 4 MiB，整套 ≤ 32 MiB。文件复制到 DSH 主机，已有 ID 不会被覆盖。",
+    "skin.missing": "清单缺少动作或 body 图片路径",
+    "skin.missingImage": "找不到图片，请核对文件名和路径",
+    "skin.badId": "请修改清单中的 id，使用有效且未占用的标识",
+    "skin.badManifest": "请检查 manifest.json 的格式和位置，每套只能有一个清单（≤ 64 KiB）",
+    "skin.badImage": "请检查图片格式、路径和大小（每张 ≤ 4 MiB）",
+    "skin.importing": "导入中…",
+    "skin.imported": "导入成功，点击新皮肤即可使用。",
+    "skin.cached": "刷新失败，正在显示上次可用的目录。",
+    "skin.downloading": "下载中…",
+    "skin.downloaded": "皮肤已下载并可用。",
+    "skin.remove": "删除",
+    "skin.removed": "皮肤已删除。",
+    "skin.error": "操作失败",
+    "skin.offline": "皮肤商店暂不可用；内置皮肤仍可正常使用。",
+    "size.label": "尺寸",
+    "thresholds.label": "状态切换阈值",
+    "thresholds.full": "饱饱",
+    "thresholds.anxious": "焦虑",
+    "thresholds.critical": "过载",
+    "thresholds.reset": "恢复默认",
+    "thresholds.summary": "悠闲 0–{calmMax}% · 饱饱 {full}–{fullMax}% · 焦虑 {anxious}–{anxiousMax}% · 过载 {critical}–100%",
+    "snapToSurface.label": "贴合输入框",
+    "snapToSurface.hint": "让宠物站在输入框卡片顶边，并随输入框变高变矮自动上移或下移。关闭后可自由摆放。",
+    "notify.label": "对话完成通知",
+    "notify.hint": "会话回合结束时弹出系统通知，展示标题与任务结论；点击通知可唤起 DSH 并跳转到对应对话。",
+    "notify.whenFocused": "窗口在前台聚焦时也提醒",
+    "notify.test": "测试通知",
+    "notify.defaultTitle": "大肥鱼桌宠",
+    "notify.doneBody": "对话已完成。",
+    "notify.errorBody": "回合因错误结束。",
+    "notify.truncatedBody": "输出已达到长度上限。",
+    "notify.testTitle": "大肥鱼桌宠 · 通知测试",
+    "notify.testBody": "系统通知工作正常，点击即可唤起 DSH 窗口。",
+    "notify.pending": "等待系统确认…",
+    "notify.permission": "请点击「测试通知」授予通知权限。",
+    "notify.offline": "通知接口不可用，已改用会话状态提醒。重载 DSH 主机可恢复通知接口。",
+    "notify.timeout": "未收到显示回执，请检查系统通知设置和免打扰。",
+    "notify.testSent": "已收到通知显示回执，横幅是否弹出取决于系统设置。",
+    "notify.testDenied": "通知权限已被拒绝，请在浏览器/系统设置中允许通知。",
+    "notify.testUnsupported": "当前环境不支持系统通知。",
+    "notify.testError": "发送失败",
+    "position.reset": "重置位置",
+    "section.title": "大肥鱼桌宠"
+  };
+  for (const [key, action] of Object.entries(actions)) {
+    ZH["pose." + key] = action.zh;
+    EN["pose." + key] = action.en;
+  }
+  function interpolate(text, values) {
+    if (!values) return text;
+    return text.replace(/\{(\w+)\}/g, function(match, name) {
+      return values[name] === void 0 ? match : String(values[name]);
+    });
+  }
+  function detectFallbackLang(localeService) {
+    try {
+      if (localeService && typeof localeService.getLocale === "function") {
+        var snap = localeService.getLocale();
+        var tag = typeof snap === "string" ? snap : snap && (snap.locale || snap.tag || snap.language);
+        if (typeof tag === "string" && tag.length) return tag.toLowerCase().indexOf("zh") === 0 ? "zh" : "en";
+      }
+    } catch (error) {
+    }
+    try {
+      var docLang = window.document && window.document.documentElement && window.document.documentElement.lang;
+      if (typeof docLang === "string" && docLang.length) {
+        return docLang.toLowerCase().indexOf("zh") === 0 ? "zh" : "en";
+      }
+    } catch (error) {
+    }
+    try {
+      var navLang = window.navigator && window.navigator.language;
+      if (typeof navLang === "string" && navLang.length) {
+        return navLang.toLowerCase().indexOf("zh") === 0 ? "zh" : "en";
+      }
+    } catch (error) {
+    }
+    return "en";
+  }
+  function makeTranslator(ctx) {
+    var localeService = null;
+    var boundTranslate = null;
+    var localeListeners = [];
+    function notifyLocale() {
+      var list = localeListeners.slice();
+      for (var i = 0; i < list.length; i++) list[i]();
+    }
+    function attachLocale(locale) {
+      if (!locale || locale === localeService) return null;
+      localeService = locale;
+      var cleanups = [];
+      try {
+        if (typeof locale.register === "function") {
+          var d1 = locale.register(NS, "en", EN);
+          var d2 = locale.register(NS, "zh", ZH);
+          if (typeof d1 === "function") cleanups.push(d1);
+          if (typeof d2 === "function") cleanups.push(d2);
+        }
+        if (typeof locale.bind === "function") {
+          boundTranslate = locale.bind(NS);
+        }
+        if (typeof locale.subscribe === "function") {
+          var unsub = locale.subscribe(notifyLocale);
+          if (typeof unsub === "function") cleanups.push(unsub);
+        }
+      } catch (error) {
+        boundTranslate = null;
+      }
+      notifyLocale();
+      return function() {
+        for (var i = 0; i < cleanups.length; i++) {
+          try {
+            cleanups[i]();
+          } catch (error) {
+          }
+        }
+        if (localeService === locale) {
+          localeService = null;
+          boundTranslate = null;
+        }
+      };
+    }
+    if (typeof ctx.inject === "function") {
+      try {
+        ctx.inject(["locale"], function(scope) {
+          if (!scope || !scope.locale) return;
+          if (typeof scope.effect === "function") {
+            scope.effect(function() {
+              return attachLocale(scope.locale);
+            }, "pet: locale");
+            return;
+          }
+          return attachLocale(scope.locale);
+        });
+      } catch (error) {
+      }
+    } else {
+      try {
+        var immediate = ctx.locale || (typeof ctx.get === "function" ? ctx.get("locale") : null);
+        if (immediate) attachLocale(immediate);
+      } catch (error) {
+      }
+    }
+    function fallback(key, values) {
+      var dict = detectFallbackLang(localeService) === "zh" ? ZH : EN;
+      return interpolate(dict[key] || EN[key] || key, values);
+    }
+    function t(key, values) {
+      if (boundTranslate) {
+        try {
+          var out = boundTranslate(key, values);
+          if (typeof out === "string" && out !== key) return out;
+        } catch (error) {
+        }
+      }
+      return fallback(key, values);
+    }
+    function subscribe(listener) {
+      localeListeners.push(listener);
+      return function() {
+        var idx = localeListeners.indexOf(listener);
+        if (idx >= 0) localeListeners.splice(idx, 1);
+      };
+    }
+    return { t, subscribe };
+  }
+
+  // src/client/personality.js
+  var profiles = {
+    playful: {
+      interval: 24e3,
+      duration: 3600,
+      choices: ["idle-full", "stretch", "peek"],
+      phrases: { "idle-full": "开饭啦！", stretch: "伸个懒腰～", petted: "再摸一下！", celebrating: "搞定啦！", waiting: "轮到你啦。" }
+    },
+    focused: {
+      interval: 34e3,
+      duration: 4600,
+      choices: ["working-calm", "reading", "stretch"],
+      phrases: { "working-calm": "练练手速。", reading: "翻几页书。", petted: "收到鼓励！", celebrating: "收工！", waiting: "等你确认。" }
+    },
+    quiet: {
+      interval: 48e3,
+      duration: 5600,
+      choices: ["reading", "peek", "idle-full"],
+      phrases: { reading: "再读一页。", "idle-full": "喝杯茶吧。", petted: "唔……", celebrating: "这样就好了。", waiting: "还在吗？" }
+    }
+  };
+  var english = {
+    "idle-full": "Break time!",
+    stretch: "Big stretch!",
+    "working-calm": "Practice time.",
+    reading: "One more page.",
+    petted: "Thanks!",
+    celebrating: "All done!",
+    waiting: "Your turn."
+  };
+  function personality(skin) {
+    const name = skin?.motion?.personality ?? (skin?.id === "sakiko" ? "quiet" : "playful");
+    return profiles[name];
+  }
+  function usePastime(skin, enabled, session, ref, accent2) {
+    const [activity, setActivity] = React.useState(null);
+    const previous = React.useRef(null);
+    React.useEffect(() => {
+      setActivity(null);
+      if (!enabled || !skin || !window.setTimeout) return;
+      const profile = personality(skin);
+      const defaults = skin.id === "slime" ? ["stretch", "peek"] : profile.choices;
+      const choices = (skin.motion?.pastimes || defaults).filter((key) => key === "peek" || key === "stretch" || skin.poses?.[key]?.body);
+      if (!choices.length) return;
+      let start, end, animation;
+      function reset() {
+        window.clearTimeout(start);
+        window.clearTimeout(end);
+        animation?.cancel?.();
+        setActivity(null);
+        if (document.hidden) return;
+        start = window.setTimeout(() => {
+          if (document.hidden) return;
+          const available = choices.filter((key2) => key2 !== previous.current || choices.length === 1);
+          const key = available[Math.floor(Math.random() * available.length)];
+          previous.current = key;
+          setActivity({ key, skin, session });
+          if (key === "stretch" || key === "peek") animation = accent2(ref, key);
+          end = window.setTimeout(reset, profile.duration);
+        }, profile.interval * (1 + Math.random() * 0.6));
+      }
+      reset();
+      document.addEventListener("visibilitychange", reset);
+      window.addEventListener("keydown", reset);
+      window.addEventListener("pointerdown", reset, true);
+      return () => {
+        window.clearTimeout(start);
+        window.clearTimeout(end);
+        animation?.cancel?.();
+        document.removeEventListener("visibilitychange", reset);
+        window.removeEventListener("keydown", reset);
+        window.removeEventListener("pointerdown", reset, true);
+      };
+    }, [enabled, skin, session]);
+    return enabled && activity?.skin === skin && activity?.session === session ? activity.key : null;
+  }
+  function Speech({ skin, event, session, enabled, x, y, size }) {
+    const [line, setLine] = React.useState(null);
+    const last = React.useRef(-Infinity);
+    React.useEffect(() => {
+      setLine(null);
+      if (!enabled || document.hidden || !window.setTimeout || Date.now() - last.current < 45e3) return;
+      const phrases = detectFallbackLang(null) === "zh" ? personality(skin).phrases : english;
+      if (!phrases[event]) return;
+      last.current = Date.now();
+      setLine(phrases[event]);
+      const timer = window.setTimeout(() => setLine(null), 2700);
+      return () => window.clearTimeout(timer);
+    }, [event, enabled, skin, session]);
+    if (!line || !enabled) return null;
+    const center = Math.max(76, Math.min(window.innerWidth - 76, x + size / 2));
+    return h("span", { className: "dsh-desk-pet__speech", style: {
+      position: "absolute",
+      left: center - x,
+      transform: "translateX(-50%)",
+      ...y < 40 ? { top: "100%" } : { bottom: "100%" },
+      pointerEvents: "none",
+      whiteSpace: "nowrap",
+      padding: "5px 10px",
+      borderRadius: "12px",
+      fontSize: "12px",
+      color: "#273757",
+      background: "#fff",
+      boxShadow: "0 2px 9px #182b5024"
+    } }, line);
+  }
+
   // src/client/motion.js
   function nowMs() {
     if (typeof performance !== "undefined" && typeof performance.now === "function") {
@@ -742,10 +1167,17 @@ var deskPet = (() => {
       wake: [{ translate: "0 0" }, { translate: "0 -7%" }, { translate: "0 0" }],
       land: [{ scale: "1" }, { scale: "1.08 .9" }, { scale: ".98 1.03" }, { scale: "1" }],
       relief: [{ rotate: "0deg" }, { rotate: "-5deg" }, { rotate: "2deg" }, { rotate: "0deg" }],
+      stretch: [
+        { transformOrigin: "50% 96%", scale: "1" },
+        { transformOrigin: "50% 96%", scale: "1.035 .96", offset: 0.18 },
+        { transformOrigin: "50% 96%", scale: ".98 1.055", rotate: "-3deg", offset: 0.48 },
+        { transformOrigin: "50% 96%", scale: ".98 1.045", rotate: "2deg", offset: 0.72 },
+        { transformOrigin: "50% 96%", scale: "1", rotate: "0deg" }
+      ],
       peek: [{ rotate: "0deg" }, { rotate: "5deg" }, { rotate: "5deg" }, { rotate: "0deg" }]
     };
-    node.animate(frames[name], {
-      duration: name === "peek" ? 1500 : name === "relief" ? 850 : 380,
+    return node.animate(frames[name], {
+      duration: name === "stretch" ? 2300 : name === "peek" ? 1500 : name === "relief" ? 850 : 380,
       easing: "ease-in-out"
     });
   }
@@ -768,7 +1200,8 @@ var deskPet = (() => {
         window.clearTimeout(timer);
       };
     }, [cue]);
-    const delay = skinMeta(snapshot.settings.skin)?.motion?.sleepAfterMs ?? actions.sleeping.delay;
+    const skin = skinMeta(snapshot.settings.skin);
+    const delay = skin?.motion?.sleepAfterMs ?? actions.sleeping.delay;
     const liveCue = cue && cue.sessionId === session && cue.until > nowMs() && cue.pose;
     var desired = priorityPose(activityPose(level, mode, snapshot.running), liveCue);
     var inWork = !!actions[desired]?.hold;
@@ -813,45 +1246,37 @@ var deskPet = (() => {
     React.useEffect(function() {
       sleeping[1](false);
       if (!idle || !window.setTimeout) return;
-      var nap, glance, asleep = false;
-      function look() {
-        glance = window.setTimeout(function() {
-          if (!document.hidden) accent(ref, "peek");
-          look();
-        }, 2e4 + Math.random() * 25e3);
-      }
+      var nap, asleep = false;
       function reset() {
         if (asleep) {
           asleep = false;
           sleeping[1](false);
           accent(ref, "wake");
-          look();
         }
         window.clearTimeout(nap);
         nap = window.setTimeout(function() {
-          window.clearTimeout(glance);
           asleep = true;
           sleeping[1](true);
         }, delay);
       }
       reset();
-      look();
       window.addEventListener("keydown", reset);
       window.addEventListener("pointerdown", reset, true);
       return function() {
         window.removeEventListener("keydown", reset);
         window.removeEventListener("pointerdown", reset, true);
         window.clearTimeout(nap);
-        window.clearTimeout(glance);
       };
     }, [idle, session, delay]);
     const stream = inWork && held[0]?.session === session ? held[0].pose : desired;
-    return priorityPose(
+    const pastime = usePastime(skin, idle && !liveCue && !sleeping[0] && level === "calm" && snapshot.settings.autonomous && !prefersReducedMotion(), session, ref, accent);
+    const pose = priorityPose(
       dragging && "grabbed",
       reaction && reaction.sessionId === session && reaction.until > nowMs() && reaction.pose,
       idle && sleeping[0] && "sleeping",
-      stream
+      pastime && actions[pastime] ? pastime : stream
     );
+    return { pose, pastime };
   }
 
   // src/client/sessions.js
@@ -1585,9 +2010,13 @@ var deskPet = (() => {
     var layers = layersOf(props.skin, pose);
     var broken = failed[0] && failed[0].list === skinState.list ? failed[0].urls : [];
     if (layers && broken.includes(layers.body)) layers = layersOf(props.skin, "idle-calm");
+    const meta = skinMeta(props.skin);
+    const actual = Object.keys(meta?.poses || {}).find((key) => meta.poses[key] === layers);
+    const clip = meta?.motion?.strips?.[actual];
     function layerImg(key, className, src, zIndex) {
       if (!src || broken.includes(src)) return null;
-      return h("img", {
+      const strip = clip?.layer === key;
+      const image = h("img", {
         onError: function() {
           failed[1](function(prev) {
             return { list: skinState.list, urls: (prev?.list === skinState.list ? prev.urls : []).concat(src) };
@@ -1600,8 +2029,19 @@ var deskPet = (() => {
         width: size,
         height: size,
         draggable: false,
-        style: Object.assign({}, LAYER_STYLE, { zIndex })
+        style: { ...LAYER_STYLE, zIndex, ...strip ? {
+          width: clip.frames * 100 + "%",
+          maxWidth: "none",
+          objectFit: "fill",
+          animation: "dsh-strip " + clip.frames / clip.fps + "s steps(" + clip.frames + ",end) infinite"
+        } : {} }
       });
+      if (!strip) return image;
+      return h("span", {
+        key: key + src,
+        className: "dsh-desk-pet__strip",
+        style: { ...LAYER_STYLE, overflow: "hidden", zIndex }
+      }, image);
     }
     if (!layers?.body || broken.includes(layers.body)) {
       return h(PetArt, { level, pose, size, preview: props.preview });
@@ -1821,6 +2261,9 @@ var deskPet = (() => {
 
   // src/client/styles.js
   var CSS = [
+    "@keyframes dsh-strip{from{transform:translateX(0)}to{transform:translateX(-100%)}}",
+    "@media (prefers-reduced-motion: reduce){.dsh-desk-pet__strip img{animation:none!important}}",
+    '@media (prefers-reduced-motion: no-preference){[data-pet-attentive="true"] .dsh-desk-pet__float{rotate:var(--pet-lean,0deg);transition:rotate .24s ease-out}}',
     ".dsh-desk-pet__float{animation:dsh-desk-pet-float 4.6s ease-in-out infinite}",
     "@keyframes dsh-desk-pet-float{0%,100%{transform:translateY(0)}50%{transform:translateY(-3px)}}",
     ".dsh-desk-pet__blob{transform-origin:50% 88%;animation:dsh-desk-pet-breathe 3.8s ease-in-out infinite}",
@@ -2128,9 +2571,10 @@ var deskPet = (() => {
           hoverRef.current = false;
           setHovered(false);
         }
-        return void 0;
+        if (!snapshot.settings.autonomous) return void 0;
       }
       var pointer = null;
+      var pointerLean = null;
       function measure() {
         frameRef.current = 0;
         if (!pointer || dragRef.current) return;
@@ -2139,7 +2583,16 @@ var deskPet = (() => {
         var rect = node.getBoundingClientRect();
         var pad = hoverRef.current ? REVEAL_PADDING : 0;
         var inside = pointer.x >= rect.left - pad && pointer.x <= rect.right + pad && pointer.y >= rect.top - pad && pointer.y <= rect.bottom + pad;
-        if (inside === hoverRef.current) return;
+        if (snapshot.settings.autonomous && node.style?.setProperty) {
+          const dx = pointer.x - (rect.left + rect.right) / 2;
+          const dy = pointer.y - (rect.top + rect.bottom) / 2;
+          const lean = Math.abs(dy) < 170 && Math.abs(dx) < 240 ? Math.max(-4, Math.min(4, dx / 32)) : 0;
+          if (lean !== pointerLean) {
+            node.style.setProperty("--pet-lean", lean + "deg");
+            pointerLean = lean;
+          }
+        }
+        if (!passThrough || inside === hoverRef.current) return;
         hoverRef.current = inside;
         setHovered(inside);
       }
@@ -2156,7 +2609,7 @@ var deskPet = (() => {
           frameRef.current = 0;
         }
       };
-    }, [passThrough]);
+    }, [passThrough, snapshot.settings.autonomous]);
     var dragging = dragRef.current !== null;
     var hidden = passThrough && hovered && !ctrlDown && !dragging;
     var interactive = !hidden && (passThrough ? ctrlDown || dragging : true);
@@ -2283,7 +2736,21 @@ var deskPet = (() => {
       }
     }
     var level = snapshot.level || "calm";
-    var pose = usePetPose(snapshot, dragging && dragRef.current.moved, petRef);
+    const { pose, pastime } = usePetPose(snapshot, dragging && dragRef.current.moved, petRef);
+    const previousPose = React.useRef(null);
+    React.useEffect(() => {
+      const old = previousPose.current;
+      previousPose.current = pose;
+      const node = petRef.current?.firstElementChild;
+      if (!old || old === pose || dragging || !node?.animate || prefersReducedMotion()) return;
+      const animation = node.animate([
+        { scale: "1", transformOrigin: "50% 94%" },
+        { scale: "1.025 .965", transformOrigin: "50% 94%", offset: 0.32 },
+        { scale: ".99 1.015", transformOrigin: "50% 94%", offset: 0.7 },
+        { scale: "1", transformOrigin: "50% 94%" }
+      ], { duration: 235, easing: "ease-out" });
+      return () => animation?.cancel();
+    }, [pose, dragging]);
     if (position) {
       var petCenterX = position.x + size / 2;
       var midX = anchor ? anchor.left + anchor.width / 2 : (window.innerWidth || 0) / 2;
@@ -2313,6 +2780,7 @@ var deskPet = (() => {
           "data-pet-skin-kind": skinKind,
           "data-pet-pose": pose,
           "data-pet-flipped": flipped ? "true" : "false",
+          "data-pet-attentive": snapshot.settings.autonomous && !pastime && !dragging && pose === "idle-calm" ? "true" : "false",
           "data-pet-hidden": hidden ? "true" : "false",
           "aria-hidden": "true",
           style: {
@@ -2360,7 +2828,16 @@ var deskPet = (() => {
             },
             h(WhaleArt, { pose, level, size, skin })
           ) : h(PetArt, { level, size, pose })
-        )
+        ),
+        position && h(Speech, {
+          skin: skinMeta(skin),
+          session: snapshot.sessionId,
+          event: pastime || snapshot.reaction?.pose || (pose === "waiting" ? pose : null),
+          enabled: snapshot.settings.chatter && !dragging && !hidden,
+          x: position.x,
+          y: position.y,
+          size
+        })
       )
     );
   }
@@ -2448,295 +2925,6 @@ var deskPet = (() => {
         )
       )
     );
-  }
-
-  // src/client/locale.js
-  var NS = "dsh-desk-pet";
-  var EN = {
-    "preview.open": "Preview poses",
-    "preview.close": "Close preview",
-    "preview.prev": "Previous pose",
-    "preview.next": "Next pose",
-    "preview.fallback": "Using",
-    "meta.title": "Desk Pet",
-    "meta.description": "A lightweight pixel desktop pet perched on the composer card, reacting to context pressure and session activity.",
-    "passThrough.label": "Mouse-through",
-    "passThrough.hint": "Hovering hides the pet. Hold Ctrl to show, click and drag it. Turn this off to interact without Ctrl.",
-    "skin.label": "Appearance",
-    "skin.whale": "Pixel Whale Maid",
-    "skin.slime": "Gel Slime (Classic)",
-    "skin.refresh": "Refresh",
-    "skin.active": "In use",
-    "skin.builtin": "Built-in",
-    "skin.installed": "Installed",
-    "skin.noPreview": "No preview",
-    "skin.download": "Download and use",
-    "skin.update": "Update",
-    "skin.repair": "Repair",
-    "skin.store": "Skin store",
-    "skin.import": "Import",
-    "skin.local": "Local",
-    "skin.downloadedLabel": "Downloaded",
-    "skin.loading": "Refreshing…",
-    "skin.folder": "Choose folder",
-    "skin.zip": "Choose ZIP",
-    "skin.image": "Import an image",
-    "skin.single": "One image for every pose. No manifest needed.",
-    "skin.pack": "Import a pose pack",
-    "skin.importHint": "Choose a folder with manifest.json and artwork at its root, or a ZIP with one skin. Select it under Installed to use it.",
-    "skin.template": "Download sample ZIP",
-    "skin.guide": "How to create a skin · files and pose keys",
-    "skin.steps": "Unzip the sample and replace its images. Edit name and id in manifest.json. Use a unique ID of 1–48 lowercase letters or digits, with - or _ allowed after the first character. Use matching square transparent images.",
-    "skin.required": "9 required keys · images can be shared",
-    "skin.optional": "7 optional keys · add entries to poses as shown below",
-    "skin.limits": "PNG, WebP or GIF. Up to 4 MiB each and 32 MiB total. Copied to the DSH host without overwriting existing IDs.",
-    "skin.missing": "Missing pose or body path",
-    "skin.missingImage": "Missing image, check the filename and path",
-    "skin.badId": "Choose a valid unused id in manifest.json",
-    "skin.badManifest": "Check manifest.json syntax and location. Include exactly one manifest (≤ 64 KiB).",
-    "skin.badImage": "Check image format, path and size (≤ 4 MiB per file)",
-    "skin.importing": "Importing…",
-    "skin.imported": "Imported. Select the new skin to use it.",
-    "skin.cached": "Refresh failed. Showing the last available catalog.",
-    "skin.downloading": "Downloading…",
-    "skin.downloaded": "Skin downloaded and ready.",
-    "skin.remove": "Remove",
-    "skin.removed": "Skin removed.",
-    "skin.error": "Action failed",
-    "skin.offline": "Skin catalogue unavailable; built-in skins still work.",
-    "size.label": "Size",
-    "thresholds.label": "Context thresholds",
-    "thresholds.full": "Full",
-    "thresholds.anxious": "Anxious",
-    "thresholds.critical": "Critical",
-    "thresholds.reset": "Default",
-    "thresholds.summary": "Calm 0–{calmMax}% · Full {full}–{fullMax}% · Anxious {anxious}–{anxiousMax}% · Critical {critical}–100%",
-    "snapToSurface.label": "Rest on the composer",
-    "snapToSurface.hint": "Stands the pet on the top edge of the input card and follows it as the draft grows or shrinks. Turn off to place it freely.",
-    "notify.label": "Completion notifications",
-    "notify.hint": "Show a system notification with the session title and reply summary when a turn finishes. Click the notification to jump back to that conversation.",
-    "notify.whenFocused": "Also notify while window is focused",
-    "notify.test": "Test notification",
-    "notify.defaultTitle": "Desk Pet",
-    "notify.doneBody": "Conversation finished.",
-    "notify.errorBody": "Turn ended with an error.",
-    "notify.truncatedBody": "Output reached the length limit.",
-    "notify.testTitle": "Desk Pet Notification",
-    "notify.testBody": "System notifications are working. Click to focus DSH.",
-    "notify.pending": "Waiting for the system…",
-    "notify.permission": "Click Test notification to grant permission.",
-    "notify.offline": "Host notification feed unavailable. Using session activity. Reload the DSH Host to restore the feed.",
-    "notify.timeout": "No display confirmation. Check notification settings and Do Not Disturb.",
-    "notify.testSent": "Notification display confirmed. Banner visibility depends on system settings.",
-    "notify.testDenied": "Blocked: notification permission is denied.",
-    "notify.testUnsupported": "System notifications are unavailable in this environment.",
-    "notify.testError": "Failed to show notification",
-    "position.reset": "Reset position",
-    "section.title": "Desk Pet"
-  };
-  var ZH = {
-    "preview.open": "动作预览",
-    "preview.close": "收起预览",
-    "preview.prev": "上一个动作",
-    "preview.next": "下一个动作",
-    "preview.fallback": "此动作使用",
-    "meta.title": "大肥鱼桌宠",
-    "meta.description": "贴在输入框顶边的轻量像素桌宠，实时联动当前会话的工作状态与上下文占用率。",
-    "passThrough.label": "鼠标穿透",
-    "passThrough.hint": "开启后鼠标经过时宠物会隐藏；按住 Ctrl 可显示、点击和拖动。关闭后无需 Ctrl 即可操作。",
-    "skin.label": "宠物形象",
-    "skin.whale": "像素大肥鱼",
-    "skin.slime": "凝胶史莱姆（经典）",
-    "skin.refresh": "刷新",
-    "skin.active": "使用中",
-    "skin.builtin": "内置",
-    "skin.installed": "已安装",
-    "skin.noPreview": "暂无预览",
-    "skin.download": "下载并启用",
-    "skin.update": "更新",
-    "skin.repair": "修复",
-    "skin.store": "皮肤商店",
-    "skin.import": "本地导入",
-    "skin.local": "本地",
-    "skin.downloadedLabel": "已下载",
-    "skin.loading": "刷新中…",
-    "skin.folder": "选择文件夹",
-    "skin.zip": "选择 ZIP",
-    "skin.image": "导入单张图片",
-    "skin.single": "自动生成皮肤，所有动作共用这张图。",
-    "skin.pack": "导入多动作皮肤",
-    "skin.importHint": "选择直接包含 manifest.json 和图片的文件夹，或包含一套皮肤的 ZIP。导入后在「已安装」里点击启用。",
-    "skin.template": "下载示例 ZIP",
-    "skin.guide": "如何制作皮肤？查看文件要求和动作名称",
-    "skin.steps": "解压示例，按原文件名替换图片。在 manifest.json 中修改显示名 name 和唯一标识 id（1–48 位小写字母或数字，可在首位后使用 - 和 _）。建议用同尺寸的透明方图。",
-    "skin.required": "必填 9 项 · 多个动作可共用一张图",
-    "skin.optional": "选填 7 项 · 在 poses 中按下方示例添加",
-    "skin.limits": "PNG、WebP 或 GIF，每张 ≤ 4 MiB，整套 ≤ 32 MiB。文件复制到 DSH 主机，已有 ID 不会被覆盖。",
-    "skin.missing": "清单缺少动作或 body 图片路径",
-    "skin.missingImage": "找不到图片，请核对文件名和路径",
-    "skin.badId": "请修改清单中的 id，使用有效且未占用的标识",
-    "skin.badManifest": "请检查 manifest.json 的格式和位置，每套只能有一个清单（≤ 64 KiB）",
-    "skin.badImage": "请检查图片格式、路径和大小（每张 ≤ 4 MiB）",
-    "skin.importing": "导入中…",
-    "skin.imported": "导入成功，点击新皮肤即可使用。",
-    "skin.cached": "刷新失败，正在显示上次可用的目录。",
-    "skin.downloading": "下载中…",
-    "skin.downloaded": "皮肤已下载并可用。",
-    "skin.remove": "删除",
-    "skin.removed": "皮肤已删除。",
-    "skin.error": "操作失败",
-    "skin.offline": "皮肤商店暂不可用；内置皮肤仍可正常使用。",
-    "size.label": "尺寸",
-    "thresholds.label": "状态切换阈值",
-    "thresholds.full": "饱饱",
-    "thresholds.anxious": "焦虑",
-    "thresholds.critical": "过载",
-    "thresholds.reset": "恢复默认",
-    "thresholds.summary": "悠闲 0–{calmMax}% · 饱饱 {full}–{fullMax}% · 焦虑 {anxious}–{anxiousMax}% · 过载 {critical}–100%",
-    "snapToSurface.label": "贴合输入框",
-    "snapToSurface.hint": "让宠物站在输入框卡片顶边，并随输入框变高变矮自动上移或下移。关闭后可自由摆放。",
-    "notify.label": "对话完成通知",
-    "notify.hint": "会话回合结束时弹出系统通知，展示标题与任务结论；点击通知可唤起 DSH 并跳转到对应对话。",
-    "notify.whenFocused": "窗口在前台聚焦时也提醒",
-    "notify.test": "测试通知",
-    "notify.defaultTitle": "大肥鱼桌宠",
-    "notify.doneBody": "对话已完成。",
-    "notify.errorBody": "回合因错误结束。",
-    "notify.truncatedBody": "输出已达到长度上限。",
-    "notify.testTitle": "大肥鱼桌宠 · 通知测试",
-    "notify.testBody": "系统通知工作正常，点击即可唤起 DSH 窗口。",
-    "notify.pending": "等待系统确认…",
-    "notify.permission": "请点击「测试通知」授予通知权限。",
-    "notify.offline": "通知接口不可用，已改用会话状态提醒。重载 DSH 主机可恢复通知接口。",
-    "notify.timeout": "未收到显示回执，请检查系统通知设置和免打扰。",
-    "notify.testSent": "已收到通知显示回执，横幅是否弹出取决于系统设置。",
-    "notify.testDenied": "通知权限已被拒绝，请在浏览器/系统设置中允许通知。",
-    "notify.testUnsupported": "当前环境不支持系统通知。",
-    "notify.testError": "发送失败",
-    "position.reset": "重置位置",
-    "section.title": "大肥鱼桌宠"
-  };
-  for (const [key, action] of Object.entries(actions)) {
-    ZH["pose." + key] = action.zh;
-    EN["pose." + key] = action.en;
-  }
-  function interpolate(text, values) {
-    if (!values) return text;
-    return text.replace(/\{(\w+)\}/g, function(match, name) {
-      return values[name] === void 0 ? match : String(values[name]);
-    });
-  }
-  function detectFallbackLang(localeService) {
-    try {
-      if (localeService && typeof localeService.getLocale === "function") {
-        var snap = localeService.getLocale();
-        var tag = typeof snap === "string" ? snap : snap && (snap.locale || snap.tag || snap.language);
-        if (typeof tag === "string" && tag.length) return tag.toLowerCase().indexOf("zh") === 0 ? "zh" : "en";
-      }
-    } catch (error) {
-    }
-    try {
-      var docLang = window.document && window.document.documentElement && window.document.documentElement.lang;
-      if (typeof docLang === "string" && docLang.length) {
-        return docLang.toLowerCase().indexOf("zh") === 0 ? "zh" : "en";
-      }
-    } catch (error) {
-    }
-    try {
-      var navLang = window.navigator && window.navigator.language;
-      if (typeof navLang === "string" && navLang.length) {
-        return navLang.toLowerCase().indexOf("zh") === 0 ? "zh" : "en";
-      }
-    } catch (error) {
-    }
-    return "en";
-  }
-  function makeTranslator(ctx) {
-    var localeService = null;
-    var boundTranslate = null;
-    var localeListeners = [];
-    function notifyLocale() {
-      var list = localeListeners.slice();
-      for (var i = 0; i < list.length; i++) list[i]();
-    }
-    function attachLocale(locale) {
-      if (!locale || locale === localeService) return null;
-      localeService = locale;
-      var cleanups = [];
-      try {
-        if (typeof locale.register === "function") {
-          var d1 = locale.register(NS, "en", EN);
-          var d2 = locale.register(NS, "zh", ZH);
-          if (typeof d1 === "function") cleanups.push(d1);
-          if (typeof d2 === "function") cleanups.push(d2);
-        }
-        if (typeof locale.bind === "function") {
-          boundTranslate = locale.bind(NS);
-        }
-        if (typeof locale.subscribe === "function") {
-          var unsub = locale.subscribe(notifyLocale);
-          if (typeof unsub === "function") cleanups.push(unsub);
-        }
-      } catch (error) {
-        boundTranslate = null;
-      }
-      notifyLocale();
-      return function() {
-        for (var i = 0; i < cleanups.length; i++) {
-          try {
-            cleanups[i]();
-          } catch (error) {
-          }
-        }
-        if (localeService === locale) {
-          localeService = null;
-          boundTranslate = null;
-        }
-      };
-    }
-    if (typeof ctx.inject === "function") {
-      try {
-        ctx.inject(["locale"], function(scope) {
-          if (!scope || !scope.locale) return;
-          if (typeof scope.effect === "function") {
-            scope.effect(function() {
-              return attachLocale(scope.locale);
-            }, "pet: locale");
-            return;
-          }
-          return attachLocale(scope.locale);
-        });
-      } catch (error) {
-      }
-    } else {
-      try {
-        var immediate = ctx.locale || (typeof ctx.get === "function" ? ctx.get("locale") : null);
-        if (immediate) attachLocale(immediate);
-      } catch (error) {
-      }
-    }
-    function fallback(key, values) {
-      var dict = detectFallbackLang(localeService) === "zh" ? ZH : EN;
-      return interpolate(dict[key] || EN[key] || key, values);
-    }
-    function t(key, values) {
-      if (boundTranslate) {
-        try {
-          var out = boundTranslate(key, values);
-          if (typeof out === "string" && out !== key) return out;
-        } catch (error) {
-        }
-      }
-      return fallback(key, values);
-    }
-    function subscribe(listener) {
-      localeListeners.push(listener);
-      return function() {
-        var idx = localeListeners.indexOf(listener);
-        if (idx >= 0) localeListeners.splice(idx, 1);
-      };
-    }
-    return { t, subscribe };
   }
 
   // src/client/notifications.js
@@ -3522,11 +3710,28 @@ var deskPet = (() => {
             })
           )
         ),
+        ["autonomous", "chatter"].map((key) => h(
+          "label",
+          { key, style: ROW },
+          h("input", {
+            type: "checkbox",
+            "data-setting": key,
+            checked: snapshot.settings[key],
+            onChange: (event) => writeSettings({ [key]: event.target.checked })
+          }),
+          h(
+            "span",
+            null,
+            h("span", { style: PRIMARY }, t(key + ".label")),
+            h("span", { style: SECONDARY }, t(key + ".hint"))
+          )
+        )),
         h(
           "label",
           { style: ROW },
           h("input", {
             type: "checkbox",
+            "data-setting": "passThrough",
             checked: snapshot.settings.passThrough,
             onChange: function(event) {
               writeSettings({ passThrough: event.target.checked });
@@ -3544,6 +3749,7 @@ var deskPet = (() => {
           { style: ROW },
           h("input", {
             type: "checkbox",
+            "data-setting": "snapToSurface",
             checked: snapshot.settings.snapToSurface,
             onChange: function(event) {
               writeSettings({ snapToSurface: event.target.checked });

@@ -129,6 +129,27 @@
 
 9 个必需姿态：`idle-calm`、`idle-full`、`idle-anxious`、`idle-critical`、`thinking`、`working-calm`、`working-stressed`、`waiting`、`grabbed`。
 
+### 自主活动与分层动画（0.6.0 起）
+
+设置中默认开启自主活动，关闭气泡。平静待机时，像素大肥鱼偶尔探头、伸懒腰或吃东西，卫衣大肥鱼会阅读或练习打字。小祥默认使用安静节奏。输入、点击或进入任务会打断活动。气泡使用本地短句，每 45 秒最多出现一次。
+
+皮肤可以在 manifest.json 中选配以下字段。示例只展示相关片段，需保留其他姿态和原有图层。
+
+```json
+{
+  "poses": { "reading": { "body": "reading.png", "fxL": "page-strip.png" } },
+  "motion": {
+    "personality": "focused",
+    "pastimes": ["stretch", "reading"],
+    "strips": { "reading": { "layer": "fxL", "frames": 16, "fps": 7 } }
+  }
+}
+```
+
+- personality 可选 playful、focused、quiet。pastimes 可从 peek、stretch、idle-full、reading、working-calm 中选择，省略时使用性格预设。
+- 每个姿态可指定一个动画层（body、fxL、fxR 或 tail）。使用横排等大正方形 PNG 帧，宽度等于高度乘以帧数。支持 2–32 帧，每秒 1–24 帧。若 idle-calm 的 body 使用帧图，需另设静态 preview。
+- 建议保留角色主体和脸部图层，仅让道具或特效逐帧变化。系统开启减少动态效果时显示首帧。
+
 ### 动作预览与时长（0.5.0 起）
 
 打开「已安装 → 动作预览」，选择皮肤和动作，或用左右箭头切换。预览只使用已安装素材，不切换当前桌宠，不下载文件，也不触发会话或通知。缺少扩展姿态时会显示实际复用的基础姿态。

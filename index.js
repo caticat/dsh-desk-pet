@@ -409,6 +409,20 @@ async function installSkin(manifest, read, origin, revision) {
   changing.add(id)
   try {
     const files = artworkList(manifest, ALLOWED_LAYERS)
+    const strips = new Map()
+    const clips = normalizeMotion(manifest.motion).strips || {}
+    if (Object.keys(manifest.motion?.strips || {}).length !== Object.keys(clips).length) {
+      throw new Error('Invalid strip: motion.strips')
+    }
+    for (const [pose, clip] of Object.entries(clips)) {
+      const art = manifest.poses[pose]
+      const file = typeof art === 'string' && clip.layer === 'body' ? art : art?.[clip.layer]
+      if (!file || !files.has(file) || !/\.png$/i.test(file) ||
+          (strips.has(file) && strips.get(file) !== clip.frames)) throw new Error('Invalid strip: ' + pose)
+      strips.set(file, clip.frames)
+    }
+    const idle = manifest.poses['idle-calm']
+    if (strips.has(manifest.preview || idle.body || idle)) throw new Error('Invalid strip: preview')
     const target = path.join(USER_SKINS_DIR, id)
     const replacing = fs.existsSync(target)
     if (replacing) {
@@ -428,6 +442,11 @@ async function installSkin(manifest, read, origin, revision) {
       for (const file of files) {
         const bytes = await read(file)
         validateArtwork(file, bytes)
+        const frames = strips.get(file)
+        if (frames && (bytes.length < 24 || !bytes.readUInt32BE(20) ||
+            bytes.readUInt32BE(16) !== frames * bytes.readUInt32BE(20))) {
+          throw new Error('Invalid strip: ' + file)
+        }
         total += bytes.length
         if (total > MAX_SKIN_BYTES) throw new Error('Skin exceeds 32 MiB')
         const dest = resolveInside(tmp, file)

@@ -240,6 +240,7 @@ export function importError(message, t) {
   var detail = message.slice(message.indexOf(':') + 1).trim()
   if (/^Missing pose:/.test(message)) return t('skin.missing') + ' · ' + detail
   if (/^Missing image:/.test(message)) return t('skin.missingImage') + ' · ' + detail
+  if (/^Invalid strip:/.test(message)) return t('skin.badStrip') + ' · ' + detail
   if (/^Invalid image/.test(message)) return t('skin.badImage') + ' · ' + detail
   if (/skin id/i.test(message)) return t('skin.badId')
   if (/manifest|JSON/i.test(message)) return t('skin.badManifest')

@@ -1,10 +1,11 @@
+import { Speech } from './personality.js'
 import { React, h, services } from './runtime.js'
 import { composerAnchor } from './anchor.js'
 import { normalizeSkin, clampSize, store, writeSettings, useSnapshot } from './state.js'
-import { perchOverhang, skinKindOf, useSkins } from './skins.js'
+import { perchOverhang, skinMeta, skinKindOf, useSkins } from './skins.js'
 import { clearAnchorIfMissing } from './sessions.js'
 import { REVEAL_PADDING, PHYSICS, usePhysics } from './physics.js'
-import { nowMs, cueFor, usePetPose } from './motion.js'
+import { nowMs, cueFor, usePetPose, prefersReducedMotion } from './motion.js'
 import { WhaleArt, PetArt } from './artwork.js'
 import { CSS } from './styles.js'
 
@@ -305,10 +306,11 @@ export function PetLayer() {
         hoverRef.current = false
         setHovered(false)
       }
-      return undefined
+      if (!snapshot.settings.autonomous) return undefined
     }
 
     var pointer = null
+    var pointerLean = null
 
     function measure() {
       frameRef.current = 0
@@ -322,7 +324,16 @@ export function PetLayer() {
         pointer.x <= rect.right + pad &&
         pointer.y >= rect.top - pad &&
         pointer.y <= rect.bottom + pad
-      if (inside === hoverRef.current) return
+      if (snapshot.settings.autonomous && node.style?.setProperty) {
+        const dx = pointer.x - (rect.left + rect.right) / 2
+        const dy = pointer.y - (rect.top + rect.bottom) / 2
+        const lean = Math.abs(dy) < 170 && Math.abs(dx) < 240 ? Math.max(-4, Math.min(4, dx / 32)) : 0
+        if (lean !== pointerLean) {
+          node.style.setProperty('--pet-lean', lean + 'deg')
+          pointerLean = lean
+        }
+      }
+      if (!passThrough || inside === hoverRef.current) return
       hoverRef.current = inside
       setHovered(inside)
     }
@@ -341,7 +352,7 @@ export function PetLayer() {
         frameRef.current = 0
       }
     }
-  }, [passThrough])
+  }, [passThrough, snapshot.settings.autonomous])
 
   var dragging = dragRef.current !== null
   // While mouse-through is on and nothing reveals it, the pet fades out
@@ -501,7 +512,21 @@ export function PetLayer() {
   }
 
   var level = snapshot.level || 'calm'
-  var pose = usePetPose(snapshot, dragging && dragRef.current.moved, petRef)
+  const { pose, pastime } = usePetPose(snapshot, dragging && dragRef.current.moved, petRef)
+  const previousPose = React.useRef(null)
+  React.useEffect(() => {
+    const old = previousPose.current
+    previousPose.current = pose
+    const node = petRef.current?.firstElementChild
+    if (!old || old === pose || dragging || !node?.animate || prefersReducedMotion()) return
+    const animation = node.animate([
+      { scale: '1', transformOrigin: '50% 94%' },
+      { scale: '1.025 .965', transformOrigin: '50% 94%', offset: .32 },
+      { scale: '.99 1.015', transformOrigin: '50% 94%', offset: .7 },
+      { scale: '1', transformOrigin: '50% 94%' },
+    ], { duration: 235, easing: 'ease-out' })
+    return () => animation?.cancel()
+  }, [pose, dragging])
 
   if (position) {
     var petCenterX = position.x + size / 2
@@ -536,6 +561,7 @@ export function PetLayer() {
         'data-pet-skin-kind': skinKind,
         'data-pet-pose': pose,
         'data-pet-flipped': flipped ? 'true' : 'false',
+        'data-pet-attentive': snapshot.settings.autonomous && !pastime && !dragging && pose === 'idle-calm' ? 'true' : 'false',
         'data-pet-hidden': hidden ? 'true' : 'false',
         'aria-hidden': 'true',
         style: {
@@ -587,7 +613,11 @@ export function PetLayer() {
               h(WhaleArt, { pose: pose, level: level, size: size, skin: skin })
             )
           : h(PetArt, { level: level, size: size, pose: pose })
-      )
+      ),
+      position && h(Speech, {
+        skin: skinMeta(skin), session: snapshot.sessionId, event: pastime || snapshot.reaction?.pose || (pose === 'waiting' ? pose : null),
+        enabled: snapshot.settings.chatter && !dragging && !hidden, x: position.x, y: position.y, size,
+      })
     )
   )
 }

@@ -8,7 +8,7 @@
     "zh": "女仆装与向日葵发饰，16 种姿态，支持读书、敲电脑、打盹和摸头。",
     "en": "Maid outfit and sunflower · 16 poses including reading, typing, naps and head pats."
   },
-  "version": "1.1.1",
+  "version": "1.2.0",
   "builtin": true,
   "renderer": "layers",
   "overhang": 0.18,
@@ -38,11 +38,13 @@
     "working-calm": {
       "body": "working-calm/body.png",
       "ahoge": "working-calm/ahoge.png",
-      "blink": "working-calm/blink.png"
+      "blink": "working-calm/blink.png",
+      "fxL": "keys-strip.png"
     },
     "working-stressed": {
       "body": "working-stressed/body.png",
-      "ahoge": "working-stressed/ahoge.png"
+      "ahoge": "working-stressed/ahoge.png",
+      "fxL": "keys-strip.png"
     },
     "waiting": {
       "body": "waiting/body.png",
@@ -60,12 +62,14 @@
     "reading": {
       "body": "reading.png",
       "ahoge": "idle-calm/ahoge.png",
-      "blink": "idle-calm/blink.png"
+      "blink": "idle-calm/blink.png",
+      "fxL": "page-strip.png"
     },
     "executing": {
       "body": "executing.png",
       "ahoge": "working-calm/ahoge.png",
-      "blink": "working-calm/blink.png"
+      "blink": "working-calm/blink.png",
+      "fxL": "typing-strip.png"
     },
     "compacting": {
       "body": "compacting.png",
@@ -74,7 +78,8 @@
     },
     "celebrating": {
       "body": "celebrating.png",
-      "ahoge": "idle-calm/ahoge.png"
+      "ahoge": "idle-calm/ahoge.png",
+      "fxL": "confetti-strip.png"
     },
     "error": {
       "body": "error.png",
@@ -83,6 +88,36 @@
     "petted": {
       "body": "petted.png",
       "ahoge": "idle-calm/ahoge.png"
+    }
+  },
+  "motion": {
+    "personality": "playful",
+    "strips": {
+      "working-calm": {
+        "layer": "fxL",
+        "frames": 16,
+        "fps": 10
+      },
+      "working-stressed": {
+        "layer": "fxL",
+        "frames": 16,
+        "fps": 16
+      },
+      "reading": {
+        "layer": "fxL",
+        "frames": 16,
+        "fps": 7
+      },
+      "executing": {
+        "layer": "fxL",
+        "frames": 16,
+        "fps": 10
+      },
+      "celebrating": {
+        "layer": "fxL",
+        "frames": 16,
+        "fps": 11
+      }
     }
   }
 }
