@@ -13,6 +13,7 @@ export default {
   apply(ctx) {
     var i18n = makeTranslator(ctx)
     var t = i18n.t
+    services.language = i18n.language
 
     // Every registration is an effect on this plugin's context, so
     // unloading the plugin removes the pet, its probe and the settings page

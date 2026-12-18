@@ -15,7 +15,8 @@ var EN = {
   'autonomous.label': 'Idle activities',
   'autonomous.hint': 'Occasional activities while idle. Work takes priority.',
   'chatter.label': 'Speech bubbles',
-  'chatter.hint': 'Short local phrases, at most once every 45 seconds. No model calls.',
+  'chatter.test': 'Test bubble',
+  'chatter.hint': 'Pat the pet, finish a task or wait for approval. Idle chat is limited to once every 45 seconds. No history or model required.',
   'preview.open': 'Preview poses', 'preview.close': 'Close preview',
   'preview.prev': 'Previous pose', 'preview.next': 'Next pose', 'preview.fallback': 'Using',
   'meta.title': 'Desk Pet',
@@ -105,7 +106,8 @@ var ZH = {
   'autonomous.label': '自主活动',
   'autonomous.hint': '空闲时偶尔做喜欢的事。工作时自动停止。',
   'chatter.label': '角色气泡',
-  'chatter.hint': '使用本地短句，最多每 45 秒一次，不调用模型。',
+  'chatter.test': '测试气泡',
+  'chatter.hint': '摸头、等待确认、完成或出错时说话。空闲闲聊最多每 45 秒一次。使用内置短句，无需对话记录。',
   'preview.open': '动作预览', 'preview.close': '收起预览',
   'preview.prev': '上一个动作', 'preview.next': '下一个动作', 'preview.fallback': '此动作使用',
   'meta.title': '大肥鱼桌宠',
@@ -319,5 +321,5 @@ export function makeTranslator(ctx) {
     }
   }
 
-  return { t: t, subscribe: subscribe }
+  return { t: t, subscribe: subscribe, language: () => detectFallbackLang(localeService) }
 }

@@ -1,8 +1,9 @@
+import { Speech } from './personality.js'
 import { PosePreview } from './preview.js'
 import { required as BASE_POSES, optionalPoses as EXTRA_POSES } from '../../actions.js'
 import { React, h } from './runtime.js'
-import { behaviorDefaults, SIZE_MIN, SIZE_MAX, DEFAULT_THRESHOLDS, normalizeSkin, normalizeThresholds, clampSize, writeSettings, useSnapshot } from './state.js'
-import { BUILTIN_SKINS, routeBase, mountPath, loadSkins, downloadSkin, importError, importSkin, removeSkin, useSkins } from './skins.js'
+import { store, behavior, behaviorDefaults, SIZE_MIN, SIZE_MAX, DEFAULT_THRESHOLDS, normalizeSkin, normalizeThresholds, clampSize, writeSettings, useSnapshot } from './state.js'
+import { skinMeta, BUILTIN_SKINS, routeBase, mountPath, loadSkins, downloadSkin, importError, importSkin, removeSkin, useSkins } from './skins.js'
 import { PetArt } from './artwork.js'
 import { detectFallbackLang } from './locale.js'
 import { requestNotificationPermission, sendTestNotification } from './notifications.js'
@@ -263,6 +264,9 @@ function SkinPicker(props) {
 export function makeSettingsSection(t, subscribeLocale) {
   return function PetSettings() {
     var snapshot = useSnapshot()
+    function testSpeech() {
+      store.put({ speechTest: { until: Date.now() + 3400 } })
+    }
     var sizePair = React.useState(snapshot.settings.size)
     var size = sizePair[0]
     var setSize = sizePair[1]
@@ -413,9 +417,17 @@ export function makeSettingsSection(t, subscribeLocale) {
       Object.keys(behaviorDefaults).filter(key => key === 'basicMode' || !snapshot.settings.basicMode).map(key =>
         h('label', { key, style: ROW },
           h('input', { type: 'checkbox', 'data-setting': key, checked: snapshot.settings[key],
-            onChange: event => writeSettings({ [key]: event.target.checked }) }),
+            onChange: event => {
+              const checked = event.target.checked
+              writeSettings({ [key]: checked })
+              if (key === 'chatter' && checked) testSpeech()
+              if ((key === 'chatter' && !checked) || (key === 'basicMode' && checked)) store.put({ speechTest: null })
+            } }),
           h('span', null, h('span', { style: PRIMARY }, t(key + '.label')),
             h('span', { style: SECONDARY }, t(key + '.hint'))))),
+      behavior(snapshot.settings, 'chatter') && h('div', { style: ROW, role: 'status' },
+        h('button', { type: 'button', style: SKIN_ACTION, 'data-action': 'test-speech', onClick: testSpeech }, t('chatter.test')),
+        h(Speech, { inline: true, skin: skinMeta(snapshot.settings.skin), sample: snapshot.speechTest })),
       h(
         'label',
         { style: ROW },

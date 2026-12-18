@@ -39,6 +39,7 @@
     "scripts/check-skins.mjs",
     "scripts/check-bundle.mjs",
     "README.md",
+    "CHECKLIST.md",
     "LICENSE"
   ],
   "dsh": {

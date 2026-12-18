@@ -1,15 +1,15 @@
-import { React, h } from './runtime.js'
-import { detectFallbackLang } from './locale.js'
+import { React, h, services } from './runtime.js'
 
 const profiles = {
   playful: { interval: 24000, duration: 3600, choices: ['idle-full', 'stretch', 'peek'],
-    phrases: { 'idle-full': '开饭啦！', stretch: '伸个懒腰～', petted: '再摸一下！', celebrating: '搞定啦！', waiting: '轮到你啦。' } },
+    phrases: { hello: '我在这儿！', 'idle-full': '开饭啦！', stretch: '伸个懒腰～', petted: '再摸一下！', celebrating: '搞定啦！', waiting: '轮到你啦。' } },
   focused: { interval: 34000, duration: 4600, choices: ['working-calm', 'reading', 'stretch'],
-    phrases: { 'working-calm': '练练手速。', reading: '翻几页书。', petted: '收到鼓励！', celebrating: '收工！', waiting: '等你确认。' } },
+    phrases: { hello: '准备好啦！', 'working-calm': '练练手速。', reading: '翻几页书。', petted: '收到鼓励！', celebrating: '收工！', waiting: '等你确认。' } },
   quiet: { interval: 48000, duration: 5600, choices: ['reading', 'peek', 'idle-full'],
-    phrases: { reading: '再读一页。', 'idle-full': '喝杯茶吧。', petted: '唔……', celebrating: '这样就好了。', waiting: '还在吗？' } },
+    phrases: { hello: '我在哦。', reading: '再读一页。', 'idle-full': '喝杯茶吧。', petted: '唔……', celebrating: '这样就好了。', waiting: '还在吗？' } },
 }
-const english = { 'idle-full': 'Break time!', stretch: 'Big stretch!', 'working-calm': 'Practice time.',
+const common = { peek: '看看这边～', stretch: '伸个懒腰～', reading: '翻几页书。', 'idle-full': '休息一下。', 'working-calm': '练练手速。', error: '遇到问题了。' }
+const english = { hello: 'Here I am!', peek: 'Peekaboo!', error: 'Something went wrong.', 'idle-full': 'Break time!', stretch: 'Big stretch!', 'working-calm': 'Practice time.',
   reading: 'One more page.', petted: 'Thanks!', celebrating: 'All done!', waiting: 'Your turn.' }
 
 export function personality(skin) {
@@ -62,25 +62,49 @@ export function usePastime(skin, enabled, session, ref, accent, animated) {
   return enabled && activity?.skin === skin && activity?.session === session ? activity.key : null
 }
 
-export function Speech({ skin, event, session, enabled, x, y, size }) {
-  const [line, setLine] = React.useState(null)
-  const last = React.useRef(-Infinity)
-  React.useEffect(() => {
-    setLine(null)
-    if (!enabled || document.hidden || !window.setTimeout || Date.now() - last.current < 45000) return
-    const phrases = detectFallbackLang(null) === 'zh' ? personality(skin).phrases : english
-    if (!phrases[event]) return
-    last.current = Date.now()
-    setLine(phrases[event])
-    const timer = window.setTimeout(() => setLine(null), 2700)
-    return () => window.clearTimeout(timer)
-  }, [event, enabled, skin, session])
-  if (!line || !enabled) return null
-  const center = Math.max(76, Math.min(window.innerWidth - 76, x + size / 2))
+function phrase(skin, event) {
+  if (services.language?.() === 'en') return english[event]
+  return personality(skin).phrases[event] || common[event]
+}
+
+function Bubble({ text, style }) {
   return h('span', { className: 'dsh-desk-pet__speech', style: {
+    display: 'inline-block', whiteSpace: 'nowrap', padding: '5px 10px', borderRadius: '12px',
+    fontSize: '13px', lineHeight: '20px', color: '#273757', background: '#fff',
+    border: '1px solid #c7d2e7', boxShadow: '0 2px 9px #182b5024', ...style,
+  } }, text)
+}
+
+export function Speech({ skin, event, idle, token, sample, x, y, size, inline, dragging, running }) {
+  const [line, setLine] = React.useState(null)
+  const lastIdle = React.useRef(-Infinity)
+  const seen = React.useRef(null)
+  React.useEffect(() => {
+    if (document.hidden || !window.setTimeout) return
+    const testing = sample && sample !== seen.current && sample.until > Date.now()
+    seen.current = sample
+    if (!testing && !event) {
+      setLine(previous => running || previous?.idle || previous?.event === 'waiting' ? null : previous)
+      return
+    }
+    if (!testing && idle && Date.now() - lastIdle.current < 45000) return
+    const text = phrase(skin, testing ? 'hello' : event)
+    if (!text) return
+    if (!testing && idle) lastIdle.current = Date.now()
+    setLine({ text, event: testing ? null : event, idle: !testing && idle })
+  }, [event, idle, token, sample, running])
+
+  // The pose may end before its text has been read. Only a new line replaces it.
+  React.useEffect(() => {
+    if (!line) return
+    const timer = window.setTimeout(() => setLine(null), 3400)
+    return () => window.clearTimeout(timer)
+  }, [line])
+  if (!line || dragging) return null
+  if (inline) return h(Bubble, { text: line.text })
+  const center = Math.max(88, Math.min(window.innerWidth - 88, x + size / 2))
+  return h(Bubble, { text: line.text, style: {
     position: 'absolute', left: center - x, transform: 'translateX(-50%)',
     ...(y < 40 ? { top: '100%' } : { bottom: '100%' }), pointerEvents: 'none',
-    whiteSpace: 'nowrap', padding: '5px 10px', borderRadius: '12px', fontSize: '12px',
-    color: '#273757', background: '#fff', boxShadow: '0 2px 9px #182b5024',
-  } }, line)
+  } })
 }
