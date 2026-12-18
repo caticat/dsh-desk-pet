@@ -215,7 +215,11 @@ window.__ModuleLoader__.load({
       var meta = skinMeta(id)
       var poses = meta && meta.poses
       if (!poses) return null
-      return poses[pose] || poses['idle-calm'] || null
+      var fallback = {
+        sleeping: 'idle-calm', reading: 'thinking', executing: 'working-calm',
+        compacting: 'thinking', celebrating: 'idle-full', error: 'idle-anxious', petted: 'idle-calm',
+      }
+      return poses[pose] || poses[fallback[pose]] || poses['idle-calm'] || null
     }
 
     // The Host reports asset paths rooted at the bare route segment, because the
@@ -715,79 +719,97 @@ window.__ModuleLoader__.load({
       return false
     }
 
+    function toolPose(name) {
+      // Match read-only tool names, never the command text or file contents.
+      return /(^|[._:/-])(read|search|find|list|fetch|glob|grep|lookup|browse|view|open|ls|cat)([._:/-]|$)/i.test(name || '')
+        ? 'reading' : 'executing'
+    }
+
+    function sessionEvents(id) {
+      try {
+        var b = sessionApi && sessionApi.binding(id)
+        return b && (b.eventSource || (b.session && b.session.eventSource))
+      } catch (error) { return null }
+    }
+
     function readActivity(sessionId, running) {
       var qFace = bindingFaceNamed(sessionId, 'userQuestions')
-      if (qFace) {
-        try {
-          if (hasPendingQuestions(qFace.getSnapshot())) return 'waiting'
-        } catch (error) {
-          /* Ignore unreadable userQuestions snapshot. */
-        }
-      }
-
-      var session = bindingSession(sessionId)
-      var entries = null
       try {
-        var es = session && session.eventSource
-        var snap = es && typeof es.getSnapshot === 'function' ? es.getSnapshot() : null
-        if (snap && Array.isArray(snap.entries) && snap.entries.length) entries = snap.entries
-      } catch (error) {
-        entries = null
-      }
+        if (qFace && hasPendingQuestions(qFace.getSnapshot())) return 'waiting'
+      } catch (error) { /* The question projection is optional. */ }
+      var entries
+      try {
+        var es = sessionEvents(sessionId)
+        entries = es && es.getSnapshot().entries
+      } catch (error) { /* The summary is available before the event window. */ }
+      if (!Array.isArray(entries)) return running ? 'working' : 'idle'
 
-      if (entries) {
-        var start = Math.max(0, entries.length - 40)
-        var openTools = Object.create(null)
-        var openToolCount = 0
-        var openApprovals = 0
-        var lastType = ''
-        for (var i = start; i < entries.length; i++) {
-          var raw = entries[i]
-          var ev = raw && raw.event ? raw.event : raw
-          var type = ev && typeof ev.type === 'string' ? ev.type : ''
-          if (!type) continue
-          lastType = type
-          var data = ev.data || {}
-          if (type === 'tool/call') {
-            var cid = data.callId || data.id || String(i)
-            if (!openTools[cid]) {
-              openTools[cid] = true
-              openToolCount++
-            }
-          } else if (type === 'tool/result') {
-            var rid = data.callId || data.id
-            if (rid && openTools[rid]) {
-              delete openTools[rid]
-              openToolCount--
-            } else if (openToolCount > 0) {
-              openToolCount--
-            }
-          } else if (type.indexOf('approval/request') >= 0 || type.indexOf('permission/request') >= 0) {
-            openApprovals++
-          } else if (type.indexOf('approval/') >= 0 || type.indexOf('permission/') >= 0) {
-            if (openApprovals > 0) openApprovals--
-          }
+      var tools = new Map()
+      var approvals = 0
+      var compacting = false
+      var phase = 'working'
+      for (var i = Math.max(0, entries.length - 160); i < entries.length; i++) {
+        var ev = entries[i].event || entries[i]
+        var type = ev.type || ''
+        var data = ev.data || {}
+        if (type === 'turn/start' || type === 'turn/end') {
+          tools.clear()
+          approvals = 0
+          compacting = false
+          phase = type === 'turn/start' ? 'thinking' : 'working'
+        } else if (type === 'compaction/start' || type === 'compaction/summary') {
+          compacting = true
+        } else if (type === 'compaction/end') {
+          compacting = false
+        } else if (type === 'approval/asked' || type === 'approval/request' || type === 'permission/request') {
+          approvals++
+        } else if (type === 'approval/decided' || type === 'approval/response' || type === 'permission/response') {
+          approvals = Math.max(0, approvals - 1)
+        } else if (type === 'tool/call') {
+          tools.set(data.callId || data.id, toolPose(data.name))
+        } else if (type === 'tool/result') {
+          var source = data.message && data.message.source
+          tools.delete(data.callId || data.id || (source && source.callId))
+          phase = 'thinking'
+        } else if (type === 'assistant/live-chunk' && data.chunk) {
+          var chunk = data.chunk
+          if (chunk.type === 'reasoning-delta' || chunk.blockType === 'reasoning') phase = 'thinking'
+          if (chunk.type === 'text-delta' || chunk.blockType === 'text') phase = 'working'
+          if (chunk.type === 'tool-call-delta' && chunk.name) phase = toolPose(chunk.name)
+        } else if (type === 'assistant/message') {
+          phase = 'working'
+        } else if (type === 'step/start' || type === 'user/message' || /thinking|reasoning/.test(type)) {
+          phase = 'thinking'
         }
-        if (openApprovals > 0) return 'waiting'
-        if (!running) return 'idle'
-        if (openToolCount > 0) return 'working'
-        if (
-          lastType === 'step/start' ||
-          lastType === 'turn/start' ||
-          lastType === 'user/message' ||
-          lastType.indexOf('thinking') >= 0 ||
-          lastType.indexOf('reasoning') >= 0
-        ) {
-          return 'thinking'
-        }
-        return 'working'
       }
+      if (approvals) return 'waiting'
+      if (compacting) return 'compacting'
+      if (!running) return 'idle'
+      if (tools.size) return Array.from(tools.values()).includes('executing') ? 'executing' : 'reading'
+      return phase
+    }
 
-      return running ? 'working' : 'idle'
+    // Only appended events can trigger a one-shot reaction. History loads,
+    // scrolling back and switching conversations must never replay them.
+    function reactToAppend(sessionId, source) {
+      var change = source.getSnapshot().change
+      if (!change || change.kind !== 'append') return
+      for (var item of change.entries) {
+        var ev = item.event || item
+        if (ev.type === 'turn/start') {
+          store.put({ reaction: null, impulse: { sessionId: sessionId, name: 'wake' } })
+        } else if (ev.type === 'compaction/end') {
+          store.put({ impulse: { sessionId: sessionId, name: 'relief' } })
+        } else if (ev.type === 'turn/end') {
+          var reason = ev.data && ev.data.reason && ev.data.reason.kind
+          var pose = reason === 'completed' ? 'celebrating' : reason === 'error' ? 'error' : null
+          store.put({ reaction: pose && { sessionId: sessionId, pose: pose, until: nowMs() + (pose === 'error' ? 5000 : 3000) } })
+        }
+      }
     }
 
     function publishNone() {
-      store.put({ pressure: null, level: 'calm', running: false, activity: 'idle', sessionId: null })
+      store.put({ pressure: null, level: 'calm', running: false, activity: 'idle', sessionId: null, reaction: null, impulse: null })
     }
 
     function refreshAnchor() {
@@ -921,17 +943,20 @@ window.__ModuleLoader__.load({
         function bind() {
           if (bound) return
           var face = bindingFace(sessionId)
-          if (!face || typeof face.subscribe !== 'function') return
+          if (!face && !sessionEvents(sessionId)) return
           bound = true
-          disposers.push(face.subscribe(publish))
+          if (face && typeof face.subscribe === 'function') disposers.push(face.subscribe(publish))
           var qFace = bindingFaceNamed(sessionId, 'userQuestions')
           if (qFace && typeof qFace.subscribe === 'function') {
             disposers.push(qFace.subscribe(publish))
           }
-          var session = bindingSession(sessionId)
-          var es = session && session.eventSource
+          var es = sessionEvents(sessionId)
           if (es && typeof es.subscribe === 'function') {
-            disposers.push(es.subscribe(publish))
+            disposers.push(es.subscribe(function () {
+              if (disposed || activeProbe !== entry) return
+              reactToAppend(sessionId, es)
+              publish()
+            }))
           }
         }
 
@@ -1330,6 +1355,112 @@ window.__ModuleLoader__.load({
       }
     }
 
+    function accent(ref, name) {
+      var node = ref.current && ref.current.firstElementChild
+      if (!node || !node.animate || prefersReducedMotion()) return
+      var frames = {
+        wake: [{ translate: '0 0' }, { translate: '0 -7%' }, { translate: '0 0' }],
+        land: [{ scale: '1' }, { scale: '1.08 .9' }, { scale: '.98 1.03' }, { scale: '1' }],
+        relief: [{ rotate: '0deg' }, { rotate: '-5deg' }, { rotate: '2deg' }, { rotate: '0deg' }],
+        peek: [{ rotate: '0deg' }, { rotate: '5deg' }, { rotate: '5deg' }, { rotate: '0deg' }],
+      }
+      node.animate(frames[name], {
+        duration: name === 'peek' ? 1500 : name === 'relief' ? 850 : 380,
+        easing: 'ease-in-out',
+      })
+    }
+
+    function usePetPose(snapshot, dragging, ref) {
+      var session = snapshot.sessionId
+      var level = snapshot.level || 'calm'
+      var mode = snapshot.activity || 'idle'
+      var working = mode === 'working' || (mode === 'idle' && snapshot.running)
+      var desired = working ? (level === 'critical' || level === 'anxious' ? 'working-stressed' : 'working-calm')
+        : mode === 'idle' ? 'idle-' + level : mode
+      var inWork = working || mode === 'reading' || mode === 'executing' || mode === 'thinking'
+      var sleeping = React.useState(false)
+      var reaction = snapshot.reaction
+      var impulse = snapshot.impulse
+      var idle = mode === 'idle' && !snapshot.running && !dragging && !reaction
+      var last = React.useRef(null)
+      var held = React.useState(null)
+
+      // Coalesce rapid tool/stream changes. User input, outcomes, approvals and
+      // session switches bypass the hold, and no stale pose is queued.
+      React.useEffect(function () {
+        var previous = last.current
+        function commit() {
+          last.current = { session: session, pose: desired, at: nowMs() }
+          held[1](last.current)
+        }
+        if (!inWork || !window.setTimeout) {
+          last.current = null
+          held[1](null)
+          return
+        }
+        if (!previous || previous.session !== session) return commit()
+        if (previous.pose === desired) return
+        var wait = 1000 - (nowMs() - previous.at)
+        if (wait <= 0) return commit()
+        var timer = window.setTimeout(commit, wait)
+        return function () { window.clearTimeout(timer) }
+      }, [session, desired, inWork])
+
+      React.useEffect(function () {
+        if (!reaction || !window.setTimeout) return
+        var timer = window.setTimeout(function () {
+          if (store.get().reaction === reaction) store.put({ reaction: null })
+        }, Math.max(0, reaction.until - nowMs()))
+        return function () { window.clearTimeout(timer) }
+      }, [reaction])
+
+      React.useEffect(function () {
+        if (impulse && impulse.sessionId === session) accent(ref, impulse.name)
+      }, [impulse, session])
+
+      React.useEffect(function () {
+        sleeping[1](false)
+        if (!idle || !window.setTimeout) return
+        var nap, glance, asleep = false
+        function look() {
+          glance = window.setTimeout(function () {
+            if (!document.hidden) accent(ref, 'peek')
+            look()
+          }, 20000 + Math.random() * 25000)
+        }
+        function reset() {
+          if (asleep) {
+            asleep = false
+            sleeping[1](false)
+            accent(ref, 'wake')
+            look()
+          }
+          window.clearTimeout(nap)
+          nap = window.setTimeout(function () {
+            window.clearTimeout(glance)
+            asleep = true
+            sleeping[1](true)
+          }, 300000)
+        }
+        reset()
+        look()
+        window.addEventListener('keydown', reset)
+        window.addEventListener('pointerdown', reset, true)
+        return function () {
+          window.removeEventListener('keydown', reset)
+          window.removeEventListener('pointerdown', reset, true)
+          window.clearTimeout(nap)
+          window.clearTimeout(glance)
+        }
+      }, [idle, session])
+
+      if (dragging) return 'grabbed'
+      if (reaction && reaction.sessionId === session && reaction.until > nowMs()) return reaction.pose
+      if (idle && sleeping[0]) return 'sleeping'
+      if (inWork && held[0] && held[0].session === session) return held[0].pose
+      return desired
+    }
+
     function PetLayer() {
       useSkins()
       var snapshot = useSnapshot()
@@ -1636,6 +1767,7 @@ window.__ModuleLoader__.load({
               // column the user threw it into.
               preferredXRef.current = flight.x + size / 2
               flightRef.current = null
+              accent(petRef, 'land')
               return
             }
             frame = window.requestAnimationFrame(step)
@@ -1850,6 +1982,7 @@ window.__ModuleLoader__.load({
         flightRef.current = null
         dragRef.current = {
           pointerId: event.pointerId,
+          startX: event.clientX, startY: event.clientY,
           offsetX: event.clientX - point.x,
           offsetY: event.clientY - point.y,
           moved: false,
@@ -1868,6 +2001,7 @@ window.__ModuleLoader__.load({
       function onPointerMove(event) {
         var drag = dragRef.current
         if (!drag || drag.pointerId !== event.pointerId) return
+        if (!drag.moved && Math.hypot(event.clientX - drag.startX, event.clientY - drag.startY) < 4) return
         drag.moved = true
         var next = {
           x: Math.min(Math.max(8, event.clientX - drag.offsetX), Math.max(8, window.innerWidth - size - 8)),
@@ -1939,7 +2073,7 @@ window.__ModuleLoader__.load({
 
       function endDrag(event) {
         var drag = dragRef.current
-        if (!drag) return
+        if (!drag || event.pointerId !== drag.pointerId) return
         dragRef.current = null
         if (swayTimerRef.current) {
           window.clearTimeout(swayTimerRef.current)
@@ -1973,6 +2107,11 @@ window.__ModuleLoader__.load({
 
         bumpDrag(function (value) { return value + 1 })
 
+        if (!drag.moved && event.type !== 'pointercancel') {
+          store.put({ reaction: { sessionId: store.get().sessionId, pose: 'petted', until: nowMs() + 1500 } })
+          return
+        }
+
         // Let go: the pet flies with whatever momentum the hand gave it, falls
         // under gravity and bounces to rest on the card. A slow release is just a
         // drop; a flick becomes a throw.
@@ -1984,18 +2123,7 @@ window.__ModuleLoader__.load({
       }
 
       var level = snapshot.level || 'calm'
-      var running = !!snapshot.running
-      var activity = snapshot.activity || (running ? 'working' : 'idle')
-      var highPressure = level === 'anxious' || level === 'critical'
-      var pose = dragging
-        ? 'grabbed'
-        : activity === 'waiting'
-          ? 'waiting'
-          : activity === 'thinking'
-            ? 'thinking'
-            : activity === 'working' || running
-              ? (highPressure ? 'working-stressed' : 'working-calm')
-              : 'idle-' + level
+      var pose = usePetPose(snapshot, dragging && dragRef.current.moved, petRef)
 
       if (position) {
         var petCenterX = position.x + size / 2
@@ -2106,11 +2234,17 @@ window.__ModuleLoader__.load({
     function WorkingFx(props) {
       var level = props.level || 'calm'
       var pose = props.pose || ''
+      if (pose === 'celebrating') level = 'calm'
+      if (pose === 'error') level = 'anxious'
       var shapes = []
 
       // Grabbed is a reaction, not a reading: it gets its own startled sparks so
       // a throw does not reuse the calm decoration.
-      if (pose === 'grabbed') {
+      if (pose === 'sleeping' || pose === 'reading' || pose === 'compacting') return null
+      if (pose === 'petted') {
+        shapes.push(h('path', { key: 'heart', className: 'dsh-desk-pet__fx-spark',
+          d: 'M81 23 C67 14 77 8 81 14 C85 8 95 14 81 23', fill: '#ff8199', stroke: '#fff', strokeWidth: 1 }))
+      } else if (pose === 'grabbed') {
         shapes.push(
           h(
             'g',
@@ -2284,11 +2418,9 @@ window.__ModuleLoader__.load({
         layerImg('ahoge', 'dsh-desk-pet__ahoge', layers.ahoge, 1),
         layerImg('body', 'dsh-desk-pet__sprite', layers.body, 2),
         layerImg('blink', 'dsh-desk-pet__blink', layers.blink, 3),
-        // Decoration is never baked into the sprite: every pose gets the animated
-        // overlay so the sparkles actually move and re-colour with the tier. The
-        // `?` / `!` speech glyphs stay inside the body artwork, so no sprite FX
-        // layer is drawn here — doing both would paint the glyph twice.
-        h(WorkingFx, { level: level, pose: pose })
+        // Hand-drawn reactions already carry their own heart, sparkle or tears.
+        (pose === 'petted' || pose === 'celebrating' || pose === 'error') &&
+          skinMeta(props.skin)?.poses?.[pose] ? null : h(WorkingFx, { level: level, pose: pose })
       )
     }
 
@@ -2505,6 +2637,16 @@ window.__ModuleLoader__.load({
       '@keyframes dsh-whale-blink{0%,92%,96.5%,100%{opacity:0}93%,95.5%{opacity:1}}',
       '.dsh-desk-pet__fx-r{transform-origin:86% 38%;animation:dsh-whale-fx-r 2.6s ease-in-out -1.1s infinite}',
       '@keyframes dsh-whale-fx-r{0%,100%{transform:translateY(0) scale(1);opacity:.74}50%{transform:translateY(-2.5px) scale(1.06);opacity:1}}',
+      '[data-pet-pose="sleeping"] .dsh-desk-pet__sprite-box{animation:dsh-nap 4.8s ease-in-out infinite}',
+      '[data-pet-pose="sleeping"] .dsh-desk-pet__blink{animation:none;opacity:1}',
+      '@keyframes dsh-nap{50%{transform:rotate(3deg) scale(1.015,.96)}}',
+      '[data-pet-pose="reading"] .dsh-desk-pet__sprite-box{animation:dsh-whale-think 3.6s ease-in-out infinite}',
+      '[data-pet-pose="compacting"] .dsh-desk-pet__sprite-box{animation:dsh-whale-full 1.9s ease-in-out infinite}',
+      '[data-pet-pose="executing"] .dsh-desk-pet__sprite-box{animation:dsh-whale-work .85s ease-in-out infinite}',
+      '[data-pet-pose="celebrating"] .dsh-desk-pet__sprite-box{animation:dsh-nod 1.2s ease-in-out}',
+      '[data-pet-pose="petted"] .dsh-desk-pet__sprite-box{animation:dsh-whale-think .75s ease-in-out 2}',
+      '[data-pet-pose="error"] .dsh-desk-pet__sprite-box{animation:dsh-whale-anxious 1.4s ease-in-out 2}',
+      '@keyframes dsh-nod{35%{transform:translateY(-4%) rotate(-3deg)}65%{transform:scale(1.03,.96)}}',
       '@media (prefers-reduced-motion: reduce){.dsh-desk-pet__float,.dsh-desk-pet__blob,.dsh-desk-pet__face,.dsh-desk-pet__bubble,.dsh-desk-pet__shadow,.dsh-desk-pet__sprite-box,.dsh-desk-pet__fx-spark,.dsh-desk-pet__fx-sweat,.dsh-desk-pet__fx-steam,.dsh-desk-pet__ahoge,.dsh-desk-pet__blink,.dsh-desk-pet__fx-r{animation:none!important}}',
     ].join('')
 
@@ -3029,7 +3171,7 @@ window.__ModuleLoader__.load({
       'skin.store': 'Skin store', 'skin.import': 'Import', 'skin.local': 'Local',
       'skin.downloadedLabel': 'Downloaded', 'skin.loading': 'Refreshing…',
       'skin.folder': 'Choose folder', 'skin.zip': 'Choose ZIP',
-      'skin.importHint': 'Select one skin with manifest.json and nine poses. PNG, WebP or GIF, up to 32 MiB. Imported files are copied to the DSH host. Existing skins are kept.',
+      'skin.importHint': 'Select one skin with manifest.json and nine base poses. Seven extra poses are optional. PNG, WebP or GIF, up to 32 MiB. Imported files are copied to the DSH host. Existing skins are kept.',
       'skin.importing': 'Importing…', 'skin.imported': 'Imported. Select the new skin to use it.',
       'skin.cached': 'Refresh failed. Showing the last available catalog.',
       'skin.downloading': 'Downloading…',
@@ -3089,7 +3231,7 @@ window.__ModuleLoader__.load({
       'skin.store': '皮肤商店', 'skin.import': '本地导入', 'skin.local': '本地',
       'skin.downloadedLabel': '已下载', 'skin.loading': '刷新中…',
       'skin.folder': '选择文件夹', 'skin.zip': '选择 ZIP',
-      'skin.importHint': '请选择包含 manifest.json 和九种姿态的单套皮肤，支持 PNG、WebP、GIF，总计不超过 32 MiB。素材会复制到 DSH 主机，同名皮肤不会被覆盖。',
+      'skin.importHint': '请选择包含 manifest.json 和九种基础姿态的单套皮肤，可附加七种扩展姿态，支持 PNG、WebP、GIF，总计不超过 32 MiB。素材会复制到 DSH 主机，同名皮肤不会被覆盖。',
       'skin.importing': '导入中…', 'skin.imported': '导入成功，点击新皮肤即可使用。',
       'skin.cached': '刷新失败，正在显示上次可用的目录。',
       'skin.downloading': '下载中…',

@@ -24,8 +24,8 @@ globalThis.fetch = async url => {
   if (offline) throw Error('offline')
   const item = { id: 'test-store', version, name: { en: 'Example' }, revision: version[0].repeat(40) }
   if (url.endsWith('/catalog.json')) return Response.json({ skins: [{ ...item, thumbnail: image.toString('base64') }] })
-  if (url.endsWith('/manifest.json')) return Response.json({ ...item, poses })
-  assert(url.endsWith('/art/body.png'))
+  if (url.endsWith('/manifest.json')) return Response.json({ ...item, poses: { ...poses, reading: { body: 'book.png' } } })
+  assert(url.endsWith('/art/body.png') || url.endsWith('/book.png'))
   return new Response(invalid ? 'invalid' : image)
 }
 
@@ -61,8 +61,8 @@ try {
   await call('/import', Buffer.from('bad zip'), 'application/zip', 400)
   if (process.argv[2]) {
     const result = await call('/import', fs.readFileSync(process.argv[2]), 'application/zip')
-    assert.equal(Object.keys(result.skin.poses).length, 9)
-    console.log('ZIP with all nine poses imported')
+    assert(Object.keys(result.skin.poses).length >= 9)
+    console.log('ZIP imported', Object.keys(result.skin.poses).length, 'poses')
   }
   assert.equal(requests, 0)
   assert.equal((await call('?store=1')).catalog[0].id, 'test-store')
@@ -71,6 +71,13 @@ try {
   const download = (status) => call('/download', Buffer.from('{"id":"test-store"}'), 'application/json', status)
   assert.equal((await download()).skin.version, '1.0.0')
   assert.equal((await call('')).catalog[0].update, false)
+  const book = path.join(home, '.dsh/desk-pet-skins/test-store/book.png')
+  fs.unlinkSync(book)
+  const legacy = await call('')
+  assert.equal(legacy.catalog[0].update, true)
+  assert(!legacy.skins.find(s => s.id === 'test-store').poses.reading)
+  await download()
+  assert(fs.existsSync(book))
   version = '2.0.0'
   assert.equal((await call('?refresh=1')).catalog[0].update, true)
   invalid = true

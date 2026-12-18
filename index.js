@@ -6,7 +6,7 @@
  * and catalog skins, serve layer assets safely, and download/remove catalog
  * skins without browser CORS issues.
  */
-import { readLimited, parseImport, artworkList, validateArtwork, MAX_ASSET_BYTES, MAX_SKIN_BYTES } from './skin-files.js'
+import { readLimited, parseImport, artworkList, validateArtwork, optionalPoses, MAX_ASSET_BYTES, MAX_SKIN_BYTES } from './skin-files.js'
 import { spawn } from 'node:child_process'
 import fs from 'node:fs'
 import fsp from 'node:fs/promises'
@@ -293,7 +293,26 @@ async function listUserSkins() {
     const manifest = await readJsonFile(path.join(USER_SKINS_DIR, entry.name, 'manifest.json'))
     if (manifest?.id !== entry.name || CODE_SKINS.has(entry.name)) continue
     const normalized = normalizeSkinManifest(manifest, 'user', entry.name)
-    if (normalized) list.push(normalized)
+    if (!normalized) continue
+    // The 0.3 installer saved the complete manifest but only copied nine poses.
+    // Hide absent layers until the user elects to repair the installation.
+    const root = path.join(USER_SKINS_DIR, entry.name)
+    await Promise.all(optionalPoses.map(async key => {
+      const pose = manifest.poses?.[key]
+      if (!pose) return
+      const layers = typeof pose === 'string' ? { body: pose } : pose
+      for (const [layer, file] of Object.entries(layers)) {
+        if (!normalized.poses[key]?.[layer]) continue
+        try {
+          await fsp.access(path.join(root, file))
+        } catch {
+          normalized.needsRepair = true
+          if (layer === 'body') delete normalized.poses[key]
+          else delete normalized.poses[key][layer]
+        }
+      }
+    }))
+    list.push(normalized)
   }
   return list
 }
@@ -479,7 +498,7 @@ export async function handleDeskPetRequest(req, res) {
     const catalog = (await readCatalog()).map(item => {
       const skin = skins.find(s => s.id === item.id)
       return { ...item, installed: !!skin,
-        update: !!skin?.fromStore && (skin.version !== item.version || (!!skin.revision && skin.revision !== item.revision)) }
+        update: !!skin?.fromStore && (skin.needsRepair || skin.version !== item.version || (!!skin.revision && skin.revision !== item.revision)) }
     })
     sendJson(res, 200, { skins, catalog, offline })
     return

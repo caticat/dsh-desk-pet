@@ -1649,6 +1649,107 @@ console.log('optional skin download')
   globalThis.document = env.document
 }
 
+console.log('extended pet actions')
+{
+  const local = makeEnv()
+  local.React = makeReact()
+  const timers = new Map()
+  let tid = 0
+  local.window.setTimeout = (fn, ms) => {
+    timers.set(++tid, { due: local.clock + ms, fn })
+    return tid
+  }
+  local.window.clearTimeout = id => timers.delete(id)
+  function advance(ms) {
+    local.advance(ms)
+    for (const [id, task] of Array.from(timers)) {
+      if (task.due <= local.clock && timers.delete(id)) task.fn()
+    }
+  }
+  const sessions = makeSessions()
+  const oldBinding = sessions.binding.bind(sessions)
+  const listeners = new Set()
+  const snap = { entries: [], change: { kind: 'replace' } }
+  const source = {
+    getSnapshot: () => snap,
+    subscribe(fn) { listeners.add(fn); return () => listeners.delete(fn) },
+  }
+  const row = sessions.summary.byId.a = { running: false }
+  sessions.publish('a', 5, 100)
+  sessions.binding = id => ({ ...oldBinding(id), eventSource: source })
+  function send(type, data = {}, kind = 'append') {
+    const entry = { event: { type, data } }
+    snap.entries.push(entry)
+    snap.change = { kind, entries: [entry] }
+    for (const listener of listeners) listener()
+  }
+  local.window.fetch = async () => ({ ok: true, json: async () => ({ skins: [
+    { id: 'whale', poses: { 'idle-calm': { body: 'calm.png' }, thinking: { body: 'think.png' } } },
+  ] }) })
+  const app = applyPlugin(loadPlugin(local, { passThrough: false }), local, sessions)
+  const panel = prepare(app.registrations.find(r => r.slot === 'shell.overlay').component)
+  const probe = prepare(app.registrations.find(r => r.id === 'pet.session-probe').component)
+  probe.render({ sessionId: 'a' })
+  await new Promise(r => setTimeout(r, 0))
+  const render = () => petOf(panel.render({}))
+  const expect = (pose, name) => {
+    const actual = render().props['data-pet-pose']
+    check(name, actual === pose, actual)
+  }
+  send('turn/end', { reason: { kind: 'completed' } }, 'replace')
+  expect('idle-calm', 'history never triggers celebration')
+  row.running = true
+  send('turn/start')
+  expect('thinking', 'new turn starts thinking')
+  send('tool/call', { name: 'read_file', callId: 'r' })
+  advance(400)
+  expect('thinking', 'brief changes do not flicker')
+  advance(600)
+  expect('reading', 'reading is distinct from execution')
+  check('legacy skin reads with its thinking artwork', findAll(expand(render()), n => n.props?.src === 'think.png').length === 1)
+  send('tool/call', { name: 'bash', callId: 'b' })
+  render()
+  advance(1000)
+  expect('executing', 'parallel command takes precedence over reading')
+  send('approval/asked')
+  expect('waiting', 'approval takes immediate priority')
+  send('approval/decided')
+  send('tool/result', { message: { source: { callId: 'b' } } })
+  send('tool/result', { message: { source: { callId: 'r' } } })
+  send('assistant/live-chunk', { chunk: { type: 'reasoning-delta' } })
+  expect('thinking', 'DSH result closes tools and reasoning resumes')
+  advance(1100)
+  send('assistant/live-chunk', { chunk: { type: 'text-delta' } })
+  expect('working-calm', 'streaming answer plays piano')
+  send('compaction/start')
+  expect('compacting', 'compaction displays folders')
+  send('compaction/end')
+  expect('working-calm', 'compaction ends')
+  row.running = false
+  send('turn/end', { reason: { kind: 'completed' } })
+  expect('celebrating', 'only a live completion triggers celebration')
+  advance(3000)
+  expect('idle-calm', 'celebration ends after three seconds')
+  send('turn/end', { reason: { kind: 'error' } })
+  expect('error', 'error has its own expression')
+  advance(5000)
+  expect('idle-calm', 'error ends after five seconds')
+  advance(300000)
+  expect('sleeping', 'five minutes idle starts a nap')
+  local.fire('window', 'keydown', { key: 'a' })
+  expect('idle-calm', 'keypress wakes pet')
+  const pointer = { button: 0, pointerId: 3, clientX: 10, clientY: 10, currentTarget: element, preventDefault() {}, stopPropagation() {} }
+  const pet = render()
+  pet.props.onPointerDown(pointer)
+  pet.props.onPointerMove({ ...pointer, clientX: 11 })
+  pet.props.onPointerUp(pointer)
+  expect('petted', 'click with tiny pointer jitter pets instead of throwing')
+  advance(1500)
+  expect('idle-calm', 'petting ends after 1.5 seconds')
+  globalThis.window = env.window
+  globalThis.document = env.document
+}
+
 console.log('hot reload')
 
 {

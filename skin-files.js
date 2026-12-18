@@ -4,6 +4,7 @@ export const MAX_SKIN_BYTES = 32 * MiB
 export const MAX_ASSET_BYTES = 4 * MiB
 const MAX_FILES = 256
 const required = 'idle-calm idle-full idle-anxious idle-critical thinking working-calm working-stressed waiting grabbed'.split(' ')
+export const optionalPoses = ['sleeping', 'reading', 'executing', 'compacting', 'celebrating', 'error', 'petted']
 
 export async function readLimited(stream, limit) {
   const chunks = []
@@ -46,7 +47,7 @@ export function artworkList(manifest, layers) {
     files.add(file)
   }
   if (manifest.preview) add(manifest.preview)
-  for (const key of required) {
+  for (const key of required.concat(optionalPoses.filter(name => manifest.poses?.[name] != null))) {
     const pose = manifest.poses?.[key]
     if (typeof pose === 'string') add(pose)
     else {

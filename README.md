@@ -22,6 +22,18 @@
 | <img src="assets/whale/thinking.png" width="96" alt="thinking" /> | <img src="assets/whale/working-calm.png" width="96" alt="working-calm" /> | <img src="assets/whale/working-stressed.png" width="96" alt="working-stressed" /> | <img src="assets/whale/waiting.png" width="96" alt="waiting" /> | <img src="assets/whale/grabbed.png" width="96" alt="grabbed" /> |
 | 刚发消息 / 推理阶段<br>歪头托腮 `?` 气泡 | 运行中 & 上下文 `< 60%`<br>开心敲光条 + 金/蓝闪星 | 运行中 & 上下文 `≥ 60%`<br>慌张猛敲 + 汗滴/过热蒸汽 | 存在待答提问或审批<br>双手并拢张望 `!` 提示 | 按住 `Ctrl` 拖拽悬空<br>`O△O` 蹬腿 + 摆锤摇晃 |
 
+### 3. 扩展动作（0.4.0 起）
+
+| 动作 | 触发条件 |
+| --- | --- |
+| 查阅 `reading`、执行 `executing` | 根据工具名识别读文件、搜索和运行命令。工作动作切换间隔约 1 秒，减少闪烁。 |
+| 整理记忆 `compacting` | 当前会话压缩上下文，结束时轻轻舒展。 |
+| 打盹 `sleeping` | 空闲时偶尔张望，连续 5 分钟没有按键或按下鼠标后打盹。 |
+| 完成 `celebrating`、出错 `error` | 当前轮次完成展示 3 秒，出错展示 5 秒。切换历史会话不会重播。 |
+| 摸头 `petted` | 按住 Ctrl 轻点桌宠，展示 1.5 秒。关闭鼠标穿透后可直接轻点。拖拽松手后落地会轻弹。 |
+
+这 7 个姿态均可选。旧分层皮肤会复用相近的基础姿态。已安装小祥的用户可在皮肤商店点击「刷新」→「更新」获取 1.1.0。
+
 ## 核心特性
 
 - **三套内置形象**：默认「像素大肥鱼」（`whale`），也可切换到「卫衣大肥鱼」（`whale-hoodie`）或「凝胶史莱姆」（`slime`）。
@@ -60,7 +72,7 @@
 
 <img src="assets/skins/catalog-previews/sakiko.png" width="128" alt="校服小祥坐姿" />
 
-在 **设置 → 大肥鱼桌宠 → 皮肤商店** 找到「丰川祥子（小祥）」，点击 **下载并启用**。默认形象仍是像素大肥鱼。安装包只附小祥的缩略图和备用目录，九种姿态（约 1.76 MB）按需下载。小祥为非官方同人皮肤。
+在 **设置 → 大肥鱼桌宠 → 皮肤商店** 找到「丰川祥子（小祥）」，点击 **下载并启用**。默认形象仍是像素大肥鱼。安装包只附小祥的缩略图和备用目录，[小祥 16 态](https://github.com/caticat/dsh-desk-pet-skins/blob/main/previews/sakiko-16.png)（约 1.82 MB）按需下载。小祥为非官方同人皮肤。
 
 ## 皮肤管理
 

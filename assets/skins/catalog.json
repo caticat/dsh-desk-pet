@@ -2,18 +2,18 @@
   "skins": [
     {
       "id": "sakiko",
-      "version": "1.0.0",
-      "revision": "95b588b41e1a875b14b64807fe0b50351c92c4dd",
+      "version": "1.1.0",
+      "revision": "7aaa48411ebac8716beb52b60012e3900ced973a",
       "name": {
         "zh": "丰川祥子（小祥）",
         "en": "Sakiko Togawa"
       },
       "description": {
-        "zh": "校服小祥 · 喝茶、思考、弹琴",
-        "en": "School uniform · tea, thinking and piano"
+        "zh": "校服小祥 · 16 态，读书、弹琴、打盹和摸头",
+        "en": "16 poses · books, piano, naps and head pats"
       },
       "preview": "/dsh-desk-pet/skins/catalog-previews/files/sakiko.png",
-      "manifestUrl": "https://raw.githubusercontent.com/caticat/dsh-desk-pet-skins/95b588b41e1a875b14b64807fe0b50351c92c4dd/sakiko/manifest.json"
+      "manifestUrl": "https://raw.githubusercontent.com/caticat/dsh-desk-pet-skins/7aaa48411ebac8716beb52b60012e3900ced973a/sakiko/manifest.json"
     }
   ]
 }
