@@ -1734,9 +1734,50 @@ console.log('completion notifications')
       openedSessions[0] === 'sess-notify-1' && revealedCalls.length === 1,
       JSON.stringify({ openedSessions, revealedCalls }))
 
+    const panel = prepare(regs.find(r => r.meta.name === 'settings.section').component)
+    const toggle = findAll(panel.render({}), n => n.props && n.props['data-setting'] === 'notifyOnComplete')[0]
+    toggle.props.onChange({ target: { checked: false } })
+    pollFn()
+    check('disabled notifications stop polling', pollStep === 2)
+    toggle.props.onChange({ target: { checked: true } })
+    await new Promise(r => setTimeout(r, 0))
+    check('re-enabling establishes a fresh cursor without replay', pollStep === 3 && createdToasts.length === 1)
+
     globalThis.window = env.window
     globalThis.document = env.document
   })()
+}
+
+{
+  const { apply, handleDeskPetRequest } = await import('./index.js')
+  let emit, dispose, busy = true
+  apply({
+    webServer: { register() {} },
+    effect(fn) { dispose = fn() },
+    on(name, callback) { emit = callback },
+    waterfall: async () => busy ? [{ kind: 'job' }] : [],
+  })
+  const end = reason => emit({ id: 'test' }, { type: 'turn/end', data: { reason: { kind: reason } } })
+  async function read(query = '') {
+    let data
+    await handleDeskPetRequest({ url: '/dsh-desk-pet/notify' + query }, {
+      writeHead() {}, end(raw) { data = JSON.parse(raw) },
+    })
+    return data
+  }
+  emit({ id: 'test' }, { type: 'assistant/message', data: { message: { content: [{ type: 'text', text: 'old' }] } } })
+  end('cancelled')
+  end('error')
+  check('cancelled reply does not leak into a later error', (await read('?since=0')).events[0].summary === '')
+  check('initial sync omits old replies', (await read()).events.length === 0)
+  end('completed')
+  await new Promise(r => setTimeout(r, 1600))
+  check('running job delays completion', (await read()).seq === 1)
+  busy = false
+  await new Promise(r => setTimeout(r, 1600))
+  check('job completion releases one notification', (await read('?since=1')).events.length === 1)
+  dispose()
+  check('unload clears cached replies', (await read('?since=0')).events.length === 0)
 }
 
 console.log('')

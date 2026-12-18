@@ -384,7 +384,7 @@ window.__ModuleLoader__.load({
         snapToSurface: true,
         notifyOnComplete: true,
         notifyWhenFocused: true,
-        skin: 'whale',
+        skin: DEFAULT_SKIN,
         size: 128,
         thresholds: normalizeThresholds(null),
         x: null,
@@ -3346,7 +3346,18 @@ window.__ModuleLoader__.load({
       }
       var stopped = false
       var cursor = null
+      var generation = 0
       var inFlight = false
+      var enabled = store.get().settings.notifyOnComplete
+      var unsubscribe = store.subscribe(function () {
+        var next = store.get().settings.notifyOnComplete
+        if (next === enabled) return
+        enabled = next
+        generation++
+        cursor = null
+        inFlight = false
+        if (enabled) poll()
+      })
 
       function handleEvent(ev) {
         if (!ev || typeof ev !== 'object') return
@@ -3374,6 +3385,7 @@ window.__ModuleLoader__.load({
         var settings = store.get().settings
         if (!settings || settings.notifyOnComplete === false) return
         inFlight = true
+        var requestGeneration = generation
         var url = routeBase() + '/notify' + (cursor === null ? '' : '?since=' + encodeURIComponent(String(cursor)))
         window
           .fetch(url, { headers: { accept: 'application/json' } })
@@ -3382,7 +3394,7 @@ window.__ModuleLoader__.load({
             return resp.json()
           })
           .then(function (data) {
-            if (stopped || !data || typeof data !== 'object') return
+            if (stopped || requestGeneration !== generation || !data || typeof data !== 'object') return
             var firstSync = cursor === null
             if (Number.isFinite(data.seq)) cursor = data.seq
             // First poll establishes the cursor without replaying historical turns.
@@ -3395,7 +3407,7 @@ window.__ModuleLoader__.load({
             /* Host route unavailable or offline; try again next tick. */
           })
           .then(function () {
-            inFlight = false
+            if (requestGeneration === generation) inFlight = false
           })
       }
 
@@ -3403,6 +3415,7 @@ window.__ModuleLoader__.load({
       var timerId = window.setInterval(poll, 1500)
       return function () {
         stopped = true
+        unsubscribe()
         if (typeof window.clearInterval === 'function') window.clearInterval(timerId)
       }
     }

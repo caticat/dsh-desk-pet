@@ -1,7 +1,7 @@
 {
   "name": "dsh-desk-pet",
   "version": "0.1.0",
-  "description": "Desktop pet for DeepSeek Harness: pixel whale maid and classic gel slime skins perched on the composer card, reacting live to context pressure and session activity.",
+  "description": "Desktop pet for DeepSeek Harness: a pixel whale perched on the composer with nine poses, three skins and turn completion notifications.",
   "type": "module",
   "author": "caticat",
   "license": "MIT",
@@ -23,6 +23,8 @@
     "index.js",
     "client.js",
     "cordis.patch.yml",
+    "screenshots.json",
+    "assets/preview.png",
     "assets/whale/*.png",
     "assets/skins/**/*.png",
     "assets/skins/**/*.json",

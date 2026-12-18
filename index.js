@@ -90,7 +90,7 @@ async function hasRunningSubwork(ctx, sessionId) {
   return false
 }
 
-function revealDesktopWindow() {
+async function revealDesktopWindow() {
   try {
     const env = { ...process.env }
     delete env.ELECTRON_RUN_AS_NODE
@@ -114,8 +114,13 @@ function revealDesktopWindow() {
       detached: true,
       env,
     })
-    child.unref()
-    return { revealed: true, command }
+    return await new Promise((resolve) => {
+      child.once('error', (err) => resolve({ revealed: false, error: err.message }))
+      child.once('spawn', () => {
+        child.unref()
+        resolve({ revealed: true })
+      })
+    })
   } catch (err) {
     return { revealed: false, error: err instanceof Error ? err.message : String(err) }
   }
@@ -498,7 +503,7 @@ export async function handleDeskPetRequest(req, res) {
   }
 
   if (rest === 'notify' && method === 'GET') {
-    const sinceParam = Number(url.searchParams.get('since'))
+    const sinceParam = Number(url.searchParams.get('since') ?? NaN)
     const since = Number.isFinite(sinceParam) && sinceParam >= 0 ? sinceParam : notifySeq
     const events = notifyQueue.filter((item) => item.seq > since)
     sendJson(res, 200, { seq: notifySeq, events })
@@ -506,7 +511,7 @@ export async function handleDeskPetRequest(req, res) {
   }
 
   if (rest === 'reveal' && method === 'POST') {
-    sendJson(res, 200, revealDesktopWindow())
+    sendJson(res, 200, await revealDesktopWindow())
     return
   }
 
@@ -540,6 +545,13 @@ export function apply(ctx) {
         const sessionId = sessionIdOf(session)
         if (!sessionId || !event || typeof event !== 'object') return
 
+        if (event.type === 'turn/start' || event.type === 'turn/end') {
+          const pending = completionTimers.get(sessionId)
+          if (pending) clearTimeout(pending)
+          completionTimers.delete(sessionId)
+          if (event.type === 'turn/start') lastReplyBySession.delete(sessionId)
+        }
+
         if (event.type === 'assistant/message') {
           const text = extractLastAssistantText(event)
           if (text) lastReplyBySession.set(sessionId, text)
@@ -548,22 +560,23 @@ export function apply(ctx) {
 
         if (event.type === 'turn/end') {
           const kind = event.data && event.data.reason && event.data.reason.kind
-          if (kind !== 'completed' && kind !== 'error' && kind !== 'max-tokens') return
           const replyText = lastReplyBySession.get(sessionId) || ''
           lastReplyBySession.delete(sessionId)
-
-          const prev = completionTimers.get(sessionId)
-          if (prev) clearTimeout(prev)
+          if (kind !== 'completed' && kind !== 'error' && kind !== 'max-tokens') return
 
           if (kind === 'completed') {
-            const timer = setTimeout(() => {
-              completionTimers.delete(sessionId)
-              void (async () => {
-                if (await hasRunningSubwork(ctx, sessionId)) return
+            const schedule = () => {
+              const timer = setTimeout(async () => {
+                const busy = await hasRunningSubwork(ctx, sessionId)
+                // A newer turn or plugin unload may have superseded this check.
+                if (completionTimers.get(sessionId) !== timer) return
+                if (busy) return schedule()
+                completionTimers.delete(sessionId)
                 pushNotifyEvent({ kind, sessionId, summary: replyText })
-              })()
-            }, ACTIVITY_GATE_DELAY_MS)
-            completionTimers.set(sessionId, timer)
+              }, ACTIVITY_GATE_DELAY_MS)
+              completionTimers.set(sessionId, timer)
+            }
+            schedule()
           } else {
             pushNotifyEvent({ kind, sessionId, summary: replyText })
           }
@@ -574,6 +587,7 @@ export function apply(ctx) {
         for (const timer of completionTimers.values()) clearTimeout(timer)
         completionTimers.clear()
         lastReplyBySession.clear()
+        notifyQueue.length = 0
       }
     }
     if (typeof ctx.effect === 'function') {
