@@ -382,6 +382,8 @@ window.__ModuleLoader__.load({
       var next = {
         passThrough: true,
         snapToSurface: true,
+        notifyOnComplete: true,
+        notifyWhenFocused: false,
         skin: 'whale',
         size: 128,
         thresholds: normalizeThresholds(null),
@@ -395,6 +397,8 @@ window.__ModuleLoader__.load({
         if (!parsed || typeof parsed !== 'object') return next
         if (typeof parsed.passThrough === 'boolean') next.passThrough = parsed.passThrough
         if (typeof parsed.snapToSurface === 'boolean') next.snapToSurface = parsed.snapToSurface
+        if (typeof parsed.notifyOnComplete === 'boolean') next.notifyOnComplete = parsed.notifyOnComplete
+        if (typeof parsed.notifyWhenFocused === 'boolean') next.notifyWhenFocused = parsed.notifyWhenFocused
         if (typeof parsed.skin === 'string') next.skin = normalizeSkin(parsed.skin)
         if (Number.isFinite(parsed.size)) next.size = clampSize(parsed.size)
         if (parsed.thresholds && typeof parsed.thresholds === 'object') {
@@ -2848,6 +2852,56 @@ window.__ModuleLoader__.load({
             )
           ),
           h(
+            'label',
+            { style: ROW },
+            h('input', {
+              type: 'checkbox',
+              'data-setting': 'notifyOnComplete',
+              checked: snapshot.settings.notifyOnComplete,
+              onChange: function (event) {
+                var enabled = event.target.checked
+                writeSettings({ notifyOnComplete: enabled })
+                if (enabled) requestNotificationPermission()
+              },
+            }),
+            h(
+              'span',
+              null,
+              h('span', { style: PRIMARY }, t('notify.label')),
+              h('span', { style: SECONDARY }, t('notify.hint'))
+            )
+          ),
+          snapshot.settings.notifyOnComplete
+            ? h(
+                'div',
+                { style: Object.assign({}, ROW, { paddingLeft: '24px', flexWrap: 'wrap' }) },
+                h(
+                  'label',
+                  { style: ROW },
+                  h('input', {
+                    type: 'checkbox',
+                    'data-setting': 'notifyWhenFocused',
+                    checked: snapshot.settings.notifyWhenFocused,
+                    onChange: function (event) {
+                      writeSettings({ notifyWhenFocused: event.target.checked })
+                    },
+                  }),
+                  h('span', { style: SECONDARY }, t('notify.whenFocused'))
+                ),
+                h(
+                  'button',
+                  {
+                    type: 'button',
+                    'data-action': 'test-notify',
+                    onClick: function () {
+                      sendTestNotification(t)
+                    },
+                  },
+                  t('notify.test')
+                )
+              )
+            : null,
+          h(
             'div',
             { style: ROW },
             h(
@@ -2905,6 +2959,17 @@ window.__ModuleLoader__.load({
       'snapToSurface.label': 'Rest on the composer',
       'snapToSurface.hint':
         'Stands the pet on the top edge of the input card and follows it as the draft grows or shrinks. Turn off to place it freely.',
+      'notify.label': 'Completion notifications',
+      'notify.hint':
+        'Show a system notification with the session title and reply summary when a turn finishes. Click the notification to jump back to that conversation.',
+      'notify.whenFocused': 'Also notify while window is focused',
+      'notify.test': 'Test notification',
+      'notify.defaultTitle': 'Desk Pet',
+      'notify.doneBody': 'Conversation finished.',
+      'notify.errorBody': 'Turn ended with an error.',
+      'notify.truncatedBody': 'Output reached the length limit.',
+      'notify.testTitle': 'Desk Pet Notification',
+      'notify.testBody': 'System notifications are working. Click to focus DSH.',
       'position.reset': 'Reset position',
       'section.title': 'Desk Pet',
     }
@@ -2940,6 +3005,16 @@ window.__ModuleLoader__.load({
         '悠闲 0–{calmMax}% · 饱饱 {full}–{fullMax}% · 焦虑 {anxious}–{anxiousMax}% · 过载 {critical}–100%',
       'snapToSurface.label': '贴合输入框',
       'snapToSurface.hint': '让宠物站在输入框卡片顶边，并随输入框变高变矮自动上移或下移。关闭后可自由摆放。',
+      'notify.label': '对话完成通知',
+      'notify.hint': '会话回合结束时弹出系统通知，展示标题与任务结论；点击通知可唤起 DSH 并跳转到对应对话。',
+      'notify.whenFocused': '窗口在前台聚焦时也提醒',
+      'notify.test': '测试通知',
+      'notify.defaultTitle': '大肥鱼桌宠',
+      'notify.doneBody': '对话已完成。',
+      'notify.errorBody': '回合因错误结束。',
+      'notify.truncatedBody': '输出已达到长度上限。',
+      'notify.testTitle': '大肥鱼桌宠 · 通知测试',
+      'notify.testBody': '系统通知工作正常，点击即可唤起 DSH 窗口。',
       'position.reset': '重置位置',
       'section.title': '大肥鱼桌宠',
     }
@@ -3083,6 +3158,219 @@ window.__ModuleLoader__.load({
     }
 
     // ---------------------------------------------------------------------
+    // Completion notifications (Host event polling + Web Notification + reveal)
+    // ---------------------------------------------------------------------
+
+    var uiWorkspaceApi = null
+
+    function clipSummary(raw, maxLen) {
+      if (typeof raw !== 'string' || !raw.trim()) return ''
+      // Strip fenced code blocks, tables, and common Markdown punctuation so the
+      // toast shows clean conclusion prose rather than syntax noise.
+      var lines = raw.replace(/\r\n/g, '\n').split('\n')
+      var kept = []
+      var inFence = false
+      for (var i = 0; i < lines.length; i++) {
+        var line = lines[i].trim()
+        if (line.indexOf('```') === 0 || line.indexOf('~~~') === 0) {
+          inFence = !inFence
+          continue
+        }
+        if (inFence || !line) continue
+        if (/^\|[\s:|-]+\|$/.test(line)) continue
+        line = line
+          .replace(/^#{1,6}\s+/, '')
+          .replace(/^[-*+]\s+/, '')
+          .replace(/^\d+\.\s+/, '')
+          .replace(/!\[([^\]]*)\]\([^)]+\)/g, '$1')
+          .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+          .replace(/[`*_~]/g, '')
+          .replace(/\|/g, ' ')
+          .replace(/\s+/g, ' ')
+          .trim()
+        if (line) kept.push(line)
+      }
+      var text = kept.join(' ').trim()
+      if (!text) return ''
+      var limit = maxLen || 110
+      return text.length > limit ? text.slice(0, limit - 1).trim() + '…' : text
+    }
+
+    function sessionTitleOf(sessionId) {
+      if (!sessionId || !sessionApi || !sessionApi.list || typeof sessionApi.list.getSnapshot !== 'function') {
+        return ''
+      }
+      try {
+        var snap = sessionApi.list.getSnapshot()
+        var row = snap && snap.byId ? snap.byId[sessionId] : null
+        var title = row && typeof row.title === 'string' ? row.title.trim() : ''
+        return title
+      } catch (error) {
+        return ''
+      }
+    }
+
+    function activeSkinIconUrl() {
+      var id = normalizeSkin(store.get().settings.skin)
+      var meta = skinMeta(id)
+      if (meta && meta.thumbUrl) return meta.thumbUrl
+      return routeBase() + '/skins/whale/files/idle-calm/body.png'
+    }
+
+    function isPageFocusedAndVisible() {
+      try {
+        var doc = window.document
+        if (!doc) return false
+        if (doc.hidden === true || doc.visibilityState === 'hidden') return false
+        if (typeof doc.hasFocus === 'function') return doc.hasFocus()
+        return true
+      } catch (error) {
+        return false
+      }
+    }
+
+    function requestNotificationPermission() {
+      try {
+        var N = window.Notification
+        if (!N || typeof N.requestPermission !== 'function') return
+        if (N.permission === 'default') {
+          Promise.resolve(N.requestPermission()).catch(function () {})
+        }
+      } catch (error) {
+        /* Ignore permission request failures. */
+      }
+    }
+
+    function focusAndOpenSession(sessionId) {
+      if (sessionId && uiWorkspaceApi && typeof uiWorkspaceApi.openSession === 'function') {
+        try {
+          uiWorkspaceApi.openSession(sessionId)
+        } catch (error) {
+          /* Best-effort session switch; still bring the window to front. */
+        }
+      }
+      try {
+        if (typeof window.focus === 'function') window.focus()
+      } catch (error) {
+        /* Ignore. */
+      }
+      try {
+        if (typeof window.fetch === 'function') {
+          window.fetch(routeBase() + '/reveal', { method: 'POST' }).catch(function () {})
+        }
+      } catch (error) {
+        /* Ignore. */
+      }
+    }
+
+    function showSystemNotification(title, body, sessionId) {
+      try {
+        var N = window.Notification
+        if (!N) return false
+        if (N.permission === 'denied') return false
+        if (N.permission === 'default' && typeof N.requestPermission === 'function') {
+          Promise.resolve(N.requestPermission())
+            .then(function (perm) {
+              if (perm === 'granted') showSystemNotification(title, body, sessionId)
+            })
+            .catch(function () {})
+          return false
+        }
+        var toast = new N(title, {
+          body: body,
+          icon: activeSkinIconUrl(),
+          tag: sessionId ? 'dsh-desk-pet:' + sessionId : 'dsh-desk-pet:test',
+        })
+        toast.onclick = function () {
+          try {
+            if (typeof toast.close === 'function') toast.close()
+          } catch (error) {
+            /* Ignore. */
+          }
+          focusAndOpenSession(sessionId)
+        }
+        return true
+      } catch (error) {
+        return false
+      }
+    }
+
+    function sendTestNotification(t) {
+      showSystemNotification(
+        t('notify.testTitle'),
+        t('notify.testBody'),
+        store.get().sessionId || null
+      )
+    }
+
+    function startNotifyPoller(t) {
+      if (typeof window.fetch !== 'function' || typeof window.setInterval !== 'function') {
+        return function () {}
+      }
+      var stopped = false
+      var cursor = null
+      var inFlight = false
+
+      function handleEvent(ev) {
+        if (!ev || typeof ev !== 'object') return
+        var settings = store.get().settings
+        if (!settings || settings.notifyOnComplete === false) return
+        // Suppress when user is actively looking at the exact same session,
+        // unless "also notify while focused" is enabled.
+        var sameActiveSession = ev.sessionId && store.get().sessionId === ev.sessionId
+        if (!settings.notifyWhenFocused && isPageFocusedAndVisible() && sameActiveSession) {
+          return
+        }
+        var title = sessionTitleOf(ev.sessionId) || t('notify.defaultTitle')
+        var summary = clipSummary(ev.summary, 110)
+        var fallbackBody =
+          ev.kind === 'error'
+            ? t('notify.errorBody')
+            : ev.kind === 'max-tokens'
+              ? t('notify.truncatedBody')
+              : t('notify.doneBody')
+        showSystemNotification(title, summary || fallbackBody, ev.sessionId || null)
+      }
+
+      function poll() {
+        if (stopped || inFlight) return
+        var settings = store.get().settings
+        if (!settings || settings.notifyOnComplete === false) return
+        inFlight = true
+        var url = routeBase() + '/notify' + (cursor === null ? '' : '?since=' + encodeURIComponent(String(cursor)))
+        window
+          .fetch(url, { headers: { accept: 'application/json' } })
+          .then(function (resp) {
+            if (!resp.ok) return null
+            return resp.json()
+          })
+          .then(function (data) {
+            if (stopped || !data || typeof data !== 'object') return
+            var firstSync = cursor === null
+            if (Number.isFinite(data.seq)) cursor = data.seq
+            // First poll establishes the cursor without replaying historical turns.
+            if (firstSync || !Array.isArray(data.events)) return
+            for (var i = 0; i < data.events.length; i++) {
+              handleEvent(data.events[i])
+            }
+          })
+          .catch(function () {
+            /* Host route unavailable or offline; try again next tick. */
+          })
+          .then(function () {
+            inFlight = false
+          })
+      }
+
+      poll()
+      var timerId = window.setInterval(poll, 1500)
+      return function () {
+        stopped = true
+        if (typeof window.clearInterval === 'function') window.clearInterval(timerId)
+      }
+    }
+
+    // ---------------------------------------------------------------------
     // Plugin
     // ---------------------------------------------------------------------
 
@@ -3175,6 +3463,10 @@ window.__ModuleLoader__.load({
           })
         })
 
+        own('pet: notify', function () {
+          return startNotifyPoller(t)
+        })
+
         // Fetch the skin list once, so a downloaded skin is already known before
         // the settings panel is opened.
         try {
@@ -3193,6 +3485,14 @@ window.__ModuleLoader__.load({
               sessionApi = null
               activeProbe = null
               store.put({ pressure: null, level: 'calm', sessionId: null })
+            }
+          })
+          ctx.inject(['uiWorkspace'], function (scope) {
+            if (scope && scope.uiWorkspace) {
+              uiWorkspaceApi = scope.uiWorkspace
+            }
+            return function () {
+              uiWorkspaceApi = null
             }
           })
         }

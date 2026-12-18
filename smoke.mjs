@@ -393,7 +393,7 @@ check('injects three slots', applied.slots.length === 3, applied.slots.join(',')
 check('shell.overlay occupant', applied.registrations.some((r) => r.slot === 'shell.overlay' && r.id === 'pet'))
 check('session probe occupant', applied.registrations.some((r) => r.slot === 'conversation.composer.dock' && r.id === 'pet.session-probe'))
 check('settings occupant', applied.registrations.some((r) => r.slot === 'settings.section' && r.id === 'pet'))
-check('registrations and diagnostics are owned effects', applied.effects.length === 4, applied.effects.join(' | '))
+check('registrations, diagnostics and notify poller are owned effects', applied.effects.length === 5, applied.effects.join(' | '))
 check('sessions and locale are optional injections',
   applied.injections.some((deps) => deps[0] === 'sessions') &&
   applied.injections.some((deps) => deps[0] === 'locale'),
@@ -1386,9 +1386,13 @@ const resetPosition = findAll(settingsTree, (n) => n.props && n.props['data-acti
 check('size slider is present and bounded up to 256', !!slider && slider.props.min === 32 && slider.props.max === 256,
   slider && JSON.stringify(slider.props))
 check('three custom threshold inputs are present', thresholdInputs.length === 3, String(thresholdInputs.length))
-check('two toggles: mouse-through and rest-on-panels', toggles.length === 2, String(toggles.length))
+check('four toggles: mouse-through, rest-on-panels, notify-on-complete, notify-when-focused', toggles.length === 4, String(toggles.length))
 check('mouse-through toggle defaults on', toggles[0] && toggles[0].props.checked === true, toggles[0] && toggles[0].props.checked)
 check('rest-on-panels toggle defaults on', toggles[1] && toggles[1].props.checked === true, toggles[1] && toggles[1].props.checked)
+check('completion notification toggle defaults on', toggles[2] && toggles[2].props.checked === true, toggles[2] && toggles[2].props.checked)
+check('notify-when-focused toggle defaults off', toggles[3] && toggles[3].props.checked === false, toggles[3] && toggles[3].props.checked)
+const testNotifyBtn = findAll(settingsTree, (n) => n.props && n.props['data-action'] === 'test-notify')[0]
+check('test notification button is present when notifications are on', !!testNotifyBtn)
 check('reset thresholds and reset position buttons are present', !!resetThresholds && !!resetPosition)
 
 // Raw placement diagnostics block was removed from the settings page.
@@ -1626,6 +1630,113 @@ console.log('hot reload')
   }
   globalThis.window = env.window
   globalThis.document = env.document
+}
+
+console.log('')
+console.log('completion notifications')
+
+{
+  // End-to-end client notification check: Host `/notify` poll delivers a
+  // completion event -> Web Notification fires with title + cleaned summary ->
+  // clicking the toast calls `uiWorkspace.openSession(sessionId)` and `/reveal`.
+  await (async () => {
+    const local = makeEnv()
+    local.React = makeReact()
+    const createdToasts = []
+    const openedSessions = []
+    const revealedCalls = []
+    let pollStep = 0
+    let pollFn = null
+
+    local.window.Notification = function MockNotification(title, opts) {
+      this.title = title
+      this.opts = opts || {}
+      this.closed = false
+      this.close = () => { this.closed = true }
+      createdToasts.push(this)
+    }
+    local.window.Notification.permission = 'granted'
+    local.window.setInterval = (fn) => {
+      pollFn = fn
+      return 42
+    }
+    local.window.clearInterval = () => {
+      pollFn = null
+    }
+    local.document.hidden = true
+    local.document.hasFocus = () => false
+
+    local.window.fetch = (url, init) => {
+      if (String(url).indexOf('/reveal') >= 0) {
+        revealedCalls.push(url)
+        return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ revealed: true }) })
+      }
+      if (String(url).indexOf('/notify') >= 0) {
+        pollStep += 1
+        if (pollStep === 1) {
+          return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ seq: 5, events: [] }) })
+        }
+        return Promise.resolve({
+          ok: true,
+          status: 200,
+          json: () =>
+            Promise.resolve({
+              seq: 6,
+              events: [
+                {
+                  seq: 6,
+                  kind: 'completed',
+                  sessionId: 'sess-notify-1',
+                  summary: '### 完成结论\n\n```js\nconsole.log(1)\n```\n- 已修复通知并验证通过。',
+                },
+              ],
+            }),
+        })
+      }
+      return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ skins: [], catalog: [] }) })
+    }
+
+    const localSessions = makeSessions()
+    localSessions.summary.byId['sess-notify-1'] = { id: 'sess-notify-1', title: '桌宠开发会话', running: false }
+
+    const reloaded = loadPlugin(local)
+    const regs = []
+    const ctx = {
+      slots: {
+        inject(slot, fn) { return fn() },
+        register(meta, component) { regs.push({ meta, component }); return () => {} },
+      },
+      effect(fn) { fn() },
+      inject(deps, fn) {
+        if (deps.includes('sessions')) fn({ sessions: localSessions })
+        if (deps.includes('uiWorkspace')) fn({ uiWorkspace: { openSession: (id) => openedSessions.push(id) } })
+      },
+    }
+    reloaded.apply(ctx)
+    await new Promise((r) => setTimeout(r, 0))
+    check('initial notify poll establishes cursor without firing stale toasts',
+      createdToasts.length === 0 && typeof pollFn === 'function', String(createdToasts.length))
+
+    // Second poll receives the new turn completion event.
+    pollFn()
+    await new Promise((r) => setTimeout(r, 0))
+    check('completion event fires a system notification with session title and cleaned summary',
+      createdToasts.length === 1 &&
+      createdToasts[0].title === '桌宠开发会话' &&
+      createdToasts[0].opts.body.indexOf('已修复通知并验证通过') >= 0 &&
+      createdToasts[0].opts.body.indexOf('console.log') === -1,
+      createdToasts[0] ? JSON.stringify({ t: createdToasts[0].title, b: createdToasts[0].opts.body }) : 'none')
+
+    // Clicking the notification jumps to the session and calls /reveal.
+    createdToasts[0].onclick()
+    await new Promise((r) => setTimeout(r, 0))
+    check('clicking notification opens the target session and reveals DSH',
+      openedSessions[0] === 'sess-notify-1' && revealedCalls.length === 1,
+      JSON.stringify({ openedSessions, revealedCalls }))
+
+    globalThis.window = env.window
+    globalThis.document = env.document
+  })()
 }
 
 console.log('')

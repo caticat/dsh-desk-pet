@@ -6,6 +6,7 @@
  * and catalog skins, serve layer assets safely, and download/remove catalog
  * skins without browser CORS issues.
  */
+import { spawn } from 'node:child_process'
 import fs from 'node:fs'
 import fsp from 'node:fs/promises'
 import os from 'node:os'
@@ -26,6 +27,99 @@ const ALLOWED_EXT_MIME = {
 }
 const MAX_BODY_BYTES = 64 * 1024
 const MAX_ASSET_BYTES = 4 * 1024 * 1024
+const MAX_REPLY_TEXT = 4000
+const ACTIVITY_GATE_DELAY_MS = 1500
+const MAX_NOTIFY_EVENTS = 20
+
+// In-memory notification ring buffer populated by Host `session/event` listeners
+// and polled by the Client half (`GET /dsh-desk-pet/notify?since=<seq>`).
+let notifySeq = 0
+const notifyQueue = []
+const lastReplyBySession = new Map()
+const completionTimers = new Map()
+
+function shouldNotifySession(session) {
+  const header = session && session.header
+  if (!header || typeof header !== 'object') return true
+  if (header.origin === 'subagent') return false
+  if (typeof header.delegationDepth === 'number' && Number.isFinite(header.delegationDepth) && header.delegationDepth > 0) {
+    return false
+  }
+  return true
+}
+
+function sessionIdOf(session) {
+  const id = (session && session.header && session.header.id) ?? (session && session.id)
+  return typeof id === 'string' && id.length > 0 ? id : null
+}
+
+function extractLastAssistantText(event) {
+  if (!event || event.type !== 'assistant/message') return null
+  const content = event.data && event.data.message && event.data.message.content
+  if (!Array.isArray(content)) return null
+  for (let i = content.length - 1; i >= 0; i -= 1) {
+    const block = content[i]
+    if (!block || block.type !== 'text' || typeof block.text !== 'string') continue
+    const text = block.text.trim()
+    if (!text) continue
+    return text.length > MAX_REPLY_TEXT ? text.slice(0, MAX_REPLY_TEXT) : text
+  }
+  return null
+}
+
+function pushNotifyEvent(entry) {
+  notifySeq += 1
+  notifyQueue.push({ seq: notifySeq, at: Date.now(), ...entry })
+  if (notifyQueue.length > MAX_NOTIFY_EVENTS) {
+    notifyQueue.splice(0, notifyQueue.length - MAX_NOTIFY_EVENTS)
+  }
+}
+
+async function hasRunningSubwork(ctx, sessionId) {
+  if (!ctx || typeof ctx.waterfall !== 'function') return false
+  try {
+    const activity = await ctx.waterfall('workspace/session-activity', { sessionId })
+    if (!Array.isArray(activity)) return false
+    for (const item of activity) {
+      const kind = item && item.kind
+      if (kind === 'job' || kind === 'subagent') return true
+    }
+  } catch {
+    /* If the activity waterfall is unavailable, allow the notification through. */
+  }
+  return false
+}
+
+function revealDesktopWindow() {
+  try {
+    const env = { ...process.env }
+    delete env.ELECTRON_RUN_AS_NODE
+    const url = 'dsh://open'
+    let command
+    let args
+    if (process.platform === 'win32') {
+      const sysRoot = process.env.SystemRoot || process.env.WINDIR || 'C:\\Windows'
+      command = path.win32.join(sysRoot, 'explorer.exe')
+      args = [url]
+    } else if (process.platform === 'darwin') {
+      command = 'open'
+      args = [url]
+    } else {
+      command = 'xdg-open'
+      args = [url]
+    }
+    const child = spawn(command, args, {
+      stdio: 'ignore',
+      windowsHide: true,
+      detached: true,
+      env,
+    })
+    child.unref()
+    return { revealed: true, command }
+  } catch (err) {
+    return { revealed: false, error: err instanceof Error ? err.message : String(err) }
+  }
+}
 
 const PLUGIN_ROOT = path.dirname(fileURLToPath(import.meta.url))
 // Every bundled skin lives in its own directory under `assets/skins/<id>/`, with
@@ -398,6 +492,19 @@ export async function handleDeskPetRequest(req, res) {
     return
   }
 
+  if (rest === 'notify' && method === 'GET') {
+    const sinceParam = Number(url.searchParams.get('since'))
+    const since = Number.isFinite(sinceParam) && sinceParam >= 0 ? sinceParam : notifySeq
+    const events = notifyQueue.filter((item) => item.seq > since)
+    sendJson(res, 200, { seq: notifySeq, events })
+    return
+  }
+
+  if (rest === 'reveal' && method === 'POST') {
+    sendJson(res, 200, revealDesktopWindow())
+    return
+  }
+
   sendJson(res, 404, { error: 'not found' })
 }
 
@@ -416,8 +523,58 @@ export function apply(ctx) {
       },
     })
   if (typeof ctx.effect === 'function') {
-    ctx.effect(register, 'dsh-desk-pet: skin route')
+    ctx.effect(register, 'dsh-desk-pet: skin & notify route')
   } else {
     register()
+  }
+
+  if (typeof ctx.on === 'function') {
+    const listen = () => {
+      const off = ctx.on('session/event', (session, event) => {
+        if (!shouldNotifySession(session)) return
+        const sessionId = sessionIdOf(session)
+        if (!sessionId || !event || typeof event !== 'object') return
+
+        if (event.type === 'assistant/message') {
+          const text = extractLastAssistantText(event)
+          if (text) lastReplyBySession.set(sessionId, text)
+          return
+        }
+
+        if (event.type === 'turn/end') {
+          const kind = event.data && event.data.reason && event.data.reason.kind
+          if (kind !== 'completed' && kind !== 'error' && kind !== 'max-tokens') return
+          const replyText = lastReplyBySession.get(sessionId) || ''
+          lastReplyBySession.delete(sessionId)
+
+          const prev = completionTimers.get(sessionId)
+          if (prev) clearTimeout(prev)
+
+          if (kind === 'completed') {
+            const timer = setTimeout(() => {
+              completionTimers.delete(sessionId)
+              void (async () => {
+                if (await hasRunningSubwork(ctx, sessionId)) return
+                pushNotifyEvent({ kind, sessionId, summary: replyText })
+              })()
+            }, ACTIVITY_GATE_DELAY_MS)
+            completionTimers.set(sessionId, timer)
+          } else {
+            pushNotifyEvent({ kind, sessionId, summary: replyText })
+          }
+        }
+      })
+      return () => {
+        if (typeof off === 'function') off()
+        for (const timer of completionTimers.values()) clearTimeout(timer)
+        completionTimers.clear()
+        lastReplyBySession.clear()
+      }
+    }
+    if (typeof ctx.effect === 'function') {
+      ctx.effect(listen, 'dsh-desk-pet: session completion notify')
+    } else {
+      listen()
+    }
   }
 }
