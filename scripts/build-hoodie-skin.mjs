@@ -1,9 +1,9 @@
-// Batch pipeline for assets/skins/whale-hoodie/ (all 9 poses at 512x512):
+// Batch pipeline for assets/skins/whale-hoodie/ (9 base poses at 512x512):
 //   1. Key white/checkerboard backgrounds (border flood + enclosed pocket removal + 4px erosion)
 //   2. Keep main character + semantic speech glyphs ('?' in thinking, '!' in waiting)
 //   3. Fit uniformly onto 512x512 matching the reference whale's width & bottom contact line
 //   4. Extract ahoge layer with silhouette-clipped 28px tuck-in band (512px scale)
-//   5. Upscale 2x blink overlay for open-eye poses (idle-calm, thinking, working-calm, waiting)
+//   5. Preserve the hoodie-specific eyelids and extended poses
 //   6. Write manifest.json + 3x3 contact sheet for visual audit
 import fs from 'node:fs'
 import path from 'node:path'
@@ -347,18 +347,9 @@ function splitAhoge512(full512, refAhoge256) {
   return { body: { width: S, height: S, data: body }, ahoge: { width: S, height: S, data: aho }, ahoPx, crownY }
 }
 
-function upscale2x(img256) {
-  const out = Buffer.alloc(S * S * 4)
-  for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
-    const si = ((y >> 1) * 256 + (x >> 1)) * 4
-    const di = (y * S + x) * 4
-    out[di] = img256.data[si]; out[di + 1] = img256.data[si + 1]; out[di + 2] = img256.data[si + 2]; out[di + 3] = img256.data[si + 3]
-  }
-  return { width: S, height: S, data: out }
-}
-
-// Process all 9 poses
-const manifestPoses = {}
+// The four eyelid masks are fitted to the hoodie, not the maid's eye positions.
+const manifest = JSON.parse(fs.readFileSync(path.join(outSkinDir, 'manifest.json'), 'utf8'))
+const manifestPoses = manifest.poses
 const sheetCells = []
 
 for (const [pose, rawFile] of Object.entries(RAW_MAP)) {
@@ -388,8 +379,8 @@ for (const [pose, rawFile] of Object.entries(RAW_MAP)) {
     ahoge: `${pose}/ahoge.png`,
   }
   if (BLINK_POSES.has(pose)) {
-    const refBlink = readPng(path.join(refSkinDir, pose, 'blink.png'))
-    writePng(path.join(poseDir, 'blink.png'), upscale2x(refBlink))
+    const mask = readPng(path.join(poseDir, 'blink.png'))
+    if (mask.width !== S || mask.height !== S) throw new Error('Invalid hoodie eyelids: ' + pose)
     entry.blink = `${pose}/blink.png`
   }
   manifestPoses[pose] = entry
@@ -406,23 +397,6 @@ for (const [pose, rawFile] of Object.entries(RAW_MAP)) {
 
 // Write preview.png (idle-calm composite) and manifest.json
 writePng(path.join(outSkinDir, 'preview.png'), sheetCells[0].full512)
-const manifest = {
-  id: 'whale-hoodie',
-  name: {
-    zh: '卫衣大肥鱼 (Claude)',
-    en: 'Hoodie Whale (Claude)',
-  },
-  description: {
-    zh: '米白连帽卫衣 + Claude 工牌换装版大肥鱼，9 态 512px 高清动态精灵',
-    en: 'Cream hoodie & Claude badge outfit reskin, 9 animated poses at 512px',
-  },
-  version: '1.0.0',
-  builtin: true,
-  renderer: 'layers',
-  overhang: 0.18,
-  preview: 'preview.png',
-  poses: manifestPoses,
-}
 fs.writeFileSync(path.join(outSkinDir, 'manifest.json'), JSON.stringify(manifest, null, 2) + '\n')
 
 // Render 3x3 contact sheet (768x768) for quick visual audit of all 9 poses

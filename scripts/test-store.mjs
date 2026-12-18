@@ -52,7 +52,18 @@ function folder(manifest, status = 200) {
 
 try {
   const initial = await call('')
-  for (const id of ['whale', 'whale-hoodie']) assert.equal(Object.keys(initial.skins.find(s => s.id === id).poses).length, 16)
+  for (const id of ['whale', 'whale-hoodie']) {
+    const skin = initial.skins.find(s => s.id === id)
+    assert.equal(Object.keys(skin.poses).length, 16)
+    for (const pose of Object.values(skin.poses)) {
+      for (const src of Object.values(pose)) assert(src.endsWith('?v=' + skin.version))
+    }
+    for (const key of ['reading', 'compacting', 'executing']) {
+      const base = skin.poses[key === 'executing' ? 'working-calm' : 'idle-calm']
+      assert(base.blink && skin.poses[key].blink === base.blink)
+      assert.equal(skin.poses[key].ahoge, base.ahoge)
+    }
+  }
   let sample
   await handleDeskPetRequest({ url: '/dsh-desk-pet/skins/template.zip', method: 'GET' }, {
     writeHead(status) { assert.equal(status, 200) }, end(bytes) { sample = bytes },

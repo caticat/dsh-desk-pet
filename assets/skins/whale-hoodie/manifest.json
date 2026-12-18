@@ -8,7 +8,7 @@
     "zh": "米白卫衣与 Claude 工牌，16 种姿态，支持读书、敲电脑、打盹和摸头。",
     "en": "Cream hoodie and Claude badge · 16 poses including reading, typing, naps and head pats."
   },
-  "version": "1.1.0",
+  "version": "1.1.1",
   "builtin": true,
   "renderer": "layers",
   "overhang": 0.18,
@@ -55,25 +55,35 @@
       "ahoge": "grabbed/ahoge.png"
     },
     "sleeping": {
-      "body": "sleeping.png"
+      "body": "sleeping.png",
+      "ahoge": "idle-calm/ahoge.png"
     },
     "reading": {
-      "body": "reading.png"
+      "body": "reading.png",
+      "ahoge": "idle-calm/ahoge.png",
+      "blink": "idle-calm/blink.png"
     },
     "executing": {
-      "body": "executing.png"
+      "body": "executing.png",
+      "ahoge": "working-calm/ahoge.png",
+      "blink": "working-calm/blink.png"
     },
     "compacting": {
-      "body": "compacting.png"
+      "body": "compacting.png",
+      "ahoge": "idle-calm/ahoge.png",
+      "blink": "idle-calm/blink.png"
     },
     "celebrating": {
-      "body": "celebrating.png"
+      "body": "celebrating.png",
+      "ahoge": "idle-calm/ahoge.png"
     },
     "error": {
-      "body": "error.png"
+      "body": "error.png",
+      "ahoge": "idle-anxious/ahoge.png"
     },
     "petted": {
-      "body": "petted.png"
+      "body": "petted.png",
+      "ahoge": "idle-calm/ahoge.png"
     }
   }
 }

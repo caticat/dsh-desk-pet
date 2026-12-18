@@ -200,20 +200,22 @@ function normalizeOverhang(value) {
   return Math.min(0.45, Math.max(0, num))
 }
 
-function normalizePoses(id, rawPoses) {
+function normalizePoses(id, rawPoses, version) {
+  // Bundled files are cached for an hour. A skin update must switch all layers together.
+  const suffix = version ? '?v=' + encodeURIComponent(version) : ''
   const poses = {}
   if (!rawPoses || typeof rawPoses !== 'object') return poses
   for (const [poseName, entry] of Object.entries(rawPoses)) {
     if (!SKIN_ID_RE.test(poseName)) continue
     if (typeof entry === 'string' && isSafeRelPath(entry)) {
-      poses[poseName] = { body: `${ROUTE_PREFIX}/skins/${encodeURIComponent(id)}/files/${entry}` }
+      poses[poseName] = { body: `${ROUTE_PREFIX}/skins/${encodeURIComponent(id)}/files/${entry}${suffix}` }
       continue
     }
     if (!entry || typeof entry !== 'object') continue
     const mapped = {}
     for (const [layerKey, relPath] of Object.entries(entry)) {
       if (!ALLOWED_LAYERS.has(layerKey) || !isSafeRelPath(relPath)) continue
-      mapped[layerKey] = `${ROUTE_PREFIX}/skins/${encodeURIComponent(id)}/files/${relPath}`
+      mapped[layerKey] = `${ROUTE_PREFIX}/skins/${encodeURIComponent(id)}/files/${relPath}${suffix}`
     }
     if (mapped.body) poses[poseName] = mapped
   }
@@ -224,7 +226,7 @@ function normalizeSkinManifest(manifest, source, baseId) {
   if (!manifest || typeof manifest !== 'object') return null
   const id = isValidSkinId(manifest.id) ? manifest.id : baseId
   if (!isValidSkinId(id)) return null
-  const poses = normalizePoses(id, manifest.poses)
+  const poses = normalizePoses(id, manifest.poses, source === 'bundled' ? manifest.version : null)
   if (source !== 'code' && Object.keys(poses).length === 0) return null
   return {
     id,

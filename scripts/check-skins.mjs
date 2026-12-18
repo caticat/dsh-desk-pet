@@ -53,6 +53,8 @@ for (const id of dirs) {
   const poses = manifest.poses || {}
   const names = Object.keys(poses)
   const missing = requiredPoses.filter((p) => !poses[p] || !poses[p].body)
+  // Built-in layers must share a canvas, otherwise eyes and hair shift on pose changes.
+  const size = { whale: 256, 'whale-hoodie': 512 }[id]
   let assetCount = 0
   for (const pose of names) {
     const entry = poses[pose]
@@ -63,6 +65,13 @@ for (const id of dirs) {
         console.error(id.padEnd(18), 'MISSING asset', pose, rel)
         failures++
       } else {
+        if (size) {
+          const png = fs.readFileSync(path.join(skinsRoot, id, rel))
+          if (png.readUInt32BE(16) !== size || png.readUInt32BE(20) !== size) {
+            console.error(id, pose, rel, 'expected a square canvas of', size)
+            failures++
+          }
+        }
         assetCount++
       }
     }

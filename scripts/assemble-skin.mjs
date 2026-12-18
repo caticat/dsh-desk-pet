@@ -1,7 +1,6 @@
 // Builds a reskin skin from a fitted body image plus the ORIGINAL skin's parts.
 //
-// A wardrobe change only touches the body artwork, so the blink overlay is copied
-// verbatim: it sits exactly over the eyes and must stay identical.
+// Preserve fitted eyelids. Different costumes can have different eye positions.
 //
 // The ahoge is different. Copying the reference strand onto new hair leaves the
 // old strand's blue showing wherever the new hair's shape differs, which reads as
@@ -109,10 +108,7 @@ for (const pose of allPoses) {
     fs.unlinkSync(outAhoge)
   }
 
-  const refBlink = path.join(refSkin, pose, 'blink.png')
   const outBlink = path.join(dir, 'blink.png')
-  if (fs.existsSync(refBlink)) fs.copyFileSync(refBlink, outBlink)
-  else if (fs.existsSync(outBlink)) fs.unlinkSync(outBlink)
 
   // Guard: report the resulting footprint rather than enforcing the reference one.
   let minX = W, maxX = -1, minY = H, maxY = -1
@@ -126,6 +122,6 @@ for (const pose of allPoses) {
     pose.padEnd(18),
     'box=' + (maxX - minX + 1) + 'x' + (maxY - minY + 1),
     '(ref ' + refBox.w + 'x' + refBox.h + ')',
-    fs.existsSync(refBlink) ? 'blink=copied' : 'blink=none',
+    fs.existsSync(outBlink) ? 'blink=fitted' : 'blink=none',
   )
 }
