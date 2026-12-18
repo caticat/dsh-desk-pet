@@ -154,7 +154,7 @@ function SkinPicker(props) {
               run(removeSkin(skin.id), 'skin.removed')
             }, skin.id))
         }
-        const status = active ? 'skin.active' : skin.builtin ? 'skin.builtin' :
+        const status = skin.needsRepair ? 'skin.damaged' : active ? 'skin.active' : skin.builtin ? 'skin.builtin' :
           skin.fromStore ? 'skin.downloadedLabel' : 'skin.local'
         return h('div', { key: skin.id, className: 'dp-choice' },
           h('button', {
@@ -205,7 +205,7 @@ function SkinPicker(props) {
           h('span', { style: nameStyle }, skinText(item.name)),
           item.version ? h('span', { style: SECONDARY },
             (updating && exists.version && !item.repair ? 'v' + exists.version + ' → ' : '') + 'v' + item.version) : null,
-          exists && !updating ? h('span', { style: SECONDARY }, t('skin.installed')) :
+          exists && !updating ? h('span', { style: SECONDARY }, t(!exists.fromStore ? 'skin.idConflict' : exists.version === item.version ? 'skin.current' : 'skin.installed')) :
             action(snapshot.busy === item.id ? t('skin.downloading') : t(!updating ? 'skin.download' : item.repair ? 'skin.repair' : 'skin.update'),
               'download-skin', function () {
                 run(downloadSkin(item.id, !exists), 'skin.downloaded', !exists)

@@ -97,6 +97,10 @@ try {
     assert(Object.keys(result.skin.poses).length >= 9)
     console.log('ZIP imported', Object.keys(result.skin.poses).length, 'poses')
   }
+  const damagedStrip = path.join(home, '.dsh/desk-pet-skins/animated/page.png')
+  fs.writeFileSync(damagedStrip, image)
+  const damaged = (await call('')).skins.find(s => s.id === 'animated')
+  assert(damaged.needsRepair && damaged.poses.reading.body && !damaged.poses.reading.fxL)
   assert.equal(requests, 0)
   assert.equal((await call('?store=1')).catalog[0].id, 'test-store')
   await call('?store=1')

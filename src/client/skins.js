@@ -148,7 +148,7 @@ function normalizeSkinEntry(entry) {
     id: id,
     kind: entry.renderer === 'slime' || entry.kind === 'slime' ? 'slime' : 'layers',
     // Older Hosts returned builtin=false for bundled skins. Only user copies are removable.
-    fromStore: !!entry.fromStore,
+    fromStore: !!entry.fromStore, needsRepair: !!entry.needsRepair,
     version: entry.version,
     motion: normalizeMotion(entry.motion),
     builtin: entry.source !== 'user',

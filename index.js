@@ -291,16 +291,16 @@ function upgradeAllowed(installed, candidate) {
 }
 
 // Read only signature bytes; full decoding belongs to the browser.
-async function artworkPresent(file) {
+async function artworkPresent(file, frames) {
   let handle
   try {
     handle = await fsp.open(file, 'r')
     const stat = await handle.stat()
     if (!stat.isFile() || stat.size < 20 || stat.size > MAX_ASSET_BYTES) return false
-    const sample = Buffer.alloc(28)
-    await handle.read(sample, 0, 16, 0)
-    await handle.read(sample, 16, 12, stat.size - 12)
-    validateArtwork(file, sample)
+    const sample = Buffer.alloc(36)
+    await handle.read(sample, 0, 24, 0)
+    await handle.read(sample, 24, 12, stat.size - 12)
+    validateArtwork(file, sample, frames)
     return true
   } catch {
     return false
@@ -326,17 +326,18 @@ async function listUserSkins() {
     // Validate every installed layer once per file, including shared images.
     const root = path.join(USER_SKINS_DIR, entry.name)
     const checks = new Map()
-    function present(file) {
+    function present(file, frames) {
       if (!isSafeRelPath(file)) return false
-      if (!checks.has(file)) {
-        checks.set(file, artworkPresent(path.join(root, file)))
-      }
-      return checks.get(file)
+      const check = (frames || 1) + ':' + file
+      if (!checks.has(check)) checks.set(check, artworkPresent(path.join(root, file), frames))
+      return checks.get(check)
     }
     await Promise.all(Object.entries(normalized.poses).map(async ([key, layers]) => {
       const raw = manifest.poses[key]
       for (const layer of Object.keys(layers)) {
-        if (await present(typeof raw === 'string' ? raw : raw[layer])) continue
+        const clip = normalized.motion?.strips?.[key]
+        if (await present(typeof raw === 'string' ? raw : raw[layer], clip?.layer === layer ? clip.frames : undefined)) continue
+        if (clip?.layer === layer) delete normalized.motion.strips[key]
         normalized.needsRepair = true
         if (layer === 'body') delete normalized.poses[key]
         else delete layers[layer]

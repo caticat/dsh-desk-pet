@@ -568,6 +568,7 @@ var deskPet = (() => {
       kind: entry.renderer === "slime" || entry.kind === "slime" ? "slime" : "layers",
       // Older Hosts returned builtin=false for bundled skins. Only user copies are removable.
       fromStore: !!entry.fromStore,
+      needsRepair: !!entry.needsRepair,
       version: entry.version,
       motion: normalizeMotion(entry.motion),
       builtin: entry.source !== "user",
@@ -1807,7 +1808,10 @@ var deskPet = (() => {
           width: clip.frames * 100 + "%",
           maxWidth: "none",
           objectFit: "fill",
-          animation: "dsh-strip " + clip.frames / clip.fps + "s steps(" + clip.frames + ",end) infinite"
+          ...Number.isInteger(props.frame) ? {
+            animation: "none",
+            transform: "translateX(" + -100 * props.frame / clip.frames + "%)"
+          } : { animation: "dsh-strip " + clip.frames / clip.fps + "s steps(" + clip.frames + ",end) infinite" }
         } : {} }
       });
       if (!strip) return image;
@@ -2818,6 +2822,7 @@ var deskPet = (() => {
   // src/client/preview.js
   function PosePreview({ skins, current, t }) {
     const [compare, setCompare] = React.useState(false);
+    const [frame, setFrame] = React.useState(null);
     const [paused, setPaused] = React.useState(false);
     const [opened, setOpened] = React.useState(false);
     const [selection, setSelection] = React.useState("");
@@ -2832,7 +2837,8 @@ var deskPet = (() => {
       if (alternative && defined(alternative)) return t("pose." + alternative);
       return defined("idle-calm") ? t("pose.idle-calm") : t("skin.slime");
     };
-    const clip = skin.motion?.strips?.[pose];
+    const clip = skin.motion?.strips?.[defined(pose) ? pose : actions[pose].fallback];
+    const frameIndex = frame?.skin === skin.id && frame.pose === pose && clip && frame.index < clip.frames ? frame.index : null;
     function picture(key, size) {
       const level = actions[key].level || "calm";
       return h(
@@ -2846,7 +2852,7 @@ var deskPet = (() => {
           "data-pet": level,
           style: { width: size, height: size, position: "relative", flexShrink: 0 }
         },
-        h(layerSkin ? WhaleArt : PetArt, { level, pose: key, size, skin: skin.id, preview: true })
+        h(layerSkin ? WhaleArt : PetArt, { level, pose: key, size, skin: skin.id, preview: true, frame: size === 128 ? frameIndex : null })
       );
     }
     const control = {
@@ -2908,7 +2914,24 @@ var deskPet = (() => {
           ),
           h("span", { role: "status" }, poseKeys.indexOf(pose) + 1 + " / " + poseKeys.length + " · " + pose),
           h("span", { "data-action": "trigger-hint" }, t("trigger." + pose)),
-          clip && h("span", null, t("preview.strip", clip)),
+          clip && h(
+            "label",
+            { className: "dp-size" },
+            h("span", null, frameIndex === null ? t("preview.strip", clip) : t("preview.frame") + " " + (frameIndex + 1) + "/" + clip.frames),
+            h("input", {
+              type: "range",
+              min: 1,
+              max: clip.frames,
+              step: 1,
+              value: (frameIndex ?? 0) + 1,
+              "data-action": "preview-frame",
+              "aria-label": t("preview.frame"),
+              onChange: (e) => {
+                setFrame({ skin: skin.id, pose, index: Number(e.target.value) - 1 });
+                setPaused(true);
+              }
+            })
+          ),
           h(
             "div",
             { style: { display: "flex", flexWrap: "wrap", gap: 5 } },
@@ -2917,7 +2940,10 @@ var deskPet = (() => {
               style: button,
               "data-action": "preview-pause",
               "aria-pressed": paused,
-              onClick: () => setPaused(!paused)
+              onClick: () => {
+                setFrame(null);
+                setPaused(!paused);
+              }
             }, t(paused ? "preview.play" : "preview.pause")),
             h("button", {
               type: "button",
@@ -3456,7 +3482,7 @@ var deskPet = (() => {
               }, skin.id)
             );
           }
-          const status = active ? "skin.active" : skin.builtin ? "skin.builtin" : skin.fromStore ? "skin.downloadedLabel" : "skin.local";
+          const status = skin.needsRepair ? "skin.damaged" : active ? "skin.active" : skin.builtin ? "skin.builtin" : skin.fromStore ? "skin.downloadedLabel" : "skin.local";
           return h(
             "div",
             { key: skin.id, className: "dp-choice" },
@@ -3568,7 +3594,7 @@ var deskPet = (() => {
               { style: SECONDARY },
               (updating && exists.version && !item.repair ? "v" + exists.version + " → " : "") + "v" + item.version
             ) : null,
-            exists && !updating ? h("span", { style: SECONDARY }, t("skin.installed")) : action(
+            exists && !updating ? h("span", { style: SECONDARY }, t(!exists.fromStore ? "skin.idConflict" : exists.version === item.version ? "skin.current" : "skin.installed")) : action(
               snapshot.busy === item.id ? t("skin.downloading") : t(!updating ? "skin.download" : item.repair ? "skin.repair" : "skin.update"),
               "download-skin",
               function() {
@@ -3913,6 +3939,10 @@ var deskPet = (() => {
   // src/client/locale.js
   var NS = "dsh-desk-pet";
   var EN = {
+    "preview.frame": "Frame",
+    "skin.damaged": "Missing or invalid artwork",
+    "skin.current": "Up to date",
+    "skin.idConflict": "Local skin with the same ID",
     "profile.title": "Personality",
     "profile.auto": "Skin default",
     "profile.playful": "Playful",
@@ -4065,6 +4095,10 @@ var deskPet = (() => {
     "section.title": "Desk Pet"
   };
   var ZH = {
+    "preview.frame": "帧",
+    "skin.damaged": "素材缺失或异常",
+    "skin.current": "已是最新版本",
+    "skin.idConflict": "本地皮肤占用此 ID",
     "profile.title": "角色性格",
     "profile.auto": "跟随皮肤",
     "profile.playful": "活泼",

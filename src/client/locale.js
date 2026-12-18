@@ -3,6 +3,10 @@ import { actions } from '../../actions.js'
 var NS = 'dsh-desk-pet'
 
 var EN = {
+  'preview.frame': "Frame",
+  'skin.damaged': "Missing or invalid artwork",
+  'skin.current': "Up to date",
+  'skin.idConflict': "Local skin with the same ID",
   'profile.title': "Personality",
   'profile.auto': "Skin default",
   'profile.playful': "Playful",
@@ -144,6 +148,10 @@ var EN = {
 }
 
 var ZH = {
+  'preview.frame': "帧",
+  'skin.damaged': "素材缺失或异常",
+  'skin.current': "已是最新版本",
+  'skin.idConflict': "本地皮肤占用此 ID",
   'profile.title': "角色性格",
   'profile.auto': "跟随皮肤",
   'profile.playful': "活泼",

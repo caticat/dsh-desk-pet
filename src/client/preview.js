@@ -5,6 +5,7 @@ import { PetArt, WhaleArt } from './artwork.js'
 // Local controls only. Never dispatch a session event or change the active skin.
 export function PosePreview({ skins, current, t }) {
   const [compare, setCompare] = React.useState(false)
+  const [frame, setFrame] = React.useState(null)
   const [paused, setPaused] = React.useState(false)
   const [opened, setOpened] = React.useState(false)
   const [selection, setSelection] = React.useState('')
@@ -19,14 +20,15 @@ export function PosePreview({ skins, current, t }) {
     if (alternative && defined(alternative)) return t('pose.' + alternative)
     return defined('idle-calm') ? t('pose.idle-calm') : t('skin.slime')
   }
-  const clip = skin.motion?.strips?.[pose]
+  const clip = skin.motion?.strips?.[defined(pose) ? pose : actions[pose].fallback]
+  const frameIndex = frame?.skin === skin.id && frame.pose === pose && clip && frame.index < clip.frames ? frame.index : null
   function picture(key, size) {
     const level = actions[key].level || 'calm'
     return h('div', { key: skin.id + key, 'data-pet-pose': key, 'data-pet-skin-kind': skin.kind,
       'data-pet-animated': size < 128 ? 'false' : 'true',
       'data-pet-paused': paused ? 'true' : 'false', 'data-pet': level,
       style: { width: size, height: size, position: 'relative', flexShrink: 0 } },
-      h(layerSkin ? WhaleArt : PetArt, { level, pose: key, size, skin: skin.id, preview: true }))
+      h(layerSkin ? WhaleArt : PetArt, { level, pose: key, size, skin: skin.id, preview: true, frame: size === 128 ? frameIndex : null }))
   }
   const control = { minWidth: 0, maxWidth: '100%', border: '1px solid var(--dsw-alias-border-l1)', borderRadius: 6,
     padding: '5px 8px', font: 'inherit', background: 'var(--dsw-alias-bg-layer-1)', color: 'inherit' }
@@ -49,10 +51,18 @@ export function PosePreview({ skins, current, t }) {
           h('button', { type: 'button', style: button, 'aria-label': t('preview.next'), onClick: () => move(1) }, '›')),
         h('span', { role: 'status' }, poseKeys.indexOf(pose) + 1 + ' / ' + poseKeys.length + ' · ' + pose),
         h('span', { 'data-action': 'trigger-hint' }, t('trigger.' + pose)),
-        clip && h('span', null, t('preview.strip', clip)),
+        clip && h('label', { className: 'dp-size' },
+          h('span', null, frameIndex === null ? t('preview.strip', clip) :
+            t('preview.frame') + ' ' + (frameIndex + 1) + '/' + clip.frames),
+          h('input', { type: 'range', min: 1, max: clip.frames, step: 1, value: (frameIndex ?? 0) + 1,
+            'data-action': 'preview-frame', 'aria-label': t('preview.frame'),
+            onChange: e => {
+              setFrame({ skin: skin.id, pose, index: Number(e.target.value) - 1 })
+              setPaused(true)
+            } })),
         h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 5 } },
           h('button', { type: 'button', style: button, 'data-action': 'preview-pause', 'aria-pressed': paused,
-            onClick: () => setPaused(!paused) }, t(paused ? 'preview.play' : 'preview.pause')),
+            onClick: () => { setFrame(null); setPaused(!paused) } }, t(paused ? 'preview.play' : 'preview.pause')),
           h('button', { type: 'button', style: button, 'data-action': 'preview-all', 'aria-expanded': compare,
             onClick: () => setCompare(!compare) }, t('preview.all'))),
         layerSkin && !skin.poses?.[pose]?.body && h('span', null, t('preview.fallback') + ' ' +

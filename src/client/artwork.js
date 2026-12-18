@@ -189,7 +189,9 @@ export function WhaleArt(props) {
       draggable: false,
       style: { ...LAYER_STYLE, zIndex, ...(strip ? {
         width: (clip.frames * 100) + '%', maxWidth: 'none', objectFit: 'fill',
-        animation: 'dsh-strip ' + clip.frames / clip.fps + 's steps(' + clip.frames + ',end) infinite',
+        ...(Number.isInteger(props.frame) ? {
+          animation: 'none', transform: 'translateX(' + (-100 * props.frame / clip.frames) + '%)',
+        } : { animation: 'dsh-strip ' + clip.frames / clip.fps + 's steps(' + clip.frames + ',end) infinite' }),
       } : {}) },
     })
     if (!strip) return image
