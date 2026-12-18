@@ -78,6 +78,7 @@ function SkinPicker(props) {
   var refresh = React.useState(0)
   var installed = snapshot.list || BUILTIN_SKINS
   var catalog = snapshot.catalog || []
+  const [removing, setRemoving] = React.useState(null)
   const [query, setQuery] = React.useState('')
   const [filter, setFilter] = React.useState('all')
   const byId = new Map(installed.map(skin => [skin.id, skin]))
@@ -95,6 +96,7 @@ function SkinPicker(props) {
 
   function show(section, force) {
     notice[1]('')
+    setRemoving(null)
     tab[1](section)
     refresh[1](refresh[0] + 1)
     if (section === 'store') loadSkins(force ? '?refresh=1' : '?store=1')
@@ -128,29 +130,52 @@ function SkinPicker(props) {
   function installedPanel() {
     return h('div', { style: STACK },
       h('div', { className: 'dp-cards' }, installed.map(function (skin) {
-        var active = skin.id === props.current
-        return h('button', {
-          key: skin.id, type: 'button', 'data-skin': skin.id,
-          'data-skin-active': active ? 'true' : 'false', 'aria-pressed': active,
-          title: skinText(skin.description),
-          className: 'dp-card',
-          onClick: function () { writeSettings({ skin: normalizeSkin(skin.id) }) },
-        },
-          preview(skin, skin.thumbUrl),
-          h('span', { style: nameStyle }, skinText(skin.name)),
-          h('span', { className: 'dp-status' }, active ? t('skin.active') : t(skin.builtin ? 'skin.builtin' : (skin.fromStore ? 'skin.downloadedLabel' : 'skin.local')))
-        )
-      })),
-      h('div', { className: 'dp-footer' },
-        h(PosePreview, { current: props.current, t, skins: installed.map(skin => ({ ...skin, label: skinText(skin.name) })) }),
-        installed.filter(function (skin) { return !skin.builtin }).map(function (skin) {
-          return h('div', { key: skin.id, style: { ...ROW, flexWrap: 'wrap' } },
-            h('span', { style: SECONDARY }, skinText(skin.name) + (skin.version ? ' · v' + skin.version : '')),
-            action(t('skin.remove'), 'remove-skin', function () {
+        const active = skin.id === props.current
+        const removable = active && skin.builtin === false
+        const name = skinText(skin.name) || skin.id
+        const version = !skin.builtin && skin.version ? ' · v' + skin.version : ''
+        const question = t('skin.removePrompt', { name })
+        if (removable && removing === skin) {
+          return h('div', { key: skin.id, className: 'dp-card dp-confirm', role: 'group',
+            'aria-label': question, onKeyDown: event => {
+              if (event.key === 'Escape') {
+                event.stopPropagation()
+                setRemoving(null)
+              }
+            } },
+            h('strong', null, question),
+            h('span', { className: 'dp-status' }, skin.id + version),
+            h('button', { type: 'button', autoFocus: true, 'data-action': 'cancel-remove',
+              onClick: () => setRemoving(null) }, t('skin.cancel')),
+            action(t('skin.confirmRemove'), 'confirm-remove', () => {
+              if (store.get().settings.skin !== skin.id || busy) return
+              setRemoving(null)
               run(removeSkin(skin.id), 'skin.removed')
-            }, skin.id)
-          )
-        }))
+            }, skin.id))
+        }
+        const status = active ? 'skin.active' : skin.builtin ? 'skin.builtin' :
+          skin.fromStore ? 'skin.downloadedLabel' : 'skin.local'
+        return h('div', { key: skin.id, className: 'dp-choice' },
+          h('button', {
+            type: 'button', 'data-skin': skin.id, 'data-skin-active': active ? 'true' : 'false',
+            'aria-pressed': active, title: skinText(skin.description), className: 'dp-card',
+            onClick: () => {
+              setRemoving(null)
+              notice[1]('')
+              writeSettings({ skin: normalizeSkin(skin.id) })
+            },
+          },
+            preview(skin, skin.thumbUrl),
+            h('span', { style: nameStyle }, name),
+            h('span', { className: 'dp-status' }, t(status) + version)),
+          removable && h('button', {
+            type: 'button', className: 'dp-trash', 'data-action': 'remove-skin', 'data-skin': skin.id,
+            title: question, 'aria-label': question, disabled: busy, onClick: () => setRemoving(skin),
+          }, h('svg', { width: 15, height: 15, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor',
+            strokeWidth: 1.8, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true },
+            h('path', { d: 'M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7' }))))
+      })),
+      h(PosePreview, { current: props.current, t, skins: installed.map(skin => ({ ...skin, label: skinText(skin.name) })) })
     )
   }
 

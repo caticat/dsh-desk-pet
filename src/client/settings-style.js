@@ -23,7 +23,14 @@ export const settingsCSS = `
 }
 .dpet-settings button:disabled {opacity:.55;cursor:wait}
 .dpet-settings button:enabled:hover,.dpet-settings a[download]:hover {background:var(--soft);border-color:var(--muted)}
-.dpet-settings button[data-action="remove-skin"]:hover {color:#dc4545;border-color:currentColor}
+.dpet-settings .dp-choice {position:relative;min-width:0;display:flex}
+.dpet-settings .dp-choice .dp-card {width:100%}
+.dpet-settings button.dp-trash {position:absolute;top:5px;left:5px;width:27px;min-height:27px;padding:0;
+  color:#db414b;background:var(--surface);border-color:color-mix(in srgb,#db414b 25%,transparent)}
+.dpet-settings button.dp-trash:enabled:hover,.dpet-settings button[data-action="confirm-remove"] {background:#c62938;color:white;border-color:transparent}
+.dpet-settings button[data-action="confirm-remove"]:enabled:hover {background:#a51e2b}
+.dpet-settings .dp-confirm {font-size:12px;justify-content:center;gap:6px;overflow-wrap:anywhere;border-color:#df6871}
+.dpet-settings .dp-confirm button {width:90%;padding-inline:4px}
 .dpet-settings button[data-action="download-skin"] {background:var(--blue);color:white;border-color:transparent}
 .dpet-settings button[data-action="download-skin"]:hover {background:#3653c3}
 .dpet-settings .dp-heading {display:flex;align-items:center;gap:8px;font-size:15px;font-weight:600;margin:0;line-height:24px}
@@ -59,9 +66,6 @@ export const settingsCSS = `
 .dpet-settings .dp-card[data-skin-active="true"]::after {content:"✓";position:absolute;top:7px;right:7px;border-radius:50%;color:white;background:var(--blue);font:600 12px/17px system-ui;width:17px}
 .dpet-settings .dp-card[data-skin-active="true"] .dp-status {color:var(--accent);font-weight:600}
 .dpet-settings .dp-status {color:var(--muted);font-size:11px}
-.dpet-settings .dp-footer {display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px}
-.dpet-settings .dp-footer > * {min-width:0;max-width:100%;overflow-wrap:anywhere}
-.dpet-settings .dp-footer:has([aria-expanded=true]) {display:grid;grid-template-columns:minmax(0,1fr)}
 .dpet-settings .dp-size {display:flex;align-items:center;gap:16px}
 .dpet-settings input[type=range] {flex:1;min-width:50px;accent-color:var(--blue);margin:0;cursor:pointer}
 .dpet-settings output {min-width:62px;padding:3px 8px;text-align:center;border-radius:7px;background:var(--tint);color:var(--accent);font-size:13px;font-weight:600;font-variant-numeric:tabular-nums}

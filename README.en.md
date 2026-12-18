@@ -19,6 +19,8 @@ Open **Settings → Desk Pet**. The plugin follows the DSH language. Skin names 
 
 **Installed → Preview poses** shows the trigger for each pose. Choose **Compare all poses** to check proportions, outfit colors, eye alignment and the baseline. Click a tile, then pause the main preview to inspect a frame. Neither control changes the active pet.
 
+Only the selected downloaded or imported skin shows a trash icon. Check the name before confirming removal. The pet switches back to Pixel Whale Maid.
+
 **Skin store** supports searches by name or ID and filters for missing skins and updates. Sakiko Togawa is an optional fan-made skin. Browsing the store can fetch catalog data. Full artwork is downloaded only through the dedicated download, update or repair button.
 
 **Import** accepts a single PNG, GIF or WebP for all poses, a folder containing manifest.json, or a ZIP with one skin. Artwork is copied to the DSH host. Existing IDs are protected. Allow up to 4 MiB per image and 32 MiB in total. Use the sample ZIP to start a pack. Set a unique lowercase ID and provide both name.en and name.zh. The import panel lists the nine required poses and seven optional ones.

@@ -2631,7 +2631,14 @@ var deskPet = (() => {
 }
 .dpet-settings button:disabled {opacity:.55;cursor:wait}
 .dpet-settings button:enabled:hover,.dpet-settings a[download]:hover {background:var(--soft);border-color:var(--muted)}
-.dpet-settings button[data-action="remove-skin"]:hover {color:#dc4545;border-color:currentColor}
+.dpet-settings .dp-choice {position:relative;min-width:0;display:flex}
+.dpet-settings .dp-choice .dp-card {width:100%}
+.dpet-settings button.dp-trash {position:absolute;top:5px;left:5px;width:27px;min-height:27px;padding:0;
+  color:#db414b;background:var(--surface);border-color:color-mix(in srgb,#db414b 25%,transparent)}
+.dpet-settings button.dp-trash:enabled:hover,.dpet-settings button[data-action="confirm-remove"] {background:#c62938;color:white;border-color:transparent}
+.dpet-settings button[data-action="confirm-remove"]:enabled:hover {background:#a51e2b}
+.dpet-settings .dp-confirm {font-size:12px;justify-content:center;gap:6px;overflow-wrap:anywhere;border-color:#df6871}
+.dpet-settings .dp-confirm button {width:90%;padding-inline:4px}
 .dpet-settings button[data-action="download-skin"] {background:var(--blue);color:white;border-color:transparent}
 .dpet-settings button[data-action="download-skin"]:hover {background:#3653c3}
 .dpet-settings .dp-heading {display:flex;align-items:center;gap:8px;font-size:15px;font-weight:600;margin:0;line-height:24px}
@@ -2667,9 +2674,6 @@ var deskPet = (() => {
 .dpet-settings .dp-card[data-skin-active="true"]::after {content:"✓";position:absolute;top:7px;right:7px;border-radius:50%;color:white;background:var(--blue);font:600 12px/17px system-ui;width:17px}
 .dpet-settings .dp-card[data-skin-active="true"] .dp-status {color:var(--accent);font-weight:600}
 .dpet-settings .dp-status {color:var(--muted);font-size:11px}
-.dpet-settings .dp-footer {display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px}
-.dpet-settings .dp-footer > * {min-width:0;max-width:100%;overflow-wrap:anywhere}
-.dpet-settings .dp-footer:has([aria-expanded=true]) {display:grid;grid-template-columns:minmax(0,1fr)}
 .dpet-settings .dp-size {display:flex;align-items:center;gap:16px}
 .dpet-settings input[type=range] {flex:1;min-width:50px;accent-color:var(--blue);margin:0;cursor:pointer}
 .dpet-settings output {min-width:62px;padding:3px 8px;text-align:center;border-radius:7px;background:var(--tint);color:var(--accent);font-size:13px;font-weight:600;font-variant-numeric:tabular-nums}
@@ -3242,6 +3246,7 @@ var deskPet = (() => {
     var refresh = React.useState(0);
     var installed = snapshot.list || BUILTIN_SKINS;
     var catalog = snapshot.catalog || [];
+    const [removing, setRemoving] = React.useState(null);
     const [query, setQuery] = React.useState("");
     const [filter, setFilter] = React.useState("all");
     const byId = new Map(installed.map((skin) => [skin.id, skin]));
@@ -3259,6 +3264,7 @@ var deskPet = (() => {
     }, []);
     function show(section, force) {
       notice[1]("");
+      setRemoving(null);
       tab[1](section);
       refresh[1](refresh[0] + 1);
       if (section === "store") loadSkins(force ? "?refresh=1" : "?store=1");
@@ -3296,43 +3302,91 @@ var deskPet = (() => {
         "div",
         { style: STACK },
         h("div", { className: "dp-cards" }, installed.map(function(skin) {
-          var active = skin.id === props.current;
-          return h(
-            "button",
-            {
-              key: skin.id,
-              type: "button",
-              "data-skin": skin.id,
-              "data-skin-active": active ? "true" : "false",
-              "aria-pressed": active,
-              title: skinText(skin.description),
-              className: "dp-card",
-              onClick: function() {
-                writeSettings({ skin: normalizeSkin(skin.id) });
-              }
-            },
-            preview(skin, skin.thumbUrl),
-            h("span", { style: nameStyle }, skinText(skin.name)),
-            h("span", { className: "dp-status" }, active ? t("skin.active") : t(skin.builtin ? "skin.builtin" : skin.fromStore ? "skin.downloadedLabel" : "skin.local"))
-          );
-        })),
-        h(
-          "div",
-          { className: "dp-footer" },
-          h(PosePreview, { current: props.current, t, skins: installed.map((skin) => ({ ...skin, label: skinText(skin.name) })) }),
-          installed.filter(function(skin) {
-            return !skin.builtin;
-          }).map(function(skin) {
+          const active = skin.id === props.current;
+          const removable = active && skin.builtin === false;
+          const name = skinText(skin.name) || skin.id;
+          const version = !skin.builtin && skin.version ? " · v" + skin.version : "";
+          const question = t("skin.removePrompt", { name });
+          if (removable && removing === skin) {
             return h(
               "div",
-              { key: skin.id, style: { ...ROW, flexWrap: "wrap" } },
-              h("span", { style: SECONDARY }, skinText(skin.name) + (skin.version ? " · v" + skin.version : "")),
-              action(t("skin.remove"), "remove-skin", function() {
+              {
+                key: skin.id,
+                className: "dp-card dp-confirm",
+                role: "group",
+                "aria-label": question,
+                onKeyDown: (event) => {
+                  if (event.key === "Escape") {
+                    event.stopPropagation();
+                    setRemoving(null);
+                  }
+                }
+              },
+              h("strong", null, question),
+              h("span", { className: "dp-status" }, skin.id + version),
+              h("button", {
+                type: "button",
+                autoFocus: true,
+                "data-action": "cancel-remove",
+                onClick: () => setRemoving(null)
+              }, t("skin.cancel")),
+              action(t("skin.confirmRemove"), "confirm-remove", () => {
+                if (store.get().settings.skin !== skin.id || busy) return;
+                setRemoving(null);
                 run(removeSkin(skin.id), "skin.removed");
               }, skin.id)
             );
-          })
-        )
+          }
+          const status = active ? "skin.active" : skin.builtin ? "skin.builtin" : skin.fromStore ? "skin.downloadedLabel" : "skin.local";
+          return h(
+            "div",
+            { key: skin.id, className: "dp-choice" },
+            h(
+              "button",
+              {
+                type: "button",
+                "data-skin": skin.id,
+                "data-skin-active": active ? "true" : "false",
+                "aria-pressed": active,
+                title: skinText(skin.description),
+                className: "dp-card",
+                onClick: () => {
+                  setRemoving(null);
+                  notice[1]("");
+                  writeSettings({ skin: normalizeSkin(skin.id) });
+                }
+              },
+              preview(skin, skin.thumbUrl),
+              h("span", { style: nameStyle }, name),
+              h("span", { className: "dp-status" }, t(status) + version)
+            ),
+            removable && h("button", {
+              type: "button",
+              className: "dp-trash",
+              "data-action": "remove-skin",
+              "data-skin": skin.id,
+              title: question,
+              "aria-label": question,
+              disabled: busy,
+              onClick: () => setRemoving(skin)
+            }, h(
+              "svg",
+              {
+                width: 15,
+                height: 15,
+                viewBox: "0 0 24 24",
+                fill: "none",
+                stroke: "currentColor",
+                strokeWidth: 1.8,
+                strokeLinecap: "round",
+                strokeLinejoin: "round",
+                "aria-hidden": true
+              },
+              h("path", { d: "M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7" })
+            ))
+          );
+        })),
+        h(PosePreview, { current: props.current, t, skins: installed.map((skin) => ({ ...skin, label: skinText(skin.name) })) })
       );
     }
     function storePanel() {
@@ -3806,7 +3860,9 @@ var deskPet = (() => {
     "skin.cached": "Refresh failed. Showing the last available catalog.",
     "skin.downloading": "Downloading…",
     "skin.downloaded": "Skin downloaded and ready.",
-    "skin.remove": "Remove",
+    "skin.removePrompt": "Remove {name}?",
+    "skin.confirmRemove": "Remove",
+    "skin.cancel": "Cancel",
     "skin.removed": "Skin removed.",
     "skin.error": "Action failed",
     "skin.offline": "The skin store is unavailable. Built-in skins still work.",
@@ -3939,7 +3995,9 @@ var deskPet = (() => {
     "skin.cached": "刷新失败，正在显示上次可用的目录。",
     "skin.downloading": "下载中…",
     "skin.downloaded": "皮肤已下载并可用。",
-    "skin.remove": "删除",
+    "skin.removePrompt": "删除「{name}」？",
+    "skin.confirmRemove": "确认删除",
+    "skin.cancel": "取消",
     "skin.removed": "皮肤已删除。",
     "skin.error": "操作失败",
     "skin.offline": "皮肤商店暂不可用。内置皮肤仍可正常使用。",
