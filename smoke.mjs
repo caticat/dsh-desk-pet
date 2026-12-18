@@ -439,6 +439,12 @@ check('hover keeps the pet click-through', styleOf(pet).pointerEvents === 'none'
 check('hover hides the pet completely', styleOf(pet).opacity === 0, styleOf(pet).opacity)
 check('hover does not resize the pet', styleOf(pet).width === 128, styleOf(pet).width)
 
+env.fire('window', 'blur', {})
+check('window blur clears stale mouse-through hover', styleOf(petOf(Pet.render({}))).opacity === 1)
+moveTo(1020, 620)
+env.fire('window', 'pointerout', { relatedTarget: null })
+check('leaving the window restores a hidden pet', styleOf(petOf(Pet.render({}))).opacity === 1)
+moveTo(1020, 620)
 // Ctrl while hovering reveals it fully and lets it take the pointer.
 env.fire('window', 'keydown', { key: 'Control', ctrlKey: true })
 tree = Pet.render({})
@@ -1651,7 +1657,9 @@ console.log('optional skin download')
       installed = options.method === 'POST' && JSON.parse(options.body).id === item.id
     }
     if (options.method === 'DELETE') installed = false
-    const skins = [{ id: 'whale', source: 'bundled', builtin: false }]
+    const skins = [{ id: 'whale', source: 'bundled', builtin: false,
+      poses: { reading: { body: 'book.png', fxL: 'page.png' } },
+      motion: { strips: { reading: { layer: 'fxL', frames: 16, fps: 7 } } } }]
     if (single) skins.push(single)
     if (imported) skins.push({ id: 'local-test', source: 'user', name: { en: 'Local' } })
     if (installed) skins.push({ id: item.id, source: 'user', name: item.name, poses: { 'idle-calm': { body: '/dsh-desk-pet/skins/sakiko/files/idle-calm.png' } } })
@@ -1695,10 +1703,21 @@ console.log('optional skin download')
     check('preview without side effects: ' + pose, current() === 'whale' && downloads === 0 &&
       findAll(render(), n => n.props?.['data-pet-pose'] === pose).length === 1)
   }
+  action('preview-pose').props.onChange({ target: { value: 'reading' } })
+  const pageStyle = () => findAll(render(), n => n.props?.src === 'page.png')[0].props.style
+  action('preview-frame').props.onClick({ currentTarget: { value: '1' } })
+  check('selecting the first tick freezes the first frame', pageStyle().animation === 'none' && pageStyle().transform === 'translateX(0%)')
+  action('preview-frame').props.onChange({ target: { value: '16' } })
+  check('last frame stays inside the strip', pageStyle().transform === 'translateX(-93.75%)')
+  action('preview-pause').props.onClick()
+  check('playing a strip clears the manual frame', !pageStyle().transform && pageStyle().animation.startsWith('dsh-strip'))
   action('preview-all').props.onClick()
   const grid = findAll(render(), n => n.props?.['data-compare'])
   check('static comparison shows all poses with trigger explanations', grid.length === 16 &&
     grid.every(n => n.props.title && !n.props.title.startsWith('trigger.')))
+  const gradients = findAll(grid, n => n.type === 'linearGradient' || n.type === 'radialGradient').map(n => n.props.id)
+  check('side-by-side fallback poses have independent SVG colors',
+    gradients.length === 45 && new Set(gradients).size === gradients.length)
   grid[10].props.onClick()
   action('preview-pause').props.onClick()
   check('comparing and pausing leaves the live skin untouched', action('preview-pose').props.value === 'reading' &&

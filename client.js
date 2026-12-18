@@ -1908,7 +1908,7 @@ var deskPet = (() => {
   function PetArt(props) {
     var level = props.level;
     var size = props.size;
-    var gradient = props.preview ? "dsh-desk-pet-preview-" + props.size + "-" : "dsh-desk-pet-";
+    var gradient = props.preview ? "dsh-desk-pet-preview-" + props.size + "-" + (props.pose || "thumbnail") + "-" : "dsh-desk-pet-";
     var tone = PALETTE[level] || PALETTE.calm;
     var bubbles = level === "critical" ? 4 : level === "anxious" ? 2 : 0;
     var dots = [];
@@ -2384,8 +2384,23 @@ var deskPet = (() => {
         if (frameRef.current) return;
         frameRef.current = window.requestAnimationFrame(measure);
       }
+      function leave(event) {
+        if (event.type === "pointerout" && event.relatedTarget) return;
+        pointer = null;
+        pointerLean = null;
+        petRef.current?.style?.removeProperty?.("--pet-lean");
+        if (hoverRef.current) {
+          hoverRef.current = false;
+          setHovered(false);
+        }
+      }
+      window.addEventListener("blur", leave);
+      window.addEventListener("pointerout", leave);
       window.addEventListener("pointermove", track, { passive: true });
       return function() {
+        window.removeEventListener("blur", leave);
+        window.removeEventListener("pointerout", leave);
+        petRef.current?.style?.removeProperty?.("--pet-lean");
         window.removeEventListener("pointermove", track);
         if (frameRef.current) {
           window.cancelAnimationFrame(frameRef.current);
@@ -2634,6 +2649,25 @@ var deskPet = (() => {
     );
   }
 
+  // image-format.js
+  function matchesArtwork(file, bytes) {
+    if (bytes.length < 20) return false;
+    const at = (offset, text) => {
+      for (let i = 0; i < text.length; i++) if (bytes[offset + i] !== text.charCodeAt(i)) return false;
+      return true;
+    };
+    switch (file.split(".").pop().toLowerCase()) {
+      case "png":
+        return at(0, "PNG\r\n\n") && at(12, "IHDR") && at(bytes.length - 8, "IEND");
+      case "gif":
+        return at(0, "GIF87a") || at(0, "GIF89a");
+      case "webp":
+        return at(0, "RIFF") && at(8, "WEBP");
+      default:
+        return false;
+    }
+  }
+
   // skin-pack.js
   function crc32(bytes) {
     let sum = -1;
@@ -2691,7 +2725,9 @@ var deskPet = (() => {
       if (!ext || file.size > 4 * 1048576 || total > 32 * 1048576) throw Error("skin.limits");
       const path = key + "." + ext;
       poses[key] = { body: path };
-      entries.push([path, new Uint8Array(await file.arrayBuffer())]);
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      if (!matchesArtwork(path, bytes)) throw Error("maker.format");
+      entries.push([path, bytes]);
     }
     for (const key of required) poses[key] ?? (poses[key] = poses["idle-calm"]);
     const name = { zh: zh.trim() || en.trim() || id, en: en.trim() || zh.trim() || id };
@@ -2767,7 +2803,7 @@ var deskPet = (() => {
         link.click();
         window.setTimeout(() => URL.revokeObjectURL(link.href), 3e4);
       } catch (err) {
-        setError(["maker.need", "skin.limits", "skin.badId"].includes(err.message) ? err.message : "maker.error");
+        setError(["maker.need", "skin.limits", "skin.badId", "maker.format"].includes(err.message) ? err.message : "maker.error");
       } finally {
         setWorking(false);
       }
@@ -3061,6 +3097,10 @@ var deskPet = (() => {
     };
     const clip = skin.motion?.strips?.[defined(pose) ? pose : actions[pose].fallback];
     const frameIndex = frame?.skin === skin.id && frame.pose === pose && clip && frame.index < clip.frames ? frame.index : null;
+    function scrub(index) {
+      setFrame({ skin: skin.id, pose, index });
+      setPaused(true);
+    }
     function picture(key, size) {
       const level = actions[key].level || "calm";
       return h(
@@ -3148,9 +3188,11 @@ var deskPet = (() => {
               value: (frameIndex ?? 0) + 1,
               "data-action": "preview-frame",
               "aria-label": t("preview.frame"),
-              onChange: (e) => {
-                setFrame({ skin: skin.id, pose, index: Number(e.target.value) - 1 });
-                setPaused(true);
+              onChange: (e) => scrub(Number(e.target.value) - 1),
+              // A click on the first tick does not fire change when already at 1.
+              onClick: (e) => scrub(Number(e.currentTarget.value) - 1),
+              onKeyDown: (e) => {
+                if (e.key === "Home") scrub(0);
               }
             })
           ),
@@ -4162,6 +4204,7 @@ var deskPet = (() => {
   // src/client/locale.js
   var NS = "dsh-desk-pet";
   var EN = {
+    "maker.format": "The image format does not match its extension. Save it as PNG, WebP or GIF.",
     "maker.title": "Create a skin",
     "maker.hint": "Start with Calm. Other required poses reuse it until you add artwork. Use square images of the same size. Export before leaving this tab.",
     "maker.need": "Add a Calm image first.",
@@ -4329,6 +4372,7 @@ var deskPet = (() => {
     "section.title": "Desk Pet"
   };
   var ZH = {
+    "maker.format": "图片实际格式与扩展名不符，请重新保存为 PNG、WebP 或 GIF。",
     "maker.title": "制作皮肤",
     "maker.hint": "先添加悠闲图，其他必需姿态可复用。图片需为同尺寸正方形。离开本页前请导出草稿。",
     "maker.need": "请先添加悠闲图片。",

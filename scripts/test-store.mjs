@@ -62,6 +62,7 @@ try {
   assert.notEqual(imported.poses.reading.body, imported.poses.waiting.body)
   await assert.rejects(makeSkinPack({ ...draft, files: {} }), /maker.need/)
   await assert.rejects(makeSkinPack({ ...draft, id: 'whale' }), /skin.badId/)
+  await assert.rejects(makeSkinPack({ ...draft, files: { 'idle-calm': new File([image], 'wrong.gif') } }), /maker.format/)
   const initial = await call('')
   for (const id of ['whale', 'whale-hoodie']) {
     const skin = initial.skins.find(s => s.id === id)

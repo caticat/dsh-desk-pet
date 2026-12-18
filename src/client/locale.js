@@ -3,6 +3,7 @@ import { actions } from '../../actions.js'
 var NS = 'dsh-desk-pet'
 
 var EN = {
+  'maker.format': "The image format does not match its extension. Save it as PNG, WebP or GIF.",
   'maker.title': "Create a skin",
   'maker.hint': "Start with Calm. Other required poses reuse it until you add artwork. Use square images of the same size. Export before leaving this tab.",
   'maker.need': "Add a Calm image first.",
@@ -159,6 +160,7 @@ var EN = {
 }
 
 var ZH = {
+  'maker.format': "图片实际格式与扩展名不符，请重新保存为 PNG、WebP 或 GIF。",
   'maker.title': "制作皮肤",
   'maker.hint': "先添加悠闲图，其他必需姿态可复用。图片需为同尺寸正方形。离开本页前请导出草稿。",
   'maker.need': "请先添加悠闲图片。",

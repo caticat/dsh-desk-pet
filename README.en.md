@@ -1,4 +1,4 @@
-# Desk Pet for DSH 1.0.0
+# Desk Pet for DSH 1.0.1
 
 [中文说明](./README.md) · [Acceptance checks](#acceptance-checks)
 

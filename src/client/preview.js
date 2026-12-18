@@ -22,6 +22,10 @@ export function PosePreview({ skins, current, t }) {
   }
   const clip = skin.motion?.strips?.[defined(pose) ? pose : actions[pose].fallback]
   const frameIndex = frame?.skin === skin.id && frame.pose === pose && clip && frame.index < clip.frames ? frame.index : null
+  function scrub(index) {
+    setFrame({ skin: skin.id, pose, index })
+    setPaused(true)
+  }
   function picture(key, size) {
     const level = actions[key].level || 'calm'
     return h('div', { key: skin.id + key, 'data-pet-pose': key, 'data-pet-skin-kind': skin.kind,
@@ -56,10 +60,10 @@ export function PosePreview({ skins, current, t }) {
             t('preview.frame') + ' ' + (frameIndex + 1) + '/' + clip.frames),
           h('input', { type: 'range', min: 1, max: clip.frames, step: 1, value: (frameIndex ?? 0) + 1,
             'data-action': 'preview-frame', 'aria-label': t('preview.frame'),
-            onChange: e => {
-              setFrame({ skin: skin.id, pose, index: Number(e.target.value) - 1 })
-              setPaused(true)
-            } })),
+            onChange: e => scrub(Number(e.target.value) - 1),
+            // A click on the first tick does not fire change when already at 1.
+            onClick: e => scrub(Number(e.currentTarget.value) - 1),
+            onKeyDown: e => { if (e.key === 'Home') scrub(0) } })),
         h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 5 } },
           h('button', { type: 'button', style: button, 'data-action': 'preview-pause', 'aria-pressed': paused,
             onClick: () => { setFrame(null); setPaused(!paused) } }, t(paused ? 'preview.play' : 'preview.pause')),

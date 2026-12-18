@@ -1,6 +1,6 @@
 {
   "name": "dsh-desk-pet",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Desktop pet for DeepSeek Harness: a pixel whale perched on the composer with sixteen poses, three built-in skins, optional downloads and turn completion notifications.",
   "type": "module",
   "author": "caticat",
@@ -23,6 +23,7 @@
     "index.js",
     "skin-files.js",
     "skin-pack.js",
+    "image-format.js",
     "SKINS.md",
     "actions.js",
     "client.js",

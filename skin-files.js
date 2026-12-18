@@ -1,3 +1,4 @@
+import { matchesArtwork } from './image-format.js'
 import { required, optionalPoses, normalizeMotion, spriteLayers } from './actions.js'
 
 // Decode a single skin in memory. Never extract archive paths to disk.
@@ -33,14 +34,7 @@ export function parseManifest(bytes) {
 }
 
 export function validateArtwork(file, bytes, frames) {
-  const ext = file.split('.').pop().toLowerCase()
-  const valid = {
-    png: bytes.toString('hex', 0, 8) === '89504e470d0a1a0a' && bytes.toString('ascii', 12, 16) === 'IHDR' &&
-      bytes.toString('ascii', bytes.length - 8, bytes.length - 4) === 'IEND',
-    webp: bytes.toString('ascii', 0, 4) === 'RIFF' && bytes.toString('ascii', 8, 12) === 'WEBP',
-    gif: /^GIF8[79]a$/.test(bytes.toString('ascii', 0, 6)),
-  }
-  if (bytes.length < 20 || bytes.length > MAX_ASSET_BYTES || valid[ext] !== true) throw new Error('Invalid image: ' + file)
+  if (bytes.length > MAX_ASSET_BYTES || !matchesArtwork(file, bytes)) throw new Error('Invalid image: ' + file)
   if (frames && (bytes.length < 24 || !bytes.readUInt32BE(20) ||
       bytes.readUInt32BE(16) !== frames * bytes.readUInt32BE(20))) throw new Error('Invalid strip: ' + file)
 }

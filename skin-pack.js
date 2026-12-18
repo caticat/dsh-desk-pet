@@ -1,3 +1,4 @@
+import { matchesArtwork } from './image-format.js'
 import { poseKeys, required } from './actions.js'
 
 // ZIP STORE keeps already-compressed artwork intact. Only fixed ASCII filenames
@@ -60,7 +61,9 @@ export async function makeSkinPack({ id, zh, en, personality, files }) {
     if (!ext || file.size > 4 * 1048576 || total > 32 * 1048576) throw Error('skin.limits')
     const path = key + '.' + ext
     poses[key] = { body: path }
-    entries.push([path, new Uint8Array(await file.arrayBuffer())])
+    const bytes = new Uint8Array(await file.arrayBuffer())
+    if (!matchesArtwork(path, bytes)) throw Error('maker.format')
+    entries.push([path, bytes])
   }
   for (const key of required) poses[key] ??= poses['idle-calm']
   const name = { zh: zh.trim() || en.trim() || id, en: en.trim() || zh.trim() || id }

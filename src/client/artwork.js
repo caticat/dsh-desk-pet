@@ -274,7 +274,7 @@ function gelProp(pose) {
 export function PetArt(props) {
   var level = props.level
   var size = props.size
-  var gradient = props.preview ? 'dsh-desk-pet-preview-' + props.size + '-' : 'dsh-desk-pet-'
+  var gradient = props.preview ? 'dsh-desk-pet-preview-' + props.size + '-' + (props.pose || 'thumbnail') + '-' : 'dsh-desk-pet-'
   var tone = PALETTE[level] || PALETTE.calm
   var bubbles = level === 'critical' ? 4 : level === 'anxious' ? 2 : 0
   var dots = []

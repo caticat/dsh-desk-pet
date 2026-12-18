@@ -346,8 +346,23 @@ export function PetLayer() {
       frameRef.current = window.requestAnimationFrame(measure)
     }
 
+    function leave(event) {
+      if (event.type === 'pointerout' && event.relatedTarget) return
+      pointer = null
+      pointerLean = null
+      petRef.current?.style?.removeProperty?.('--pet-lean')
+      if (hoverRef.current) {
+        hoverRef.current = false
+        setHovered(false)
+      }
+    }
+    window.addEventListener('blur', leave)
+    window.addEventListener('pointerout', leave)
     window.addEventListener('pointermove', track, { passive: true })
     return function () {
+      window.removeEventListener('blur', leave)
+      window.removeEventListener('pointerout', leave)
+      petRef.current?.style?.removeProperty?.('--pet-lean')
       window.removeEventListener('pointermove', track)
       if (frameRef.current) {
         window.cancelAnimationFrame(frameRef.current)

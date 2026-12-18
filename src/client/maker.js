@@ -60,7 +60,7 @@ export function SkinMaker({ t, busy, install }) {
       link.click()
       window.setTimeout(() => URL.revokeObjectURL(link.href), 30000)
     } catch (err) {
-      setError(['maker.need','skin.limits','skin.badId'].includes(err.message) ? err.message : 'maker.error')
+      setError(['maker.need','skin.limits','skin.badId','maker.format'].includes(err.message) ? err.message : 'maker.error')
     } finally {
       setWorking(false)
     }
