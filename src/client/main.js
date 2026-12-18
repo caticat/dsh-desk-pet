@@ -1,0 +1,135 @@
+import { services } from './runtime.js'
+import { rectOf, lastAnchorTrace } from './anchor.js'
+import { store } from './state.js'
+import { loadSkins } from './skins.js'
+import { sessionsBecameAvailable, SelectedSessionProbe, detachSessions } from './sessions.js'
+import { PetLayer } from './overlay.js'
+import { makeSettingsSection } from './settings.js'
+import { makeTranslator } from './locale.js'
+import { observeCompletions, startNotifyPoller } from './notifications.js'
+
+export default {
+  inject: ['slots'],
+  apply(ctx) {
+    var i18n = makeTranslator(ctx)
+    var t = i18n.t
+
+    // Every registration is an effect on this plugin's context, so
+    // unloading the plugin removes the pet, its probe and the settings page
+    // together. The fallback keeps the module usable where `ctx.effect` is
+    // unavailable.
+    function own(label, run) {
+      if (typeof ctx.effect === 'function') {
+        ctx.effect(run, label)
+        return
+      }
+      run()
+    }
+
+    // A small read-only handle for diagnosing placement from the page console.
+    // It exposes measurements only, never page content, and is removed on
+    // unload.
+    own('pet: diagnostics', function () {
+      var handle = {
+        anchorTrace: function () {
+          return lastAnchorTrace.slice()
+        },
+        anchor: function () {
+          var snapshot = store.get()
+          return snapshot.anchor ? Object.assign({}, snapshot.anchor) : null
+        },
+        position: function () {
+          var node = services.petNode
+          if (!node) return null
+          var rect = rectOf(node)
+          return rect ? { top: Math.round(rect.top), left: Math.round(rect.left), w: Math.round(rect.width), h: Math.round(rect.height) } : null
+        },
+        settings: function () {
+          return Object.assign({}, store.get().settings)
+        },
+      }
+      try {
+        window.__DSH_DESK_PET__ = handle
+      } catch (error) {
+        /* Diagnostics are optional. */
+      }
+      return function () {
+        try {
+          if (window.__DSH_DESK_PET__ === handle) delete window.__DSH_DESK_PET__
+        } catch (error) {
+          /* Ignore non-configurable globals. */
+        }
+      }
+    })
+
+    own('pet: overlay', function () {
+      return ctx.slots.inject('shell.overlay', function () {
+        return ctx.slots.register(
+          { name: 'shell.overlay', id: 'pet', order: 120 },
+          PetLayer
+        )
+      })
+    })
+
+    own('pet: session probe', function () {
+      return ctx.slots.inject('conversation.composer.dock', function () {
+        return ctx.slots.register(
+          { name: 'conversation.composer.dock', id: 'pet.session-probe' },
+          SelectedSessionProbe
+        )
+      })
+    })
+
+    var Settings = makeSettingsSection(t, i18n.subscribe)
+    own('pet: settings', function () {
+      return ctx.slots.inject('settings.section', function () {
+        return ctx.slots.register(
+          {
+            name: 'settings.section',
+            id: 'pet',
+            order: 60,
+            label: function () {
+              return t('section.title')
+            },
+          },
+          Settings
+        )
+      })
+    })
+
+    own('pet: notify', function () {
+      return startNotifyPoller(t)
+    })
+
+    // Fetch the skin list once, so a downloaded skin is already known before
+    // the settings panel is opened.
+    try {
+      loadSkins()
+    } catch (error) {
+      /* The built-in skins remain available. */
+    }
+
+    if (typeof ctx.inject === 'function') {
+      ctx.inject(['sessions'], function (scope) {
+        if (scope && scope.sessions) {
+          services.sessions = scope.sessions
+          sessionsBecameAvailable()
+        }
+        var stopObserving = observeCompletions(services.sessions)
+        return function () {
+          if (typeof stopObserving === 'function') stopObserving()
+          services.sessions = null
+          detachSessions()
+        }
+      })
+      ctx.inject(['uiWorkspace'], function (scope) {
+        if (scope && scope.uiWorkspace) {
+          services.workspace = scope.uiWorkspace
+        }
+        return function () {
+          services.workspace = null
+        }
+      })
+    }
+  },
+}

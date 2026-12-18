@@ -1,10 +1,10 @@
+import { required, optionalPoses } from './actions.js'
+
 // Decode a single skin in memory. Never extract archive paths to disk.
 const MiB = 1024 * 1024
 export const MAX_SKIN_BYTES = 32 * MiB
 export const MAX_ASSET_BYTES = 4 * MiB
 const MAX_FILES = 256
-export const required = 'idle-calm idle-full idle-anxious idle-critical thinking working-calm working-stressed waiting grabbed'.split(' ')
-export const optionalPoses = ['sleeping', 'reading', 'executing', 'compacting', 'celebrating', 'error', 'petted']
 
 export async function readLimited(stream, limit) {
   const chunks = []

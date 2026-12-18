@@ -1,0 +1,593 @@
+import { React, h, services } from './runtime.js'
+import { composerAnchor } from './anchor.js'
+import { normalizeSkin, clampSize, store, writeSettings, useSnapshot } from './state.js'
+import { perchOverhang, skinKindOf, useSkins } from './skins.js'
+import { clearAnchorIfMissing } from './sessions.js'
+import { REVEAL_PADDING, PHYSICS, usePhysics } from './physics.js'
+import { nowMs, cueFor, usePetPose } from './motion.js'
+import { WhaleArt, PetArt } from './artwork.js'
+import { CSS } from './styles.js'
+
+// A hot reload re-evaluates this module, creating a fresh set of module-level
+// singletons while the previous instance's component may still be mounted.
+// Ownership therefore lives on `window`, not in this module, so the newest
+// instance can retire a stale one instead of both painting a pet.
+var OWNER_KEY = '__DSH_DESK_PET_OWNER__'
+var MODULE_TOKEN = Math.random().toString(36).slice(2)
+
+function claimOwnership() {
+  try {
+    window[OWNER_KEY] = MODULE_TOKEN
+  } catch (error) {
+    /* A frozen window still works, just without the hand-off. */
+  }
+}
+
+function superseded() {
+  try {
+    var owner = window[OWNER_KEY]
+    return typeof owner === 'string' && owner.length > 0 && owner !== MODULE_TOKEN
+  } catch (error) {
+    return false
+  }
+}
+
+// A reload can leave the previous pet in the DOM without its component ever
+// rendering again, so the new instance removes any pet node owned by another
+// module instance. Each pet carries the token that created it, so this never
+// touches the caller's own node.
+function evictStalePets() {
+  try {
+    var doc = window.document
+    if (!doc || typeof doc.querySelectorAll !== 'function') return
+    var stray = doc.querySelectorAll('.dsh-desk-pet')
+    for (var i = 0; i < stray.length; i++) {
+      var node = stray[i]
+      if (!node || node.getAttribute) {
+        if (node && typeof node.getAttribute === 'function' && node.getAttribute('data-pet-owner') === MODULE_TOKEN) continue
+      }
+      var parent = node && node.parentElement
+      if (parent) parent.removeChild(node)
+    }
+  } catch (error) {
+    /* Cleanup is best effort. */
+  }
+}
+
+export function PetLayer() {
+  useSkins()
+  var snapshot = useSnapshot()
+
+  var petRef = React.useRef(null)
+  // Claim the overlay for this module instance, then evict any pet node left
+  // behind by a previous module instance. A reload re-evaluates this module
+  // without unmounting the old tree, and the old component may never render
+  // again, so it cannot hide itself: the DOM is cleaned from the new side.
+  React.useEffect(function () {
+    claimOwnership()
+    evictStalePets()
+    return undefined
+  }, [])
+  // Kept for the diagnostic handle so placement can be inspected from the
+  // page console without opening devtools' element picker.
+  React.useEffect(function () {
+    services.petNode = petRef.current
+    return function () {
+      if (services.petNode === petRef.current) services.petNode = null
+    }
+  }, [snapshot.anchor, snapshot.settings.size])
+  var positionRef = React.useRef(null)
+  var hoverRef = React.useRef(false)
+  var ctrlRef = React.useRef(false)
+  var dragRef = React.useRef(null)
+  var frameRef = React.useRef(0)
+  // The flight simulation: null while the pet is resting.
+  var flightRef = React.useRef(null)
+
+  var hoverPair = React.useState(false)
+  var hovered = hoverPair[0]
+  var setHovered = hoverPair[1]
+  var ctrlPair = React.useState(false)
+  var ctrlDown = ctrlPair[0]
+  var setCtrlDown = ctrlPair[1]
+  var posPair = React.useState(null)
+  var position = posPair[0]
+  var setPosition = posPair[1]
+  // Drag start and end must force a render: `dragRef` is a ref, so without a
+  // tick the pet could stay in its clickable state after the button is
+  // released and keep swallowing clicks.
+  var dragTick = React.useState(0)
+  var bumpDrag = dragTick[1]
+
+  var size = clampSize(snapshot.settings.size)
+  var skin = normalizeSkin(snapshot.settings.skin)
+  var skinKind = skinKindOf(skin)
+  var overhang = perchOverhang(skin, size)
+  var passThrough = snapshot.settings.passThrough
+  var snapToSurface = snapshot.settings.snapToSurface
+
+  // Sway angle (degrees) while the pet is dragged by the pointer: horizontal
+  // motion tilts it like a pendulum hung from the top of its head and eases
+  // back to 0 when held still or released.
+  var swayPair = React.useState(0)
+  var swayDeg = swayPair[0]
+  var setSwayDeg = swayPair[1]
+  var swayRef = React.useRef(0)
+  var swayTimerRef = React.useRef(0)
+  // Horizontal facing with ±20px hysteresis around the surface centre so
+  // moving near the middle never flickers between mirrored and unmirrored.
+  var facingLeftRef = React.useRef(false)
+
+  // Where the pet rests. The composer card reported by the session probe is
+  // the surface; a saved absolute position only applies when resting is off.
+  var savedX = snapshot.settings.x
+  var savedY = snapshot.settings.y
+  var anchor = snapshot.anchor
+
+  // Handles the drag handlers use to start a flight and re-run placement
+  // without re-subscribing to the layout effect.
+  var launchRef = React.useRef(null)
+  // The surface the flight lands on, kept in a ref so the animation loop reads
+  // the current one rather than the one captured when it started.
+  var anchorRef = React.useRef(anchor)
+  anchorRef.current = anchor
+
+  // The horizontal column the pet keeps across re-placements. Set from the
+  // pet's own centre whenever it moves, so a drop lands where it was released
+  // and later re-placements stay in that column.
+  var preferredXRef = React.useRef(null)
+  // Bumped when a drag ends, so placement runs again immediately and the pet
+  // settles onto the card instead of hanging where it was released.
+  var settlePair = React.useState(0)
+  var settleTick = settlePair[0]
+  var bumpSettle = settlePair[1]
+
+  // Track the composer anchor directly from the always-mounted overlay.
+  // `conversation.composer.dock` is session-scoped, so on a blank New Session
+  // (before the first message creates a sessionId) no probe is mounted at all.
+  // Observing the editing surface here keeps the pet anchored on both New
+  // Session (centered hero composer) and active Sessions (bottom composer),
+  // and clears the anchor when no composer is on screen.
+  React.useEffect(function () {
+    var disposed = false
+    var frame = 0
+    var pending = 0
+    var clearTimer = 0
+    var cardObserver = null
+    var watchedCard = null
+
+    function watchCard(element) {
+      if (element === watchedCard) return
+      if (cardObserver) {
+        try {
+          cardObserver.disconnect()
+        } catch (error) {
+          /* Already gone. */
+        }
+        cardObserver = null
+      }
+      watchedCard = element || null
+      if (!element || typeof window.ResizeObserver !== 'function') return
+      cardObserver = new window.ResizeObserver(scheduleMeasure)
+      try {
+        cardObserver.observe(element)
+      } catch (error) {
+        cardObserver = null
+        watchedCard = null
+      }
+    }
+
+    function measure() {
+      if (disposed) return
+      var next = composerAnchor()
+      if (next) {
+        if (clearTimer) {
+          window.clearTimeout(clearTimer)
+          clearTimer = 0
+        }
+        store.put({ anchor: next })
+        watchCard(next.element)
+        return
+      }
+      // If we already had a composer anchor, wait briefly before clearing
+      // to null so single-frame re-mounts or transient tab/session switches
+      // do not send the pet sliding to the bottom-right window corner.
+      if (!store.get().anchor) {
+        watchCard(null)
+        return
+      }
+      if (clearTimer) return
+      if (typeof window.setTimeout === 'function') {
+        clearTimer = window.setTimeout(function () {
+          clearTimer = 0
+          if (disposed) return
+          var retry = clearAnchorIfMissing()
+          watchCard(retry ? retry.element : null)
+        }, 250)
+      } else {
+        var cleared = clearAnchorIfMissing()
+        watchCard(cleared ? cleared.element : null)
+      }
+    }
+
+    function scheduleMeasure() {
+      if (disposed || frame) return
+      frame = window.requestAnimationFrame(function () {
+        frame = 0
+        measure()
+      })
+    }
+
+    measure()
+    scheduleMeasure()
+
+    window.addEventListener('resize', scheduleMeasure)
+    window.addEventListener('scroll', scheduleMeasure, true)
+
+    var observer = null
+    if (typeof window.MutationObserver === 'function' && window.document && window.document.body) {
+      observer = new window.MutationObserver(function () {
+        if (pending) return
+        pending = window.setTimeout(function () {
+          pending = 0
+          scheduleMeasure()
+        }, 80)
+      })
+      try {
+        observer.observe(window.document.body, { childList: true, subtree: true })
+      } catch (error) {
+        observer = null
+      }
+    }
+
+    return function () {
+      disposed = true
+      window.removeEventListener('resize', scheduleMeasure)
+      window.removeEventListener('scroll', scheduleMeasure, true)
+      if (frame) window.cancelAnimationFrame(frame)
+      if (pending) window.clearTimeout(pending)
+      if (clearTimer) window.clearTimeout(clearTimer)
+      if (swayTimerRef.current) {
+        window.clearTimeout(swayTimerRef.current)
+        swayTimerRef.current = 0
+      }
+      if (observer) observer.disconnect()
+      if (cardObserver) {
+        try {
+          cardObserver.disconnect()
+        } catch (error) {
+          /* Already gone. */
+        }
+      }
+    }
+  }, [])
+
+  usePhysics({
+    size, skin, overhang, savedX, savedY, snapToSurface, anchor, settleTick,
+    positionRef, setPosition, flightRef, dragRef, anchorRef, preferredXRef, launchRef, petRef,
+  })
+
+  // Ctrl is a modifier, never a toggle: a lost keyup, a window blur or a
+  // hidden page always returns the pet to mouse-through.
+  React.useEffect(function () {
+    function press(event) {
+      if (event.key !== 'Control' || ctrlRef.current) return
+      ctrlRef.current = true
+      setCtrlDown(true)
+    }
+    function releaseKey(event) {
+      if (event.key !== 'Control' || !ctrlRef.current) return
+      ctrlRef.current = false
+      setCtrlDown(false)
+    }
+    function release() {
+      if (!ctrlRef.current) return
+      ctrlRef.current = false
+      setCtrlDown(false)
+    }
+    window.addEventListener('keydown', press, true)
+    window.addEventListener('keyup', releaseKey, true)
+    window.addEventListener('blur', release)
+    document.addEventListener('visibilitychange', release)
+    return function () {
+      window.removeEventListener('keydown', press, true)
+      window.removeEventListener('keyup', releaseKey, true)
+      window.removeEventListener('blur', release)
+      document.removeEventListener('visibilitychange', release)
+    }
+  }, [])
+
+  // Hover detection: one global passive listener, one rAF per burst, tested
+  // against the pet's own rectangle. Page content is never inspected.
+  React.useEffect(function () {
+    if (!passThrough) {
+      if (hoverRef.current) {
+        hoverRef.current = false
+        setHovered(false)
+      }
+      return undefined
+    }
+
+    var pointer = null
+
+    function measure() {
+      frameRef.current = 0
+      if (!pointer || dragRef.current) return
+      var node = petRef.current
+      if (!node) return
+      var rect = node.getBoundingClientRect()
+      var pad = hoverRef.current ? REVEAL_PADDING : 0
+      var inside =
+        pointer.x >= rect.left - pad &&
+        pointer.x <= rect.right + pad &&
+        pointer.y >= rect.top - pad &&
+        pointer.y <= rect.bottom + pad
+      if (inside === hoverRef.current) return
+      hoverRef.current = inside
+      setHovered(inside)
+    }
+
+    function track(event) {
+      pointer = { x: event.clientX, y: event.clientY }
+      if (frameRef.current) return
+      frameRef.current = window.requestAnimationFrame(measure)
+    }
+
+    window.addEventListener('pointermove', track, { passive: true })
+    return function () {
+      window.removeEventListener('pointermove', track)
+      if (frameRef.current) {
+        window.cancelAnimationFrame(frameRef.current)
+        frameRef.current = 0
+      }
+    }
+  }, [passThrough])
+
+  var dragging = dragRef.current !== null
+  // While mouse-through is on and nothing reveals it, the pet fades out
+  // completely rather than shrinking: a small shrinking blob read as a
+  // glitch. It stays click-through either way.
+  var hidden = passThrough && hovered && !ctrlDown && !dragging
+  var interactive = !hidden && (passThrough ? ctrlDown || dragging : true)
+
+  function onPointerDown(event) {
+    if (!interactive || event.button !== 0) return
+    var point = positionRef.current
+    if (!point) return
+    event.preventDefault()
+    event.stopPropagation()
+    // A new interaction cancels any flight in progress.
+    flightRef.current = null
+    dragRef.current = {
+      pointerId: event.pointerId,
+      startX: event.clientX, startY: event.clientY,
+      offsetX: event.clientX - point.x,
+      offsetY: event.clientY - point.y,
+      moved: false,
+      // Recent samples, used to derive the throw velocity on release.
+      samples: [{ t: nowMs(), x: point.x, y: point.y }],
+    }
+    try {
+      event.currentTarget.setPointerCapture(event.pointerId)
+    } catch (error) {
+      /* Capture is a nicety; ordinary moves still track. */
+    }
+    setHovered(false)
+    bumpDrag(function (value) { return value + 1 })
+  }
+
+  function onPointerMove(event) {
+    var drag = dragRef.current
+    if (!drag || drag.pointerId !== event.pointerId) return
+    if (!drag.moved && Math.hypot(event.clientX - drag.startX, event.clientY - drag.startY) < 4) return
+    drag.moved = true
+    var next = {
+      x: Math.min(Math.max(8, event.clientX - drag.offsetX), Math.max(8, window.innerWidth - size - 8)),
+      y: Math.min(Math.max(8, event.clientY - drag.offsetY), Math.max(8, window.innerHeight - size - 8)),
+    }
+    positionRef.current = next
+    setPosition(next)
+
+    // Keep a short history so releasing a fast flick becomes a throw rather
+    // than a dead drop. Only the last ~90ms matter.
+    var time = nowMs()
+    var prevSample = drag.samples[drag.samples.length - 1]
+    drag.samples.push({ t: time, x: next.x, y: next.y })
+    while (drag.samples.length > 2 && time - drag.samples[0].t > PHYSICS.throwWindowMs) {
+      drag.samples.shift()
+    }
+
+    // Pendulum sway: dragging right swings the dangling body to the left
+    // (positive rotation around the top-of-head pivot), then relaxes back
+    // to 0 once the pointer pauses.
+    if (prevSample) {
+      var dx = next.x - prevSample.x
+      var targetDeg = Math.max(-18, Math.min(18, dx * 1.1))
+      var blended = Math.round((swayRef.current * 0.45 + targetDeg * 0.55) * 10) / 10
+      if (blended !== swayRef.current) {
+        swayRef.current = blended
+        setSwayDeg(blended)
+      }
+      if (swayTimerRef.current) window.clearTimeout(swayTimerRef.current)
+      if (typeof window.setTimeout === 'function') {
+        swayTimerRef.current = window.setTimeout(function () {
+          swayTimerRef.current = 0
+          if (swayRef.current !== 0) {
+            swayRef.current = 0
+            setSwayDeg(0)
+          }
+        }, 90)
+      }
+    }
+  }
+
+  // Velocity in pixels per second from the drag samples.
+  //
+  // Only recent movement counts: a pet that was moved and then held still for a
+  // moment must drop rather than fly off with the velocity of the earlier move.
+  // Samples older than the throw window are ignored, and a release after a pause
+  // yields no throw at all.
+  function throwVelocity(drag) {
+    var samples = drag.samples || []
+    if (samples.length < 2) return { vx: 0, vy: 0 }
+
+    var release = nowMs()
+    var recent = []
+    for (var i = 0; i < samples.length; i++) {
+      if (release - samples[i].t <= PHYSICS.throwWindowMs) recent.push(samples[i])
+    }
+    if (recent.length < 2) return { vx: 0, vy: 0 }
+
+    var first = recent[0]
+    var last = recent[recent.length - 1]
+    var span = (last.t - first.t) / 1000
+    if (!(span > 0.008)) return { vx: 0, vy: 0 }
+
+    return {
+      vx: (last.x - first.x) / span,
+      vy: (last.y - first.y) / span,
+    }
+  }
+
+  function endDrag(event) {
+    var drag = dragRef.current
+    if (!drag || event.pointerId !== drag.pointerId) return
+    dragRef.current = null
+    if (swayTimerRef.current) {
+      window.clearTimeout(swayTimerRef.current)
+      swayTimerRef.current = 0
+    }
+    if (swayRef.current !== 0) {
+      swayRef.current = 0
+      setSwayDeg(0)
+    }
+    try {
+      event.currentTarget.releasePointerCapture(drag.pointerId)
+    } catch (error) {
+      /* The capture may already be released. */
+    }
+
+    var thrown = { vx: 0, vy: 0 }
+    if (drag.moved && positionRef.current) {
+      thrown = throwVelocity(drag)
+      // Keep the column the pet was released in: it settles onto the card
+      // directly below the release point rather than jumping to a fixed
+      // fraction of the card.
+      preferredXRef.current = positionRef.current.x + size / 2
+      // While resting is on, a drag is a temporary nudge, so it is not stored;
+      // storing it would pin the pet and hide later placement changes.
+      if (snapToSurface) {
+        writeSettings({ x: null, y: null })
+      } else {
+        writeSettings({ x: positionRef.current.x, y: positionRef.current.y })
+      }
+    }
+
+    bumpDrag(function (value) { return value + 1 })
+
+    if (!drag.moved && event.type !== 'pointercancel') {
+      store.put({ reaction: cueFor('petted', store.get().sessionId) })
+      return
+    }
+
+    // Let go: the pet flies with whatever momentum the hand gave it, falls
+    // under gravity and bounces to rest on the card. A slow release is just a
+    // drop; a flick becomes a throw.
+    if (typeof launchRef.current === 'function') {
+      launchRef.current(thrown.vx, thrown.vy)
+    } else {
+      bumpSettle(function (value) { return value + 1 })
+    }
+  }
+
+  var level = snapshot.level || 'calm'
+  var pose = usePetPose(snapshot, dragging && dragRef.current.moved, petRef)
+
+  if (position) {
+    var petCenterX = position.x + size / 2
+    var midX = anchor ? anchor.left + anchor.width / 2 : (window.innerWidth || 0) / 2
+    if (midX > 0) {
+      if (facingLeftRef.current) {
+        if (petCenterX > midX + 20) facingLeftRef.current = false
+      } else {
+        if (petCenterX < midX - 20) facingLeftRef.current = true
+      }
+    }
+  }
+  var flipped = skinKind === 'layers' && facingLeftRef.current
+
+  // A reloaded module owns the overlay; the instance being replaced stops
+  // painting instead of fighting it over the position.
+  if (superseded()) return null
+
+  return h(
+    'div',
+    { style: { position: 'fixed', left: 0, top: 0, width: 0, height: 0, overflow: 'visible', pointerEvents: 'none', zIndex: 60 } },
+    h('style', { key: 'css' }, CSS),
+    h(
+      'div',
+      {
+        key: 'pet',
+        ref: petRef,
+        className: 'dsh-desk-pet',
+        'data-pet': level,
+        'data-pet-owner': MODULE_TOKEN,
+        'data-pet-skin': skin,
+        'data-pet-skin-kind': skinKind,
+        'data-pet-pose': pose,
+        'data-pet-flipped': flipped ? 'true' : 'false',
+        'data-pet-hidden': hidden ? 'true' : 'false',
+        'aria-hidden': 'true',
+        style: {
+          position: 'absolute',
+          left: 0,
+          top: 0,
+          width: size,
+          height: size,
+          // Positioning lives here and nowhere else: the idle float runs on
+          // the inner wrapper so the two transforms never overwrite.
+          transform: position
+            ? 'translate3d(' + position.x + 'px,' + position.y + 'px,0)'
+            : 'translate3d(-9999px,-9999px,0)',
+          transition: dragging ? 'none' : 'transform 140ms ease-out',
+          pointerEvents: interactive ? 'auto' : 'none',
+          cursor: dragging ? 'grabbing' : 'grab',
+          visibility: position ? 'visible' : 'hidden',
+          opacity: hidden ? 0 : 1,
+        },
+        onPointerDown: onPointerDown,
+        onPointerMove: onPointerMove,
+        onPointerUp: endDrag,
+        onPointerCancel: endDrag,
+      },
+      h(
+        'div',
+        {
+          className: dragging ? 'dsh-desk-pet__sway' : 'dsh-desk-pet__float',
+          style: {
+            width: '100%',
+            height: '100%',
+            transformOrigin: '50% 8%',
+            transform: dragging ? 'rotate(' + swayDeg + 'deg)' : undefined,
+            transition: dragging ? 'transform 90ms ease-out' : undefined,
+          },
+        },
+        skinKind === 'layers'
+          ? h(
+              'div',
+              {
+                className: 'dsh-desk-pet__mirror',
+                style: {
+                  width: '100%',
+                  height: '100%',
+                  transform: flipped ? 'scaleX(-1)' : undefined,
+                  transition: 'transform 160ms ease-out',
+                },
+              },
+              h(WhaleArt, { pose: pose, level: level, size: size, skin: skin })
+            )
+          : h(PetArt, { level: level, size: size, pose: pose })
+      )
+    )
+  )
+}

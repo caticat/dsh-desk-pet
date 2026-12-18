@@ -2,26 +2,13 @@
 // is inlined into client.js any more. This script reports what the route will
 // serve and fails if a pose is missing a body layer, which is the one layer the
 // renderer cannot fall back from.
-import { optionalPoses } from '../skin-files.js'
+import { poseKeys as requiredPoses } from '../actions.js'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const skinsRoot = path.join(root, 'assets', 'skins')
-
-const requiredPoses = [
-  'idle-calm',
-  'idle-full',
-  'idle-anxious',
-  'idle-critical',
-  'thinking',
-  'working-calm',
-  'working-stressed',
-  'waiting',
-  'grabbed',
-  ...optionalPoses,
-]
 
 function readJson(file) {
   try {

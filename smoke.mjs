@@ -1217,6 +1217,20 @@ function throwTo(setup, toX, toY, opts) {
 }
 
 {
+  const moving = { ...CARD }
+  const setup = mountForDrag(moving, EDITOR)
+  throwTo(setup, 500, 120, { holdMs: 400 })
+  moving.top -= 40
+  moving.bottom -= 40
+  setup.fire('window', 'resize', {})
+  setup.env.runFrames(3)
+  setup.Pet.render({})
+  setup.env.runFrames()
+  const after = petTransform(setup.Pet)
+  check('flight survives a moving composer', yOf(after) === 504, after)
+}
+
+{
   // A slow release (held still before letting go) is a drop, not a throw: the pet
   // falls and settles on the card.
   const setup = mountForDrag(CARD, EDITOR)
@@ -1619,6 +1633,16 @@ console.log('optional skin download')
   const current = () => local.window.__DSH_DESK_PET__.settings().skin
   render()
   await tick()
+  action('preview-toggle').props.onClick()
+  const options = findAll(action('preview-pose'), n => n.type === 'option')
+  check('preview lists every action', options.length === 16)
+  for (const option of options) {
+    const pose = option.props.value
+    action('preview-pose').props.onChange({ target: { value: pose } })
+    check('preview without side effects: ' + pose, current() === 'whale' && downloads === 0 &&
+      findAll(render(), n => n.props?.['data-pet-pose'] === pose).length === 1)
+  }
+  action('preview-toggle').props.onClick()
   check('only installed pets appear initially', !action('download-skin') && !action('remove-skin'))
   action('tab-import').props.onClick()
   check('local import offers folder and ZIP pickers', !!action('import-folder') && !!action('import-zip'))
@@ -1702,7 +1726,7 @@ console.log('extended pet actions')
     for (const listener of listeners) listener()
   }
   local.window.fetch = async () => ({ ok: true, json: async () => ({ skins: [
-    { id: 'whale', poses: { 'idle-calm': { body: 'calm.png' }, thinking: { body: 'think.png', tail: 'tail.png', earL: 'l.png', earR: 'r.png', fxL: 'spark.png', fxR: 'drop.png' } } },
+    { id: 'whale', motion: { durations: { petted: 2100, reading: -10 } }, poses: { 'idle-calm': { body: 'calm.png' }, thinking: { body: 'think.png', tail: 'tail.png', earL: 'l.png', earR: 'r.png', fxL: 'spark.png', fxR: 'drop.png' } } },
   ] }) })
   const app = applyPlugin(loadPlugin(local, { passThrough: false }), local, sessions)
   const panel = prepare(app.registrations.find(r => r.slot === 'shell.overlay').component)
@@ -1791,7 +1815,9 @@ console.log('extended pet actions')
   pet.props.onPointerUp(pointer)
   expect('petted', 'click with tiny pointer jitter pets instead of throwing')
   advance(1500)
-  expect('idle-calm', 'petting ends after 1.5 seconds')
+  expect('petted', 'skin can configure petting duration')
+  advance(600)
+  expect('idle-calm', 'petting ends at the configured duration')
   globalThis.window = env.window
   globalThis.document = env.document
 }

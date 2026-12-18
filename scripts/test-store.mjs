@@ -71,6 +71,10 @@ try {
   assert.equal((await call('/import', sample, 'application/zip')).skin.id, 'my-pet')
   assert.equal((await folder(local)).skin.fromStore, false)
   await folder(local, 400)
+  const custom = await folder({ ...local, id: 'timed', motion: {
+    sleepAfterMs: 20000, durations: { petted: 2250, reading: -1, error: 99999, fake: 2000 },
+  } })
+  assert.deepEqual(custom.skin.motion, { sleepAfterMs: 20000, durations: { petted: 2250 } })
   await folder({ ...local, id: 'whale' }, 400)
   await folder({ ...local, id: 'incomplete', poses: {} }, 400)
   await folder({ ...local, id: 'broken', preview: 'missing.png' }, 400)
@@ -100,6 +104,7 @@ try {
     damage()
     const broken = await call('')
     assert.equal(broken.catalog[0].update, true)
+    assert.equal(broken.catalog[0].repair, true)
     assert(!broken.skins.find(s => s.id === 'test-store').poses['idle-calm'])
     await download()
     assert.deepEqual(fs.readFileSync(body), image)

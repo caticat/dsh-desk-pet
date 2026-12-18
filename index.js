@@ -1,3 +1,4 @@
+import { required, normalizeMotion, spriteLayers } from './actions.js'
 /**
  * Host half of dsh-desk-pet.
  *
@@ -6,7 +7,7 @@
  * and catalog skins, serve layer assets safely, and download/remove catalog
  * skins without browser CORS issues.
  */
-import { readLimited, parseImport, artworkList, validateArtwork, required, MAX_ASSET_BYTES, MAX_SKIN_BYTES } from './skin-files.js'
+import { readLimited, parseImport, artworkList, validateArtwork, MAX_ASSET_BYTES, MAX_SKIN_BYTES } from './skin-files.js'
 import semver from 'semver'
 import { spawn } from 'node:child_process'
 import fs from 'node:fs'
@@ -20,7 +21,7 @@ export const inject = ['webServer']
 
 const ROUTE_PREFIX = '/dsh-desk-pet'
 const SKIN_ID_RE = /^[a-z0-9][a-z0-9_-]{0,47}$/
-const ALLOWED_LAYERS = new Set(['body', 'ahoge', 'earL', 'earR', 'tail', 'fxL', 'fxR', 'blink'])
+const ALLOWED_LAYERS = new Set(spriteLayers.map(([key]) => key))
 const ALLOWED_EXT_MIME = {
   '.png': 'image/png',
   '.webp': 'image/webp',
@@ -227,7 +228,7 @@ function normalizeSkinManifest(manifest, source, baseId) {
   if (!manifest || typeof manifest !== 'object') return null
   const id = isValidSkinId(manifest.id) ? manifest.id : baseId
   if (!isValidSkinId(id)) return null
-  const poses = normalizePoses(id, manifest.poses, source === 'bundled' ? manifest.version : null)
+  const poses = normalizePoses(id, manifest.poses, source === 'bundled' ? manifest.version : manifest.revision)
   if (source !== 'code' && Object.keys(poses).length === 0) return null
   return {
     id,
@@ -240,6 +241,7 @@ function normalizeSkinManifest(manifest, source, baseId) {
     source,
     installed: true,
     renderer: manifest.renderer === 'slime' ? 'slime' : 'layers',
+    motion: normalizeMotion(manifest.motion),
     overhang: normalizeOverhang(manifest.overhang),
     preview: isSafeRelPath(manifest.preview)
       ? `${ROUTE_PREFIX}/skins/${encodeURIComponent(id)}/files/${manifest.preview}`
@@ -268,8 +270,8 @@ async function bundledSkins() {
     id: 'slime',
     name: { zh: '凝胶史莱姆（经典）', en: 'Gel Slime (Classic)' },
     description: {
-      zh: '经典原创矢量凝胶史莱姆，随上下文占用率变色呼吸',
-      en: 'Original vector gel slime that shifts colour and breathing with usage',
+      zh: '16 种姿态，随上下文变色，查阅时翻书，执行时打开终端。',
+      en: '16 poses with context colours, a book and a terminal.',
     },
     version: '1.0.0',
     builtin: true,
@@ -538,7 +540,7 @@ export async function handleDeskPetRequest(req, res) {
     const skins = [...bundled, ...userSkins]
     const catalog = (await readCatalog()).map(item => {
       const skin = skins.find(s => s.id === item.id)
-      return { ...item, installed: !!skin,
+      return { ...item, installed: !!skin, repair: !!skin?.needsRepair && skin.version === item.version,
         update: !!skin?.fromStore && upgradeAllowed(skin.version, item.version) &&
           (!!skin.needsRepair || skin.version !== item.version) }
     })

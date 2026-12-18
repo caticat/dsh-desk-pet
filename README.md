@@ -124,10 +124,37 @@
 
 - `renderer`：`layers`（分层精灵，9 个基础动作和 7 个扩展动作）或 `slime`（矢量）。
 - `overhang`：脚尖垂入输入框顶边的比例（`0.18` = 18%），决定站立高度。
-- `poses`：**必须包含全部 9 态且每态有 `body`**，键为 `body` / `ahoge` / `blink`，缺省的层直接跳过。
+- `poses`：**必须包含全部 9 态且每态有 `body`**，图层从后到前为 `tail`、`ahoge`、`body`、`earL`、`earR`、`blink`、`fxL`、`fxR`。除主体外均可省略。
 - `preview`：设置页缩略图，缺省回落到 `idle-calm` 的 `body`。
 
 9 个必需姿态：`idle-calm`、`idle-full`、`idle-anxious`、`idle-critical`、`thinking`、`working-calm`、`working-stressed`、`waiting`、`grabbed`。
+
+### 动作预览与时长（0.5.0 起）
+
+打开「已安装 → 动作预览」，选择皮肤和动作，或用左右箭头切换。预览只使用已安装素材，不切换当前桌宠，不下载文件，也不触发会话或通知。缺少扩展姿态时会显示实际复用的基础姿态。
+
+皮肤作者可以在 `manifest.json` 顶层增加可选的 `motion` 字段。
+
+```json
+{
+  "motion": {
+    "sleepAfterMs": 180000,
+    "durations": {
+      "reading": 1500,
+      "executing": 1500,
+      "celebrating": 3000,
+      "error": 5000,
+      "petted": 1800
+    }
+  }
+}
+```
+
+- `sleepAfterMs` 为打盹前的空闲时间，默认 300000 毫秒，允许 10000–3600000。
+- `durations` 只支持示例中的五个动作，每项允许 500–10000 毫秒。查阅与执行取最短展示时间，工具还在运行时会继续显示。等待确认、拖拽和回合结束等事件可以打断展示。
+- 参数必须是整数，遗漏、越界和未知字段会被忽略。原九姿态皮肤仍可用。
+
+商店皮肤缺少素材或图片文件头损坏时，打开「皮肤商店」点击「修复」。旧目录不能把已经安装的高版本降回低版本。发布时使用递增的语义化版本号。图片无法显示时，插件会尝试复用悠闲动作，再回退到矢量史莱姆，保留原选择。
 
 ### 制作提示（重要）
 
@@ -141,7 +168,23 @@
 
 ## 开发与验证
 
+前端源码位于 `src/client/`，通过 esbuild 生成 DSH 加载的单个 `client.js`，请提交源码和构建结果。安装包直接使用已生成的文件，不需要运行构建工具。
+
+| 文件 | 职责 |
+|---|---|
+| `actions.js` | 前后端共用动作、图层、默认时长、优先级和回退定义 |
+| `sessions.js`、`policy.js`、`motion.js` | 订阅会话、判定动作、处理时长和打断 |
+| `anchor.js`、`physics.js`、`overlay.js` | 定位输入框、计算运动、响应手势 |
+| `artwork.js`、`styles.js`、`preview.js` | 绘制姿态、动画和独立预览 |
+| `skins.js`、`settings.js`、`state.js`、`locale.js` | 皮肤请求、设置面板、状态、翻译 |
+| `notifications.js`、`runtime.js`、`main.js` | 通知、DSH 服务与生命周期 |
+
+添加扩展动作时，先在 `actions.js` 指定回退姿态，然后接入触发条件、内置素材、矢量绘制和测试。导入校验、预览列表和中英文动作名称由同一份定义生成。
+
 ```sh
+npm ci
+npm run build        # 生成 client.js
+npm run check:source # 检查构建结果与源码是否一致
 npm run check        # 语法检查 client.js / index.js
 npm test             # 无头冒烟测试（smoke.mjs）
 npm run check:skins  # 校验每个内置皮肤目录的 16 态素材是否完整

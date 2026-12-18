@@ -1,0 +1,340 @@
+import { actions, required as BASE_POSES, normalizeMotion } from '../../actions.js'
+import { React } from './runtime.js'
+import { DEFAULT_SKIN, normalizeSkin, store, writeSettings } from './state.js'
+
+export function perchOverhang(skin, size) {
+  // Each skin declares how far its dangling feet reach into the card's top
+  // border. Layer skins perch with an overhang for 3D depth; the vector
+  // slime rests flush on top.
+  var meta = skinMeta(skin)
+  var ratio = meta && Number.isFinite(meta.overhang) ? meta.overhang : 0
+  return Math.round(size * ratio)
+}
+
+var ROUTE_SEGMENT = '/dsh-desk-pet'
+
+export var BUILTIN_SKINS = [
+  {
+    id: 'whale',
+    kind: 'layers',
+    builtin: true,
+    overhang: 0.18,
+    name: { zh: '像素大肥鱼', en: 'Pixel Whale Maid' },
+    description: {
+      zh: '女仆装大肥鱼，16 种姿态，支持读书、敲电脑、打盹和摸头。',
+      en: 'Maid outfit pixel whale with 16 animated poses (ahoge, blink, sparkles)',
+    },
+  },
+  {
+    id: 'slime',
+    kind: 'slime',
+    builtin: true,
+    overhang: 0,
+    name: { zh: '凝胶史莱姆（经典）', en: 'Gel Slime (Classic)' },
+    description: {
+      zh: '16 种姿态，随上下文变色，查阅时翻书，执行时打开终端。',
+      en: '16 poses with context colours, a book and a terminal.',
+    },
+  },
+]
+
+// The mount prefix matters when DSH is served under a sub-path: the browser
+// resolves `/dsh-desk-pet/...` against the document, not the server root.
+export function routeBase() {
+  try {
+    var base = window.document && window.document.baseURI
+    if (typeof base !== 'string' || !base.length) return ROUTE_SEGMENT
+    var parsed = new URL(base)
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return ROUTE_SEGMENT
+    return parsed.pathname.replace(/\/+$/, '') + ROUTE_SEGMENT
+  } catch (error) {
+    return ROUTE_SEGMENT
+  }
+}
+
+export var skinState = {
+  list: BUILTIN_SKINS.slice(),
+  catalog: [],
+  loaded: false,
+  error: null,
+  busy: null,
+}
+var skinListeners = []
+
+function notifySkins() {
+  var list = skinListeners.slice()
+  for (var i = 0; i < list.length; i++) {
+    try {
+      list[i]()
+    } catch (error) {
+      /* One failing listener must not stop the others. */
+    }
+  }
+}
+
+function putSkins(patch) {
+  skinState = Object.assign({}, skinState, patch)
+  notifySkins()
+}
+
+function skinList() {
+  return skinState.list.length ? skinState.list : BUILTIN_SKINS
+}
+
+export function skinMeta(id) {
+  var list = skinList()
+  for (var i = 0; i < list.length; i++) {
+    if (list[i].id === id) return list[i]
+  }
+  for (var j = 0; j < BUILTIN_SKINS.length; j++) {
+    if (BUILTIN_SKINS[j].id === id) return BUILTIN_SKINS[j]
+  }
+  return null
+}
+
+export function skinKindOf(id) {
+  var meta = skinMeta(id)
+  return meta && meta.kind === 'slime' ? 'slime' : 'layers'
+}
+
+// A skin without a pose table is the code-drawn slime, so returning null here
+// lets WhaleArt fall through to PetArt. Layer skins always carry poses, which
+// the Host resolves to asset URLs.
+export function layersOf(id, pose) {
+  var meta = skinMeta(id)
+  var poses = meta && meta.poses
+  if (!poses) return null
+  return poses[pose] || poses[actions[pose]?.fallback] || poses['idle-calm'] || null
+}
+
+// The Host reports asset paths rooted at the bare route segment, because the
+// server never knows the browser's mount prefix. Re-root them here: under a
+// sub-path deployment `/dsh-desk-pet/...` would otherwise resolve against the
+// document root and every sprite would 404.
+export function mountPath(url) {
+  if (typeof url !== 'string' || !url.length) return url || null
+  if (url.charAt(0) !== '/') return url
+  if (url.indexOf(ROUTE_SEGMENT + '/') !== 0 && url !== ROUTE_SEGMENT) return url
+  return routeBase() + url.slice(ROUTE_SEGMENT.length)
+}
+
+function remapPoses(poses) {
+  if (!poses || typeof poses !== 'object') return poses || null
+  var out = {}
+  for (var pose in poses) {
+    var entry = poses[pose]
+    if (typeof entry === 'string') {
+      out[pose] = { body: mountPath(entry) }
+      continue
+    }
+    if (!entry || typeof entry !== 'object') continue
+    var layers = {}
+    for (var layer in entry) {
+      layers[layer] = mountPath(entry[layer])
+    }
+    out[pose] = layers
+  }
+  return out
+}
+
+// The Host reports skins in its own shape (`preview`, `renderer`, `poses`
+// rooted at the route segment); normalize once so the panel and the
+// renderer only ever see one form.
+function normalizeSkinEntry(entry) {
+  if (!entry || typeof entry !== 'object') return null
+  var id = normalizeSkin(entry.id)
+  if (id !== entry.id) return null
+  return {
+    id: id,
+    kind: entry.renderer === 'slime' || entry.kind === 'slime' ? 'slime' : 'layers',
+    // Older Hosts returned builtin=false for bundled skins. Only user copies are removable.
+    fromStore: !!entry.fromStore,
+    version: entry.version,
+    motion: normalizeMotion(entry.motion),
+    builtin: entry.source !== 'user',
+    overhang: Number.isFinite(entry.overhang) ? entry.overhang : 0,
+    name: entry.name,
+    description: entry.description,
+    thumbUrl: mountPath(entry.preview || entry.thumbUrl),
+    poses: remapPoses(entry.poses),
+  }
+}
+
+var skinRequest = 0
+export function loadSkins(query) {
+  var request = ++skinRequest
+  if (typeof window.fetch !== 'function') return Promise.resolve()
+  putSkins({ refreshing: !!query })
+  return window
+    .fetch(routeBase() + '/skins' + (query || ''), { headers: { accept: 'application/json' } })
+    .then(function (resp) {
+      if (!resp.ok) throw new Error('HTTP ' + resp.status)
+      return resp.json()
+    })
+    .then(function (data) {
+      if (request !== skinRequest) return
+      if (!data || !Array.isArray(data.skins)) throw new Error('malformed skin list')
+      var list = []
+      for (var i = 0; i < data.skins.length; i++) {
+        var normalized = normalizeSkinEntry(data.skins[i])
+        if (normalized) list.push(normalized)
+      }
+      putSkins({
+        list: list.length ? list : BUILTIN_SKINS.slice(),
+        offline: !!data.offline, refreshing: false,
+        catalog: Array.isArray(data.catalog) ? data.catalog : [],
+        loaded: true,
+        error: null,
+      })
+      // A skin can disappear between runs (its directory removed, or the
+      // catalogue entry withdrawn). Fall back rather than rendering a
+      // different creature while the setting still names the missing one.
+      var current = store.get().settings.skin
+      var known = false
+      for (var k = 0; k < list.length; k++) {
+        if (list[k].id === current) {
+          known = true
+          break
+        }
+      }
+      if (!known && current !== DEFAULT_SKIN) writeSettings({ skin: DEFAULT_SKIN })
+    })
+    .catch(function (error) {
+      // Keep the built-ins: the pet must stay usable without the Host half.
+      if (request !== skinRequest) return
+      putSkins({ refreshing: false, loaded: true, error: String((error && error.message) || error) })
+    })
+}
+
+export function downloadSkin(id, activate) {
+  var previous = store.get().settings.skin
+  if (typeof window.fetch !== 'function') return Promise.reject(new Error('unsupported'))
+  putSkins({ busy: id })
+  return window
+    .fetch(routeBase() + '/skins/download', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ id: id }),
+    })
+    .then(function (resp) {
+      return resp.json().then(function (data) {
+        if (!resp.ok) throw new Error((data && data.error) || 'HTTP ' + resp.status)
+        return data
+      })
+    })
+    .then(function () {
+      return loadSkins()
+    })
+    .then(function () {
+      putSkins({ busy: null })
+      if (skinState.error || !skinMeta(id)) throw new Error(skinState.error || 'Missing skin')
+      if (activate && store.get().settings.skin === previous) writeSettings({ skin: id })
+    })
+    .catch(function (error) {
+      putSkins({ busy: null })
+      throw error
+    })
+}
+
+export function importError(message, t) {
+  var detail = message.slice(message.indexOf(':') + 1).trim()
+  if (/^Missing pose:/.test(message)) return t('skin.missing') + ' · ' + detail
+  if (/^Missing image:/.test(message)) return t('skin.missingImage') + ' · ' + detail
+  if (/^Invalid image/.test(message)) return t('skin.badImage') + ' · ' + detail
+  if (/skin id/i.test(message)) return t('skin.badId')
+  if (/manifest|JSON/i.test(message)) return t('skin.badManifest')
+  if (/too large|exceeds|Invalid upload/i.test(message)) return t('skin.limits')
+  return message
+}
+
+export async function importSkin(files, kind) {
+  putSkins({ busy: ':import' })
+  try {
+    var body
+    var headers = {}
+    var limit = 32 * 1024 * 1024
+    if (kind === 'image') {
+      var image = files[0]
+      if (image.size > 4 * 1024 * 1024 || !/\.(png|webp|gif)$/i.test(image.name)) throw new Error('Invalid image: ' + image.name)
+      var title = image.name.replace(/\.[^.]+$/, '')
+      var filename = 'pet.' + image.name.split('.').pop().toLowerCase()
+      var single = { id: 'pet-' + Date.now().toString(36), name: { zh: title, en: title }, poses: {} }
+      BASE_POSES.forEach(function (key) { single.poses[key] = { body: filename } })
+      body = new FormData()
+      body.append('manifest.json', new Blob([JSON.stringify(single)], { type: 'application/json' }), 'manifest.json')
+      body.append(filename, image)
+    } else if (kind === 'folder') {
+      var manifest = files.find(function (file) {
+        return file.webkitRelativePath.split('/').length === 2 && file.name === 'manifest.json'
+      })
+      if (!manifest || manifest.size > 65536) throw new Error('Select a folder containing manifest.json')
+      var data
+      try { data = JSON.parse((await manifest.text()).replace(/^\uFEFF/, '')) }
+      catch (error) { throw new Error('Invalid manifest.json') }
+      var paths = new Set(['manifest.json', data.preview])
+      Object.values(data.poses || {}).forEach(function (pose) {
+        if (typeof pose === 'string') paths.add(pose)
+        else Object.values(pose || {}).forEach(function (file) { paths.add(file) })
+      })
+      body = new FormData()
+      files.forEach(function (file) {
+        var rel = file.webkitRelativePath.split('/').slice(1).join('/')
+        if (!paths.has(rel) || (rel !== 'manifest.json' && !/\.(png|webp|gif)$/i.test(rel))) return
+        limit -= file.size
+        if (limit < 0) throw new Error('Skin exceeds 32 MiB')
+        body.append(rel, file)
+      })
+    } else {
+      body = files[0]
+      if (body.size > limit) throw new Error('ZIP exceeds 32 MiB')
+      headers['content-type'] = 'application/zip'
+    }
+    var resp = await window.fetch(routeBase() + '/skins/import', { method: 'POST', headers: headers, body: body })
+    var result = await resp.json()
+    if (!resp.ok || !result.skin) throw new Error(result.error || 'HTTP ' + resp.status)
+    await loadSkins()
+    if (skinState.error || !skinMeta(result.skin.id)) throw new Error(skinState.error || 'Missing skin')
+  } finally {
+    putSkins({ busy: null })
+  }
+}
+
+export function removeSkin(id) {
+  if (typeof window.fetch !== 'function') return Promise.reject(new Error('unsupported'))
+  putSkins({ busy: id })
+  return window
+    .fetch(routeBase() + '/skins/' + encodeURIComponent(id), { method: 'DELETE' })
+    .then(function (resp) {
+      return resp.json().then(function (data) {
+        if (!resp.ok) throw new Error((data && data.error) || 'HTTP ' + resp.status)
+        return data
+      })
+    })
+    .then(function () {
+      putSkins({ busy: null })
+      var current = store.get().settings.skin
+      if (current === id) writeSettings({ skin: DEFAULT_SKIN })
+      return loadSkins()
+    })
+    .catch(function (error) {
+      putSkins({ busy: null })
+      throw error
+    })
+}
+
+export function useSkins() {
+  var pair = React.useState(skinState)
+  var setSnapshot = pair[1]
+  React.useEffect(function () {
+    var listener = function () {
+      setSnapshot(skinState)
+    }
+    skinListeners.push(listener)
+    listener()
+    return function () {
+      var index = skinListeners.indexOf(listener)
+      if (index >= 0) skinListeners.splice(index, 1)
+    }
+  }, [])
+  return pair[0]
+}

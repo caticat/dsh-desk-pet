@@ -1,0 +1,190 @@
+import { React } from './runtime.js'
+
+var STORAGE_KEY = 'dsh-desk-pet.settings'
+
+export var SIZE_MIN = 32
+export var SIZE_MAX = 256
+// Skins are data-driven: the built-in whale and slime plus any skin the
+// Host route reports from `~/.dsh/desk-pet-skins`. Only the shape of an id
+// is constrained here so an unknown id never breaks rendering.
+var SKIN_ID_RE = /^[a-z0-9][a-z0-9_-]{0,47}$/
+export var DEFAULT_SKIN = 'whale'
+export var DEFAULT_THRESHOLDS = { full: 15, anxious: 60, critical: 85 }
+
+export function normalizeSkin(value) {
+  return typeof value === 'string' && SKIN_ID_RE.test(value) ? value : DEFAULT_SKIN
+}
+
+export function normalizeThresholds(raw) {
+  var full = DEFAULT_THRESHOLDS.full
+  var anxious = DEFAULT_THRESHOLDS.anxious
+  var critical = DEFAULT_THRESHOLDS.critical
+  if (raw && typeof raw === 'object') {
+    if (Number.isFinite(raw.full)) full = Math.round(raw.full)
+    if (Number.isFinite(raw.anxious)) anxious = Math.round(raw.anxious)
+    if (Number.isFinite(raw.critical)) critical = Math.round(raw.critical)
+  }
+  full = Math.min(97, Math.max(1, full))
+  anxious = Math.min(98, Math.max(full + 1, anxious))
+  critical = Math.min(99, Math.max(anxious + 1, critical))
+  return { full: full, anxious: anxious, critical: critical }
+}
+
+export function clampSize(value) {
+  return Math.min(SIZE_MAX, Math.max(SIZE_MIN, Math.round(value)))
+}
+
+function readSettings() {
+  var next = {
+    passThrough: true,
+    snapToSurface: true,
+    notifyOnComplete: true,
+    notifyWhenFocused: true,
+    skin: DEFAULT_SKIN,
+    size: 128,
+    thresholds: normalizeThresholds(null),
+    x: null,
+    y: null,
+  }
+  try {
+    var raw = window.localStorage.getItem(STORAGE_KEY)
+    if (!raw) return next
+    var parsed = JSON.parse(raw)
+    if (!parsed || typeof parsed !== 'object') return next
+    if (typeof parsed.passThrough === 'boolean') next.passThrough = parsed.passThrough
+    if (typeof parsed.snapToSurface === 'boolean') next.snapToSurface = parsed.snapToSurface
+    if (typeof parsed.notifyOnComplete === 'boolean') next.notifyOnComplete = parsed.notifyOnComplete
+    if (typeof parsed.notifyWhenFocused === 'boolean') next.notifyWhenFocused = parsed.notifyWhenFocused
+    if (typeof parsed.skin === 'string') next.skin = normalizeSkin(parsed.skin)
+    if (Number.isFinite(parsed.size)) next.size = clampSize(parsed.size)
+    if (parsed.thresholds && typeof parsed.thresholds === 'object') {
+      next.thresholds = normalizeThresholds(parsed.thresholds)
+    }
+    if (Number.isFinite(parsed.x) && Number.isFinite(parsed.y)) {
+      next.x = parsed.x
+      next.y = parsed.y
+    }
+    // Positions saved by older builds were pinned by a drag and then shadowed
+    // every later placement change. With "Rest on panels" on, the pet stands on
+    // the composer card instead, so a stored position is discarded once.
+    if (next.snapToSurface && !parsed.surfaceMigration) {
+      next.x = null
+      next.y = null
+      try {
+        window.localStorage.setItem(
+          STORAGE_KEY,
+          JSON.stringify(Object.assign({}, next, { surfaceMigration: true }))
+        )
+      } catch (error) {
+        /* The in-memory value already applies for this session. */
+      }
+    }
+  } catch (error) {
+    /* A blocked or corrupt entry falls back to the defaults. */
+  }
+  return next
+}
+
+// ---------------------------------------------------------------------
+// Shared observable state
+// ---------------------------------------------------------------------
+
+export var store = (function () {
+  var state = {
+    settings: readSettings(),
+    pressure: null,
+    level: 'calm',
+    running: false,
+    activity: 'idle',
+    sessionId: null,
+    // The composer card the pet stands on, reported by the session probe.
+    // Null until the probe has measured one.
+    anchor: null,
+  }
+  var listeners = []
+  // The anchor carries its DOM element for observation, so a fresh object with
+  // identical geometry must not count as a change: otherwise every re-measure
+  // would re-render the whole overlay.
+  function sameAnchor(a, b) {
+    if (a === b) return true
+    if (!a || !b) return false
+    return a.left === b.left && a.top === b.top &&
+      a.width === b.width && a.height === b.height &&
+      a.element === b.element
+  }
+  return {
+    get: function () {
+      return state
+    },
+    put: function (patch) {
+      var next = null
+      for (var key in patch) {
+        var equal = key === 'anchor'
+          ? sameAnchor(state.anchor, patch.anchor)
+          : state[key] === patch[key]
+        if (!equal) {
+          next = next || Object.assign({}, state)
+          next[key] = patch[key]
+        }
+      }
+      if (!next) return
+      state = next
+      for (var i = 0; i < listeners.length; i++) {
+        try {
+          listeners[i]()
+        } catch (error) {
+          /* One failing listener must not stop the others. */
+        }
+      }
+    },
+    subscribe: function (listener) {
+      listeners.push(listener)
+      return function () {
+        var index = listeners.indexOf(listener)
+        if (index >= 0) listeners.splice(index, 1)
+      }
+    },
+  }
+})()
+
+export function writeSettings(patch) {
+  var current = store.get()
+  var settings = Object.assign({}, current.settings, patch)
+  if (patch && patch.thresholds !== undefined) {
+    settings.thresholds = normalizeThresholds(patch.thresholds)
+  }
+  try {
+    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(Object.assign({}, settings, { surfaceMigration: true })))
+  } catch (error) {
+    /* Storage is best effort; the in-memory value still applies. */
+  }
+  var nextPatch = { settings: settings }
+  if (patch && patch.thresholds !== undefined) {
+    nextPatch.level = levelOf(current.pressure, settings.thresholds)
+  }
+  store.put(nextPatch)
+}
+
+export function useSnapshot() {
+  var pair = React.useState(store.get())
+  var setSnapshot = pair[1]
+  React.useEffect(function () {
+    return store.subscribe(function () {
+      setSnapshot(store.get())
+    })
+  }, [])
+  return pair[0]
+}
+
+// ---------------------------------------------------------------------
+// Context pressure of the selected Session
+// ---------------------------------------------------------------------
+
+export function levelOf(percent, thresholds) {
+  if (percent === null || percent === undefined) return 'calm'
+  var t = thresholds || (store.get().settings && store.get().settings.thresholds) || DEFAULT_THRESHOLDS
+  if (percent >= t.critical) return 'critical'
+  if (percent >= t.anxious) return 'anxious'
+  if (percent >= t.full) return 'full'
+  return 'calm'
+}

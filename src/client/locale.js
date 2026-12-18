@@ -1,0 +1,297 @@
+import { actions } from '../../actions.js'
+
+var NS = 'dsh-desk-pet'
+
+var EN = {
+  'preview.open': 'Preview poses', 'preview.close': 'Close preview',
+  'preview.prev': 'Previous pose', 'preview.next': 'Next pose', 'preview.fallback': 'Using',
+  'meta.title': 'Desk Pet',
+  'meta.description':
+    'A lightweight pixel desktop pet perched on the composer card, reacting to context pressure and session activity.',
+  'passThrough.label': 'Mouse-through',
+  'passThrough.hint':
+    'Hovering hides the pet. Hold Ctrl to show, click and drag it. Turn this off to interact without Ctrl.',
+  'skin.label': 'Appearance',
+  'skin.whale': 'Pixel Whale Maid',
+  'skin.slime': 'Gel Slime (Classic)',
+  'skin.refresh': 'Refresh',
+  'skin.active': 'In use',
+  'skin.builtin': 'Built-in', 'skin.installed': 'Installed', 'skin.noPreview': 'No preview',
+  'skin.download': 'Download and use',
+  'skin.update': 'Update', 'skin.repair': 'Repair',
+  'skin.store': 'Skin store', 'skin.import': 'Import', 'skin.local': 'Local',
+  'skin.downloadedLabel': 'Downloaded', 'skin.loading': 'Refreshing…',
+  'skin.folder': 'Choose folder', 'skin.zip': 'Choose ZIP',
+  'skin.image': 'Import an image',
+  'skin.single': 'One image for every pose. No manifest needed.',
+  'skin.pack': 'Import a pose pack',
+  'skin.importHint': 'Choose a folder with manifest.json and artwork at its root, or a ZIP with one skin. Select it under Installed to use it.',
+  'skin.template': 'Download sample ZIP',
+  'skin.guide': 'How to create a skin · files and pose keys',
+  'skin.steps': 'Unzip the sample and replace its images. Edit name and id in manifest.json. Use a unique ID of 1–48 lowercase letters or digits, with - or _ allowed after the first character. Use matching square transparent images.',
+  'skin.required': '9 required keys · images can be shared',
+  'skin.optional': '7 optional keys · add entries to poses as shown below',
+  'skin.limits': 'PNG, WebP or GIF. Up to 4 MiB each and 32 MiB total. Copied to the DSH host without overwriting existing IDs.',
+  'skin.missing': 'Missing pose or body path',
+  'skin.missingImage': 'Missing image, check the filename and path',
+  'skin.badId': 'Choose a valid unused id in manifest.json',
+  'skin.badManifest': 'Check manifest.json syntax and location. Include exactly one manifest (≤ 64 KiB).',
+  'skin.badImage': 'Check image format, path and size (≤ 4 MiB per file)',
+  'skin.importing': 'Importing…', 'skin.imported': 'Imported. Select the new skin to use it.',
+  'skin.cached': 'Refresh failed. Showing the last available catalog.',
+  'skin.downloading': 'Downloading…',
+  'skin.downloaded': 'Skin downloaded and ready.',
+  'skin.remove': 'Remove',
+  'skin.removed': 'Skin removed.',
+  'skin.error': 'Action failed',
+  'skin.offline': 'Skin catalogue unavailable; built-in skins still work.',
+  'size.label': 'Size',
+  'thresholds.label': 'Context thresholds',
+  'thresholds.full': 'Full',
+  'thresholds.anxious': 'Anxious',
+  'thresholds.critical': 'Critical',
+  'thresholds.reset': 'Default',
+  'thresholds.summary':
+    'Calm 0–{calmMax}% · Full {full}–{fullMax}% · Anxious {anxious}–{anxiousMax}% · Critical {critical}–100%',
+  'snapToSurface.label': 'Rest on the composer',
+  'snapToSurface.hint':
+    'Stands the pet on the top edge of the input card and follows it as the draft grows or shrinks. Turn off to place it freely.',
+  'notify.label': 'Completion notifications',
+  'notify.hint':
+    'Show a system notification with the session title and reply summary when a turn finishes. Click the notification to jump back to that conversation.',
+  'notify.whenFocused': 'Also notify while window is focused',
+  'notify.test': 'Test notification',
+  'notify.defaultTitle': 'Desk Pet',
+  'notify.doneBody': 'Conversation finished.',
+  'notify.errorBody': 'Turn ended with an error.',
+  'notify.truncatedBody': 'Output reached the length limit.',
+  'notify.testTitle': 'Desk Pet Notification',
+  'notify.testBody': 'System notifications are working. Click to focus DSH.',
+  'notify.pending': 'Waiting for the system…',
+  'notify.permission': 'Click Test notification to grant permission.',
+  'notify.offline': 'Host notification feed unavailable. Using session activity. Reload the DSH Host to restore the feed.',
+  'notify.timeout': 'No display confirmation. Check notification settings and Do Not Disturb.',
+  'notify.testSent': 'Notification display confirmed. Banner visibility depends on system settings.',
+  'notify.testDenied': 'Blocked: notification permission is denied.',
+  'notify.testUnsupported': 'System notifications are unavailable in this environment.',
+  'notify.testError': 'Failed to show notification',
+  'position.reset': 'Reset position',
+  'section.title': 'Desk Pet',
+}
+
+var ZH = {
+  'preview.open': '动作预览', 'preview.close': '收起预览',
+  'preview.prev': '上一个动作', 'preview.next': '下一个动作', 'preview.fallback': '此动作使用',
+  'meta.title': '大肥鱼桌宠',
+  'meta.description':
+    '贴在输入框顶边的轻量像素桌宠，实时联动当前会话的工作状态与上下文占用率。',
+  'passThrough.label': '鼠标穿透',
+  'passThrough.hint': '开启后鼠标经过时宠物会隐藏；按住 Ctrl 可显示、点击和拖动。关闭后无需 Ctrl 即可操作。',
+  'skin.label': '宠物形象',
+  'skin.whale': '像素大肥鱼',
+  'skin.slime': '凝胶史莱姆（经典）',
+  'skin.refresh': '刷新',
+  'skin.active': '使用中',
+  'skin.builtin': '内置', 'skin.installed': '已安装', 'skin.noPreview': '暂无预览',
+  'skin.download': '下载并启用',
+  'skin.update': '更新', 'skin.repair': '修复',
+  'skin.store': '皮肤商店', 'skin.import': '本地导入', 'skin.local': '本地',
+  'skin.downloadedLabel': '已下载', 'skin.loading': '刷新中…',
+  'skin.folder': '选择文件夹', 'skin.zip': '选择 ZIP',
+  'skin.image': '导入单张图片',
+  'skin.single': '自动生成皮肤，所有动作共用这张图。',
+  'skin.pack': '导入多动作皮肤',
+  'skin.importHint': '选择直接包含 manifest.json 和图片的文件夹，或包含一套皮肤的 ZIP。导入后在「已安装」里点击启用。',
+  'skin.template': '下载示例 ZIP',
+  'skin.guide': '如何制作皮肤？查看文件要求和动作名称',
+  'skin.steps': '解压示例，按原文件名替换图片。在 manifest.json 中修改显示名 name 和唯一标识 id（1–48 位小写字母或数字，可在首位后使用 - 和 _）。建议用同尺寸的透明方图。',
+  'skin.required': '必填 9 项 · 多个动作可共用一张图',
+  'skin.optional': '选填 7 项 · 在 poses 中按下方示例添加',
+  'skin.limits': 'PNG、WebP 或 GIF，每张 ≤ 4 MiB，整套 ≤ 32 MiB。文件复制到 DSH 主机，已有 ID 不会被覆盖。',
+  'skin.missing': '清单缺少动作或 body 图片路径',
+  'skin.missingImage': '找不到图片，请核对文件名和路径',
+  'skin.badId': '请修改清单中的 id，使用有效且未占用的标识',
+  'skin.badManifest': '请检查 manifest.json 的格式和位置，每套只能有一个清单（≤ 64 KiB）',
+  'skin.badImage': '请检查图片格式、路径和大小（每张 ≤ 4 MiB）',
+  'skin.importing': '导入中…', 'skin.imported': '导入成功，点击新皮肤即可使用。',
+  'skin.cached': '刷新失败，正在显示上次可用的目录。',
+  'skin.downloading': '下载中…',
+  'skin.downloaded': '皮肤已下载并可用。',
+  'skin.remove': '删除',
+  'skin.removed': '皮肤已删除。',
+  'skin.error': '操作失败',
+  'skin.offline': '皮肤商店暂不可用；内置皮肤仍可正常使用。',
+  'size.label': '尺寸',
+  'thresholds.label': '状态切换阈值',
+  'thresholds.full': '饱饱',
+  'thresholds.anxious': '焦虑',
+  'thresholds.critical': '过载',
+  'thresholds.reset': '恢复默认',
+  'thresholds.summary':
+    '悠闲 0–{calmMax}% · 饱饱 {full}–{fullMax}% · 焦虑 {anxious}–{anxiousMax}% · 过载 {critical}–100%',
+  'snapToSurface.label': '贴合输入框',
+  'snapToSurface.hint': '让宠物站在输入框卡片顶边，并随输入框变高变矮自动上移或下移。关闭后可自由摆放。',
+  'notify.label': '对话完成通知',
+  'notify.hint': '会话回合结束时弹出系统通知，展示标题与任务结论；点击通知可唤起 DSH 并跳转到对应对话。',
+  'notify.whenFocused': '窗口在前台聚焦时也提醒',
+  'notify.test': '测试通知',
+  'notify.defaultTitle': '大肥鱼桌宠',
+  'notify.doneBody': '对话已完成。',
+  'notify.errorBody': '回合因错误结束。',
+  'notify.truncatedBody': '输出已达到长度上限。',
+  'notify.testTitle': '大肥鱼桌宠 · 通知测试',
+  'notify.testBody': '系统通知工作正常，点击即可唤起 DSH 窗口。',
+  'notify.pending': '等待系统确认…',
+  'notify.permission': '请点击「测试通知」授予通知权限。',
+  'notify.offline': '通知接口不可用，已改用会话状态提醒。重载 DSH 主机可恢复通知接口。',
+  'notify.timeout': '未收到显示回执，请检查系统通知设置和免打扰。',
+  'notify.testSent': '已收到通知显示回执，横幅是否弹出取决于系统设置。',
+  'notify.testDenied': '通知权限已被拒绝，请在浏览器/系统设置中允许通知。',
+  'notify.testUnsupported': '当前环境不支持系统通知。',
+  'notify.testError': '发送失败',
+  'position.reset': '重置位置',
+  'section.title': '大肥鱼桌宠',
+}
+
+for (const [key, action] of Object.entries(actions)) {
+  ZH['pose.' + key] = action.zh
+  EN['pose.' + key] = action.en
+}
+
+function interpolate(text, values) {
+  if (!values) return text
+  return text.replace(/\{(\w+)\}/g, function (match, name) {
+    return values[name] === undefined ? match : String(values[name])
+  })
+}
+
+export function detectFallbackLang(localeService) {
+  try {
+    if (localeService && typeof localeService.getLocale === 'function') {
+      var snap = localeService.getLocale()
+      var tag = typeof snap === 'string' ? snap : snap && (snap.locale || snap.tag || snap.language)
+      if (typeof tag === 'string' && tag.length) return tag.toLowerCase().indexOf('zh') === 0 ? 'zh' : 'en'
+    }
+  } catch (error) {
+    /* Fall through to DOM/navigator language detection. */
+  }
+  try {
+    var docLang = window.document && window.document.documentElement && window.document.documentElement.lang
+    if (typeof docLang === 'string' && docLang.length) {
+      return docLang.toLowerCase().indexOf('zh') === 0 ? 'zh' : 'en'
+    }
+  } catch (error) {
+    /* Ignore. */
+  }
+  try {
+    var navLang = window.navigator && window.navigator.language
+    if (typeof navLang === 'string' && navLang.length) {
+      return navLang.toLowerCase().indexOf('zh') === 0 ? 'zh' : 'en'
+    }
+  } catch (error) {
+    /* Ignore. */
+  }
+  return 'en'
+}
+
+export function makeTranslator(ctx) {
+  var localeService = null
+  var boundTranslate = null
+  var localeListeners = []
+
+  function notifyLocale() {
+    var list = localeListeners.slice()
+    for (var i = 0; i < list.length; i++) list[i]()
+  }
+
+  function attachLocale(locale) {
+    if (!locale || locale === localeService) return null
+    localeService = locale
+    var cleanups = []
+    try {
+      if (typeof locale.register === 'function') {
+        var d1 = locale.register(NS, 'en', EN)
+        var d2 = locale.register(NS, 'zh', ZH)
+        if (typeof d1 === 'function') cleanups.push(d1)
+        if (typeof d2 === 'function') cleanups.push(d2)
+      }
+      if (typeof locale.bind === 'function') {
+        boundTranslate = locale.bind(NS)
+      }
+      if (typeof locale.subscribe === 'function') {
+        var unsub = locale.subscribe(notifyLocale)
+        if (typeof unsub === 'function') cleanups.push(unsub)
+      }
+    } catch (error) {
+      boundTranslate = null
+    }
+    notifyLocale()
+    return function () {
+      for (var i = 0; i < cleanups.length; i++) {
+        try {
+          cleanups[i]()
+        } catch (error) {
+          /* Already disposed. */
+        }
+      }
+      if (localeService === locale) {
+        localeService = null
+        boundTranslate = null
+      }
+    }
+  }
+
+  // Do NOT read `ctx.locale` directly when `locale` is not in the plugin's
+  // required `inject` list: Cordis's ReflectService proxy throws
+  // `cannot get property "locale" without inject` and aborts `apply(ctx)`.
+  if (typeof ctx.inject === 'function') {
+    try {
+      ctx.inject(['locale'], function (scope) {
+        if (!scope || !scope.locale) return
+        if (typeof scope.effect === 'function') {
+          scope.effect(function () {
+            return attachLocale(scope.locale)
+          }, 'pet: locale')
+          return
+        }
+        return attachLocale(scope.locale)
+      })
+    } catch (error) {
+      /* Optional locale injection. */
+    }
+  } else {
+    try {
+      var immediate = ctx.locale || (typeof ctx.get === 'function' ? ctx.get('locale') : null)
+      if (immediate) attachLocale(immediate)
+    } catch (error) {
+      /* Ignore unavailable locale service. */
+    }
+  }
+
+  function fallback(key, values) {
+    var dict = detectFallbackLang(localeService) === 'zh' ? ZH : EN
+    return interpolate(dict[key] || EN[key] || key, values)
+  }
+
+  function t(key, values) {
+    if (boundTranslate) {
+      try {
+        var out = boundTranslate(key, values)
+        if (typeof out === 'string' && out !== key) return out
+      } catch (error) {
+        /* Fall back to local dictionary. */
+      }
+    }
+    return fallback(key, values)
+  }
+
+  function subscribe(listener) {
+    localeListeners.push(listener)
+    return function () {
+      var idx = localeListeners.indexOf(listener)
+      if (idx >= 0) localeListeners.splice(idx, 1)
+    }
+  }
+
+  return { t: t, subscribe: subscribe }
+}
