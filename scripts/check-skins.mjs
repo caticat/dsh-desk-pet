@@ -32,7 +32,7 @@ function readJson(file) {
 let failures = 0
 const dirs = fs
   .readdirSync(skinsRoot, { withFileTypes: true })
-  .filter((e) => e.isDirectory())
+  .filter((e) => e.isDirectory() && e.name !== 'catalog-previews')
   .map((e) => e.name)
   .sort()
 

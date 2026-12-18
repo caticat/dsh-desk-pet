@@ -1,0 +1,88 @@
+// Integration checks run in a disposable DSH home, without network access.
+import assert from 'node:assert/strict'
+import os from 'node:os'
+import fs from 'node:fs'
+import path from 'node:path'
+import { Readable } from 'node:stream'
+import { fileURLToPath } from 'node:url'
+
+const home = fs.mkdtempSync(path.join(os.tmpdir(), 'desk-pet-store-'))
+const originalHome = os.homedir
+const originalFetch = globalThis.fetch
+os.homedir = () => home
+const { handleDeskPetRequest } = await import('../index.js')
+os.homedir = originalHome
+const image = fs.readFileSync(fileURLToPath(new URL('../assets/skins/catalog-previews/sakiko.png', import.meta.url)))
+const poses = Object.fromEntries('idle-calm idle-full idle-anxious idle-critical thinking working-calm working-stressed waiting grabbed'.split(' ').map(key => [key, { body: 'art/body.png' }]))
+const local = { id: 'sample', poses }
+let version = '1.0.0'
+let requests = 0
+let invalid = false
+let offline = false
+globalThis.fetch = async url => {
+  requests++
+  if (offline) throw Error('offline')
+  const item = { id: 'test-store', version, name: { en: 'Example' }, revision: version[0].repeat(40) }
+  if (url.endsWith('/catalog.json')) return Response.json({ skins: [{ ...item, thumbnail: image.toString('base64') }] })
+  if (url.endsWith('/manifest.json')) return Response.json({ ...item, poses })
+  assert(url.endsWith('/art/body.png'))
+  return new Response(invalid ? 'invalid' : image)
+}
+
+async function call(route, body, type = 'application/json', expected = 200) {
+  if (body instanceof FormData) {
+    const form = new Response(body)
+    type = form.headers.get('content-type')
+    body = Buffer.from(await form.arrayBuffer())
+  }
+  const req = Readable.from(body ? [body] : [])
+  Object.assign(req, { url: '/dsh-desk-pet/skins' + route, headers: { 'content-type': type }, method: body ? 'POST' : 'GET' })
+  let status, data
+  await handleDeskPetRequest(req, { writeHead(s) { status = s }, end(raw) { data = JSON.parse(raw) } })
+  assert.equal(status, expected, JSON.stringify(data))
+  return data
+}
+
+function folder(manifest, status = 200) {
+  const form = new FormData()
+  form.append('manifest.json', new Blob([JSON.stringify(manifest)]), 'manifest.json')
+  form.append('art/body.png', new Blob([image]), 'body.png')
+  return call('/import', form, null, status)
+}
+
+try {
+  await call('')
+  assert.equal((await folder(local)).skin.fromStore, false)
+  await folder(local, 400)
+  await folder({ ...local, id: 'whale' }, 400)
+  await folder({ ...local, id: 'incomplete', poses: {} }, 400)
+  await folder({ ...local, id: 'broken', preview: 'missing.png' }, 400)
+  await folder({ ...local, id: 'unsafe', preview: '../image.png' }, 400)
+  await call('/import', Buffer.from('bad zip'), 'application/zip', 400)
+  if (process.argv[2]) {
+    const result = await call('/import', fs.readFileSync(process.argv[2]), 'application/zip')
+    assert.equal(Object.keys(result.skin.poses).length, 9)
+    console.log('ZIP with all nine poses imported')
+  }
+  assert.equal(requests, 0)
+  assert.equal((await call('?store=1')).catalog[0].id, 'test-store')
+  await call('?store=1')
+  assert.equal(requests, 1)
+  const download = (status) => call('/download', Buffer.from('{"id":"test-store"}'), 'application/json', status)
+  assert.equal((await download()).skin.version, '1.0.0')
+  assert.equal((await call('')).catalog[0].update, false)
+  version = '2.0.0'
+  assert.equal((await call('?refresh=1')).catalog[0].update, true)
+  invalid = true
+  await download(502)
+  assert.equal((await call('')).skins.find(s => s.id === 'test-store').version, '1.0.0')
+  invalid = false
+  assert.equal((await download()).skin.version, '2.0.0')
+  offline = true
+  const cached = await call('?refresh=1')
+  assert(cached.offline && cached.catalog[0].version === version && !cached.catalog[0].update)
+  console.log('Import validation, offline catalog, update and rollback passed')
+} finally {
+  globalThis.fetch = originalFetch
+  fs.rmSync(home, { recursive: true, force: true })
+}

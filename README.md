@@ -57,26 +57,31 @@
 
 ## 可选皮肤 · 丰川祥子（小祥）
 
-<img src="assets/catalog/sakiko.png" width="128" alt="校服小祥坐姿" />
+<img src="assets/skins/catalog-previews/sakiko.png" width="128" alt="校服小祥坐姿" />
 
-在 **设置 → 大肥鱼桌宠 → 更多皮肤** 中勾选 **下载并启用**。插件默认使用像素大肥鱼，安装包只附小祥的缩略图。勾选后才会从 [GitHub 皮肤仓库](https://github.com/caticat/dsh-desk-pet-skins) 下载九种姿态（约 1.76 MB），包括喝茶、思考和弹琴。
+在 **设置 → 大肥鱼桌宠 → 皮肤商店** 找到「丰川祥子（小祥）」，点击 **下载并启用**。默认形象仍是像素大肥鱼。安装包只附小祥的缩略图和备用目录，九种姿态（约 1.76 MB）按需下载。小祥为非官方同人皮肤。
 
-下载完成后自动切换，后续可离线使用。下载失败时保留原皮肤。删除正在使用的小祥后恢复像素大肥鱼。小祥为非官方同人皮肤。
+## 皮肤管理
 
-## 皮肤系统
+| 面板 | 使用方法 |
+|---|---|
+| 已安装 | 点击卡片切换。移除当前使用的下载或导入皮肤后，恢复像素大肥鱼。内置皮肤不可删除。 |
+| 皮肤商店 | 首次打开读取 GitHub 目录和缩略图，之后使用本地缓存。点击「刷新」查找新品和更新。只有「下载并启用」或「更新」按钮会获取完整素材。 |
+| 本地导入 | 选择文件夹或单套皮肤的 ZIP。导入后回到已安装面板，点击卡片使用。同名皮肤不会被覆盖。 |
 
-皮肤是**数据**，不是代码。`client.js` 不含任何图片：姿态和缩略图分别由 Host 的 `/dsh-desk-pet/skins/` 和 `/dsh-desk-pet/catalog/` 路由提供。
+商店离线时保留上次可用的目录，首次离线时显示插件自带的备用目录。更新皮肤时先校验新文件，失败保留旧版。下载与导入写入 DSH Host 的 `~/.dsh/desk-pet-skins/<id>/`，不修改 Git 仓库。删除皮肤会移除该目录，请保留原稿。
 
-| 来源 | 位置 | 说明 |
-|---|---|---|
-| 内置 | `assets/skins/<id>/` | **自动扫描**：丢一个目录进去就成为新皮肤，无需改代码 |
-| 已下载 | `~/.dsh/desk-pet-skins/<id>/` | 优先级高于同名内置皮肤，升级插件不会覆盖 |
-| 代码绘制 | — | 仅「凝胶史莱姆」为矢量实现，无素材目录 |
-| 商店 | `assets/skins/catalog.json` | 可选皮肤的本地缩略图与下载地址 |
+### 本地导入
 
-设置页的皮肤区是一组卡片：点击即切换，已下载皮肤可删除，商店条目可下载 / 重新下载。
+- 从源码运行前执行 `npm ci`，确保已安装 ZIP 读取依赖。升级旧版插件后重新加载 DSH Host 和界面。
+- 文件夹根目录应有 `manifest.json`。ZIP 支持外层包装目录，最多 256 个条目、一个清单。请使用 PNG、WebP 或 GIF，单图不超过 4 MiB，总计不超过 32 MiB。导入不执行脚本。
+- 也可以手动复制到 `%USERPROFILE%\.dsh\desk-pet-skins\my-pet\`，清单 ID 需为 `my-pet`。在「已安装」点击「刷新」。请使用独立 ID，避免与内置、商店皮肤和 `catalog-previews` 重名。
 
-### 新增一套皮肤（换装即可）
+### 发布可选皮肤
+
+从 0.3.0 起，只需维护 [独立皮肤仓库](https://github.com/caticat/dsh-desk-pet-skins)。先提交姿态素材和清单，再准备 `previews/<id>.png`，运行 `node build-catalog.mjs`，提交并推送目录。用户在商店刷新即可发现新皮肤，无需发布新版插件。更新已有皮肤时请递增清单版本。
+
+### 开发内置皮肤
 
 1. 建目录 `assets/skins/<id>/`（`id` 只允许小写字母、数字、`-`、`_`）。
 2. 放入 9 态素材与 `manifest.json`。
@@ -128,11 +133,11 @@ node scripts/rebuild-ahoge.mjs  # 重建呆毛/主体分层（幂等）
 
 页面控制台提供只读诊断句柄 `__DSH_DESK_PET__`（`anchor()`、`anchorTrace()`、`position()`、`settings()`），插件卸载时自动清理。
 
-Host 路由：`GET /dsh-desk-pet/skins` 列表、`POST /dsh-desk-pet/skins/download` 下载、`DELETE /dsh-desk-pet/skins/<id>` 删除已下载皮肤。所有参数都做 id 白名单与目录逃逸校验，拒绝删除内置皮肤与非 `raw.githubusercontent.com` 下载源。
+Host 路由：`POST /dsh-desk-pet/skins/import` 导入、`GET /dsh-desk-pet/skins` 列表、`POST /dsh-desk-pet/skins/download` 下载、`DELETE /dsh-desk-pet/skins/<id>` 删除已下载皮肤。所有参数都做 id 白名单与目录逃逸校验，拒绝删除内置皮肤与非 `raw.githubusercontent.com` 下载源。
 
 ## 隐私说明
 
-- 桌宠读取当前会话的上下文占用和活动状态，不调用模型。皮肤列表和素材由 DSH Host 提供，手动下载皮肤时才会访问 GitHub。
+- 桌宠读取当前会话的上下文占用和活动状态，不调用模型。皮肤列表和素材由 DSH Host 提供，首次打开商店、刷新目录、下载及更新时访问 GitHub。本地导入只把文件传给当前 DSH Host。
 - Host 在内存中暂存非子代理会话的最近 20 条完成事件，每条最多包含 4000 个字符的回复文本。关闭通知会停止此客户端的轮询和弹窗，Host 仍会暂存事件，卸载插件时清空。
 - 通知默认开启，客户端每 1.5 秒轮询 Host。会话标题和摘要可能出现在系统通知中心或锁屏上，处理敏感内容时可关闭通知。
 - 所有偏好设置仅保存在本地 `localStorage`（`dsh-desk-pet.settings`）。

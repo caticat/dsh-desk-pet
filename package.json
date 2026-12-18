@@ -1,6 +1,6 @@
 {
   "name": "dsh-desk-pet",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Desktop pet for DeepSeek Harness: a pixel whale perched on the composer with nine poses, three built-in skins, optional downloads and turn completion notifications.",
   "type": "module",
   "author": "caticat",
@@ -21,11 +21,11 @@
   },
   "files": [
     "index.js",
+    "skin-files.js",
     "client.js",
     "cordis.patch.yml",
     "screenshots.json",
     "assets/preview.png",
-    "assets/catalog/*.png",
     "assets/whale/*.png",
     "assets/skins/**/*.png",
     "assets/skins/**/*.json",
@@ -33,6 +33,9 @@
     "icon.png",
     "icon.svg",
     "smoke.mjs",
+    "scripts/test-store.mjs",
+    "scripts/check-skins.mjs",
+    "scripts/check-bundle.mjs",
     "README.md",
     "LICENSE"
   ],
@@ -50,8 +53,8 @@
     "node": ">=20"
   },
   "scripts": {
-    "check": "node --check client.js && node --check index.js && node scripts/check-bundle.mjs",
-    "test": "node smoke.mjs",
+    "check": "node --check client.js && node --check index.js && node --check skin-files.js && node scripts/check-bundle.mjs",
+    "test": "node smoke.mjs && node scripts/test-store.mjs",
     "check:skins": "node scripts/check-skins.mjs"
   },
   "keywords": [
@@ -61,5 +64,8 @@
     "desktop-pet",
     "pet",
     "context-meter"
-  ]
+  ],
+  "dependencies": {
+    "yauzl": "3.4.0"
+  }
 }

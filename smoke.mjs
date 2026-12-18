@@ -680,6 +680,7 @@ function blobPathOf(level) {
   const skinCards = findAll(sTree, (n) => n.props && n.props['data-skin'] !== undefined && n.props.onClick)
   check('settings provides a skin picker with cards', skinCards.length >= 2, String(skinCards.length))
   const slimeCard = skinCards.find((n) => n.props['data-skin'] === 'slime')
+  check('slime card uses real vector artwork', findAll(slimeCard, n => n.type === 'svg').length === 1)
   check('the built-in slime is selectable', !!slimeCard, JSON.stringify(skinCards.map((n) => n.props['data-skin'])))
   slimeCard.props.onClick()
 
@@ -1580,18 +1581,24 @@ console.log('optional skin download')
   local.React = makeReact()
   local.document.baseURI = 'http://host/app/x/'
   const item = JSON.parse(fs.readFileSync(path.join(here, 'assets/skins/catalog.json'), 'utf8')).skins.find(s => s.id === 'sakiko')
-  let installed = false, offline = true, downloads = 0
+  let installed = false, offline = true, downloads = 0, imported = false
   const tick = () => new Promise(resolve => setTimeout(resolve, 0))
   local.window.fetch = async (url, options) => {
     if (!url.startsWith('/app/x/dsh-desk-pet/')) throw Error('unexpected request ' + url)
+    if (url.endsWith('/skins/import')) {
+      imported = options.body instanceof FormData && options.body.has('manifest.json') &&
+        options.body.has('poses/art.png') && !options.body.has('extra.png')
+      return { ok: imported, json: async () => ({ skin: { id: 'local-test' } }) }
+    }
     if (url.endsWith('/skins/download')) {
       downloads++
       if (offline) throw Error('offline')
       installed = options.method === 'POST' && JSON.parse(options.body).id === item.id
     }
     if (options.method === 'DELETE') installed = false
-    const skins = [{ id: 'whale', builtin: true }]
-    if (installed) skins.push({ id: item.id, name: item.name, poses: { 'idle-calm': { body: '/dsh-desk-pet/skins/sakiko/files/idle-calm.png' } } })
+    const skins = [{ id: 'whale', source: 'bundled', builtin: false }]
+    if (imported) skins.push({ id: 'local-test', source: 'user', name: { en: 'Local' } })
+    if (installed) skins.push({ id: item.id, source: 'user', name: item.name, poses: { 'idle-calm': { body: '/dsh-desk-pet/skins/sakiko/files/idle-calm.png' } } })
     return { ok: true, json: async () => ({ skins, catalog: [{ ...item, installed }] }) }
   }
   globalThis.window = local.window
@@ -1603,19 +1610,41 @@ console.log('optional skin download')
   const current = () => local.window.__DSH_DESK_PET__.settings().skin
   render()
   await tick()
-  const box = action('download-skin')
-  check('optional skin is unchecked and not fetched on startup', downloads === 0 && current() === 'whale' && box?.props.checked === false)
-  check('catalog preview is local and mount-aware', findAll(render(), n => n.props?.src === '/app/x/dsh-desk-pet/catalog/sakiko.png').length === 1)
-  box.props.onChange({ target: { checked: true } })
+  check('only installed pets appear initially', !action('download-skin') && !action('remove-skin'))
+  action('tab-import').props.onClick()
+  check('local import offers folder and ZIP pickers', !!action('import-folder') && !!action('import-zip'))
+  action('tab-store').props.onClick()
+  await tick()
+  const card = findAll(render(), n => n.props?.['data-catalog-skin'] === 'sakiko')[0]
+  const controls = findAll(card, n => n.type === 'label' || n.props?.onClick || n.props?.onChange)
+  const button = controls[0]
+  check('catalog is passive on startup', downloads === 0 && current() === 'whale')
+  check('only a dedicated button can download, never the preview or card',
+    card?.type === 'div' && controls.length === 1 && button.type === 'button' &&
+    button.props.type === 'button' && button.props['data-action'] === 'download-skin')
+  check('catalog preview is local and mount-aware', findAll(render(), n => n.props?.src === '/app/x/dsh-desk-pet/skins/catalog-previews/files/sakiko.png').length === 1)
+  check('legacy bundled skin never offers removal', !action('remove-skin'))
+  button.props.onClick()
   await tick()
   check('failed download keeps active skin', downloads === 1 && current() === 'whale')
   offline = false
-  action('download-skin').props.onChange({ target: { checked: true } })
+  action('download-skin').props.onClick()
   await tick()
   check('successful download activates and persists Sakiko', installed && current() === 'sakiko' && JSON.parse(local.storage.get('dsh-desk-pet.settings')).skin === 'sakiko')
+  const selected = findAll(render(), n => n.props?.['data-skin'] === 'sakiko' && !n.props['data-action'])
+  check('installed skin has only one selected card', selected.length === 1 && selected[0].props['aria-pressed'] === true && !action('download-skin'))
   action('remove-skin').props.onClick()
   await tick()
   check('removing active optional skin restores whale', !installed && current() === 'whale')
+  action('tab-import').props.onClick()
+  const picker = findAll(render(), n => n.props?.type === 'file' && !n.props.accept)[0]
+  const file = (path, content) => Object.assign(new File([content], path.split('/').pop()), { webkitRelativePath: 'local-test/' + path })
+  picker.props.onChange({ target: { files: [
+    file('manifest.json', JSON.stringify({ poses: { 'idle-calm': { body: 'poses/art.png' } } })),
+    file('poses/art.png', 'asset'), file('extra.png', 'unrelated'),
+  ] } })
+  await tick()
+  check('folder import sends only referenced images and preserves selected pet', imported && current() === 'whale')
   globalThis.window = env.window
   globalThis.document = env.document
 }

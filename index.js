@@ -6,6 +6,7 @@
  * and catalog skins, serve layer assets safely, and download/remove catalog
  * skins without browser CORS issues.
  */
+import { readLimited, parseImport, artworkList, validateArtwork, MAX_ASSET_BYTES, MAX_SKIN_BYTES } from './skin-files.js'
 import { spawn } from 'node:child_process'
 import fs from 'node:fs'
 import fsp from 'node:fs/promises'
@@ -26,7 +27,7 @@ const ALLOWED_EXT_MIME = {
   '.gif': 'image/gif',
 }
 const MAX_BODY_BYTES = 64 * 1024
-const MAX_ASSET_BYTES = 4 * 1024 * 1024
+
 const MAX_REPLY_TEXT = 4000
 const ACTIVITY_GATE_DELAY_MS = 1500
 const MAX_NOTIFY_EVENTS = 20
@@ -230,6 +231,8 @@ function normalizeSkinManifest(manifest, source, baseId) {
     description: manifest.description && typeof manifest.description === 'object' ? manifest.description : { zh: '', en: '' },
     version: typeof manifest.version === 'string' ? manifest.version : '0.1.0',
     builtin: source === 'bundled',
+    fromStore: manifest.installSource === 'store' || (id === 'sakiko' && manifest.version === '1.0.0' && !manifest.installSource),
+    revision: manifest.revision,
     source,
     installed: true,
     renderer: manifest.renderer === 'slime' ? 'slime' : 'layers',
@@ -287,116 +290,122 @@ async function listUserSkins() {
   for (const entry of entries) {
     if (!entry.isDirectory() || !isValidSkinId(entry.name)) continue
     const manifest = await readJsonFile(path.join(USER_SKINS_DIR, entry.name, 'manifest.json'))
+    if (manifest?.id !== entry.name || CODE_SKINS.has(entry.name)) continue
     const normalized = normalizeSkinManifest(manifest, 'user', entry.name)
     if (normalized) list.push(normalized)
   }
   return list
 }
 
+const STORE = 'https://raw.githubusercontent.com/caticat/dsh-desk-pet-skins/'
+const CACHE = path.join(USER_SKINS_DIR, '.catalog.json')
+let refreshing
+
+function parseCatalog(data) {
+  if (!Array.isArray(data?.skins) || !data.skins.length) throw new Error('Empty catalog')
+  const ids = new Set()
+  return data.skins.map(({ id, revision, name, description, version, thumbnail }) => {
+    if (!isValidSkinId(id) || ids.has(id) || typeof revision !== 'string' || !/^[0-9a-f]{40}$/.test(revision) ||
+        typeof version !== 'string' || typeof thumbnail !== 'string' || thumbnail.length > 175000) {
+      throw new Error('Invalid catalog entry')
+    }
+    ids.add(id)
+    validateArtwork('preview.png', Buffer.from(thumbnail, 'base64'))
+    return {
+      id, revision, version, name, description,
+      preview: ROUTE_PREFIX + '/catalog/' + id + '.png?v=' + revision,
+      manifestUrl: STORE + revision + '/' + id + '/manifest.json',
+    }
+  })
+}
+
 async function readCatalog() {
-  const data = await readJsonFile(CATALOG_PATH)
-  if (!data || !Array.isArray(data.skins)) return []
-  return data.skins.filter((item) => item && isValidSkinId(item.id))
-}
-
-function isAllowedDownloadUrl(urlStr) {
   try {
-    const parsed = new URL(urlStr)
-    return parsed.protocol === 'https:' && parsed.hostname === 'raw.githubusercontent.com'
+    return parseCatalog(await readJsonFile(CACHE))
   } catch {
-    return false
+    const fallback = await readJsonFile(CATALOG_PATH)
+    return fallback?.skins || []
   }
 }
 
-async function fetchBytes(urlStr) {
-  if (!isAllowedDownloadUrl(urlStr)) {
-    throw new Error('disallowed download host')
+async function updateCatalog() {
+  const bytes = await fetchBytes(STORE + 'main/catalog.json')
+  const catalog = parseCatalog(JSON.parse(bytes.toString('utf8')))
+  await fsp.mkdir(USER_SKINS_DIR, { recursive: true })
+  const tmp = CACHE + '.' + process.pid + '.tmp'
+  await fsp.writeFile(tmp, bytes)
+  await fsp.rename(tmp, CACHE)
+  return catalog
+}
+
+async function fetchBytes(url) {
+  if (!url.startsWith(STORE)) throw new Error('Invalid skin source')
+  const resp = await fetch(url, { redirect: 'error', signal: AbortSignal.timeout(20000) })
+  if (!resp.ok) throw new Error('GitHub HTTP ' + resp.status)
+  return readLimited(resp.body, MAX_ASSET_BYTES)
+}
+
+const changing = new Set()
+async function installSkin(manifest, read, origin, revision) {
+  const id = manifest?.id
+  if (!isValidSkinId(id) || CODE_SKINS.has(id) || fs.existsSync(path.join(BUNDLED_SKINS_DIR, id)) ||
+      /^(con|prn|aux|nul|com\d|lpt\d)$/i.test(id)) throw new Error('Invalid or reserved skin id')
+  if (changing.has(id)) throw new Error('Skin is busy')
+  changing.add(id)
+  try {
+    const files = artworkList(manifest, ALLOWED_LAYERS)
+    const target = path.join(USER_SKINS_DIR, id)
+    const replacing = fs.existsSync(target)
+    if (replacing) {
+      const old = await readJsonFile(path.join(target, 'manifest.json'))
+      // 0.2.0 installed Sakiko without an origin marker.
+      const legacy = old?.id === 'sakiko' && old.version === '1.0.0' && !old.installSource
+      if (origin !== 'store' || (!legacy && old?.installSource !== 'store')) {
+        throw new Error('Skin id already exists: ' + id)
+      }
+    }
+    const saved = { ...manifest, installSource: origin, revision }
+    await fsp.mkdir(USER_SKINS_DIR, { recursive: true })
+    const tmp = await fsp.mkdtemp(path.join(USER_SKINS_DIR, '.tmp-'))
+    try {
+      let total = 0
+      for (const file of files) {
+        const bytes = await read(file)
+        validateArtwork(file, bytes)
+        total += bytes.length
+        if (total > MAX_SKIN_BYTES) throw new Error('Skin exceeds 32 MiB')
+        const dest = resolveInside(tmp, file)
+        if (!dest) throw new Error('Invalid file path')
+        await fsp.mkdir(path.dirname(dest), { recursive: true })
+        await fsp.writeFile(dest, bytes, { flag: 'wx' })
+      }
+      await fsp.writeFile(path.join(tmp, 'manifest.json'), JSON.stringify(saved, null, 2))
+      const previous = tmp + '.old'
+      if (replacing) await fsp.rename(target, previous)
+      try {
+        await fsp.rename(tmp, target)
+      } catch (err) {
+        if (replacing) await fsp.rename(previous, target)
+        throw err
+      }
+      if (replacing) await fsp.rm(previous, { recursive: true, force: true }).catch(() => {})
+    } catch (err) {
+      await fsp.rm(tmp, { recursive: true, force: true }).catch(() => {})
+      throw err
+    }
+    return normalizeSkinManifest(saved, 'user', id)
+  } finally {
+    changing.delete(id)
   }
-  const resp = await fetch(urlStr, { redirect: 'error', signal: AbortSignal.timeout(20000) })
-  if (!resp.ok) {
-    const err = new Error(`HTTP ${resp.status} for ${urlStr}`)
-    err.status = resp.status
-    throw err
-  }
-  const lenHeader = Number(resp.headers.get('content-length') || 0)
-  if (lenHeader > MAX_ASSET_BYTES) {
-    throw new Error('asset exceeds size limit')
-  }
-  const buf = Buffer.from(await resp.arrayBuffer())
-  if (buf.length > MAX_ASSET_BYTES) {
-    throw new Error('asset exceeds size limit')
-  }
-  return buf
 }
 
 async function downloadCatalogSkin(id) {
-  const catalog = await readCatalog()
-  const entry = catalog.find((item) => item.id === id)
-  if (!entry) {
-    const err = new Error('skin not found in catalog')
-    err.status = 404
-    throw err
-  }
-  if (!entry.manifestUrl || !isAllowedDownloadUrl(entry.manifestUrl)) {
-    const err = new Error('skin is not yet published')
-    err.status = 404
-    throw err
-  }
-  const manifestBuf = await fetchBytes(entry.manifestUrl)
-  const manifest = JSON.parse(manifestBuf.toString('utf8'))
-  const required = ['idle-calm', 'idle-full', 'idle-anxious', 'idle-critical',
-    'thinking', 'working-calm', 'working-stressed', 'waiting', 'grabbed']
-  const skin = normalizeSkinManifest(manifest, 'user', id)
-  if (!skin || manifest.id !== id || skin.renderer !== 'layers' || required.some(key => !skin.poses[key]?.body)) {
-    throw new Error('incomplete skin manifest')
-  }
-  const baseDirUrl = entry.manifestUrl.slice(0, entry.manifestUrl.lastIndexOf('/') + 1)
-  const relFiles = new Set()
-  if (isSafeRelPath(manifest.preview)) relFiles.add(manifest.preview)
-  if (manifest.poses && typeof manifest.poses === 'object') {
-    for (const val of Object.values(manifest.poses)) {
-      if (typeof val === 'string' && isSafeRelPath(val)) relFiles.add(val)
-      else if (val && typeof val === 'object') {
-        for (const [layerKey, rel] of Object.entries(val)) {
-          if (ALLOWED_LAYERS.has(layerKey) && isSafeRelPath(rel)) relFiles.add(rel)
-        }
-      }
-    }
-  }
-  if (relFiles.size === 0) {
-    throw new Error('skin manifest has no valid assets')
-  }
-
-  const targetDir = path.join(USER_SKINS_DIR, id)
-  const tmpDir = path.join(USER_SKINS_DIR, `.tmp-${id}-${Date.now()}`)
-  await fsp.mkdir(tmpDir, { recursive: true })
-  try {
-    await fsp.writeFile(path.join(tmpDir, 'manifest.json'), JSON.stringify({ ...manifest, id }, null, 2))
-    for (const rel of relFiles) {
-      const bytes = await fetchBytes(baseDirUrl + rel)
-      if (!bytes.length || (/\.png$/i.test(rel) && !bytes.subarray(0, 8).equals(Buffer.from('89504e470d0a1a0a', 'hex')))) {
-        throw new Error('invalid skin image: ' + rel)
-      }
-      const dest = resolveInside(tmpDir, rel)
-      if (!dest) throw new Error('unsafe path in manifest')
-      await fsp.mkdir(path.dirname(dest), { recursive: true })
-      await fsp.writeFile(dest, bytes)
-    }
-    const previous = tmpDir + '.old'
-    const replacing = fs.existsSync(targetDir)
-    if (replacing) await fsp.rename(targetDir, previous)
-    try {
-      await fsp.rename(tmpDir, targetDir)
-    } catch (err) {
-      if (replacing) await fsp.rename(previous, targetDir)
-      throw err
-    }
-    if (replacing) await fsp.rm(previous, { recursive: true, force: true }).catch(() => {})
-  } catch (err) {
-    await fsp.rm(tmpDir, { recursive: true, force: true }).catch(() => {})
-    throw err
-  }
-  return skin
+  const entry = (await readCatalog()).find(item => item.id === id)
+  if (!entry) throw new Error('Unknown skin')
+  const manifest = JSON.parse((await fetchBytes(entry.manifestUrl)).toString('utf8'))
+  if (manifest.id !== id || (entry.version && entry.version !== manifest.version)) throw new Error('Mismatched manifest')
+  const base = new URL('.', entry.manifestUrl)
+  return installSkin(manifest, file => fetchBytes(new URL(file, base).href), 'store', entry.revision)
 }
 
 function serveStaticFile(res, rootDir, relPath) {
@@ -425,7 +434,7 @@ function serveStaticFile(res, rootDir, relPath) {
   res.writeHead(200, {
     'Content-Type': mime,
     'Content-Length': stat.size,
-    'Cache-Control': 'public, max-age=3600',
+    'Cache-Control': rootDir.startsWith(USER_SKINS_DIR) ? 'no-store' : 'public, max-age=3600',
   })
   fs.createReadStream(full).pipe(res)
 }
@@ -439,19 +448,50 @@ export async function handleDeskPetRequest(req, res) {
   const method = (req.method || 'GET').toUpperCase()
 
   if (method === 'GET' && /^catalog\/[a-z0-9_-]+\.png$/.test(rest)) {
-    serveStaticFile(res, path.join(PLUGIN_ROOT, 'assets'), rest)
+    const id = rest.slice(8, -4)
+    const cache = await readJsonFile(CACHE)
+    const item = cache?.skins?.find(s => s.id === id)
+    if (!item) {
+      sendJson(res, 404, { error: 'Unknown preview' })
+      return
+    }
+    const png = Buffer.from(item.thumbnail, 'base64')
+    res.writeHead(200, { 'Content-Type': 'image/png', 'Cache-Control': 'no-cache' })
+    res.end(png)
     return
   }
 
   if (rest === 'skins' && method === 'GET') {
-    const bundled = await bundledSkins()
+    let offline = false
+    if (url.searchParams.has('refresh') || (url.searchParams.has('store') && !fs.existsSync(CACHE))) {
+      try {
+        refreshing ??= updateCatalog().finally(() => { refreshing = null })
+        await refreshing
+      } catch {
+        offline = true
+      }
+    }
     const userSkins = await listUserSkins()
-    const installedIds = new Set([...bundled, ...userSkins].map((s) => s.id))
-    const catalog = (await readCatalog()).map((item) => ({
-      ...item,
-      installed: installedIds.has(item.id),
-    }))
-    sendJson(res, 200, { skins: [...bundled, ...userSkins], catalog })
+    const ids = new Set(userSkins.map(s => s.id))
+    const bundled = (await bundledSkins()).filter(s => !ids.has(s.id))
+    const skins = [...bundled, ...userSkins]
+    const catalog = (await readCatalog()).map(item => {
+      const skin = skins.find(s => s.id === item.id)
+      return { ...item, installed: !!skin,
+        update: !!skin?.fromStore && (skin.version !== item.version || (!!skin.revision && skin.revision !== item.revision)) }
+    })
+    sendJson(res, 200, { skins, catalog, offline })
+    return
+  }
+
+  if (rest === 'skins/import' && method === 'POST') {
+    try {
+      const { manifest, read } = await parseImport(req)
+      const skin = await installSkin(manifest, read, 'local')
+      sendJson(res, 200, { ok: true, skin })
+    } catch (err) {
+      sendJson(res, 400, { error: err.message })
+    }
     return
   }
 
@@ -510,7 +550,8 @@ export async function handleDeskPetRequest(req, res) {
     }
     // Only a downloaded copy can be deleted; the bundled directory is read-only.
     const target = path.join(USER_SKINS_DIR, id)
-    if (!fs.existsSync(target)) {
+    const manifest = await readJsonFile(path.join(target, 'manifest.json'))
+    if (changing.has(id) || manifest?.id !== id || !fs.lstatSync(target).isDirectory()) {
       sendJson(res, 400, { error: 'only a downloaded skin can be removed' })
       return
     }

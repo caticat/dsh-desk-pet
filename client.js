@@ -258,7 +258,10 @@ window.__ModuleLoader__.load({
       return {
         id: id,
         kind: entry.renderer === 'slime' || entry.kind === 'slime' ? 'slime' : 'layers',
-        builtin: !!entry.builtin,
+        // Older Hosts returned builtin=false for bundled skins. Only user copies are removable.
+        fromStore: !!entry.fromStore,
+        version: entry.version,
+        builtin: entry.source !== 'user',
         overhang: Number.isFinite(entry.overhang) ? entry.overhang : 0,
         name: entry.name,
         description: entry.description,
@@ -267,15 +270,19 @@ window.__ModuleLoader__.load({
       }
     }
 
-    function loadSkins() {
+    var skinRequest = 0
+    function loadSkins(query) {
+      var request = ++skinRequest
       if (typeof window.fetch !== 'function') return Promise.resolve()
+      putSkins({ refreshing: !!query })
       return window
-        .fetch(routeBase() + '/skins', { headers: { accept: 'application/json' } })
+        .fetch(routeBase() + '/skins' + (query || ''), { headers: { accept: 'application/json' } })
         .then(function (resp) {
           if (!resp.ok) throw new Error('HTTP ' + resp.status)
           return resp.json()
         })
         .then(function (data) {
+          if (request !== skinRequest) return
           if (!data || !Array.isArray(data.skins)) throw new Error('malformed skin list')
           var list = []
           for (var i = 0; i < data.skins.length; i++) {
@@ -284,6 +291,7 @@ window.__ModuleLoader__.load({
           }
           putSkins({
             list: list.length ? list : BUILTIN_SKINS.slice(),
+            offline: !!data.offline, refreshing: false,
             catalog: Array.isArray(data.catalog) ? data.catalog : [],
             loaded: true,
             error: null,
@@ -303,7 +311,8 @@ window.__ModuleLoader__.load({
         })
         .catch(function (error) {
           // Keep the built-ins: the pet must stay usable without the Host half.
-          putSkins({ loaded: true, error: String((error && error.message) || error) })
+          if (request !== skinRequest) return
+          putSkins({ refreshing: false, loaded: true, error: String((error && error.message) || error) })
         })
     }
 
@@ -335,6 +344,46 @@ window.__ModuleLoader__.load({
           putSkins({ busy: null })
           throw error
         })
+    }
+
+    async function importSkin(files, folder) {
+      putSkins({ busy: ':import' })
+      try {
+        var body
+        var headers = {}
+        var limit = 32 * 1024 * 1024
+        if (folder) {
+          var manifest = files.find(function (file) {
+            return file.webkitRelativePath.split('/').length === 2 && file.name === 'manifest.json'
+          })
+          if (!manifest || manifest.size > 65536) throw new Error('Select a folder containing manifest.json')
+          var data = JSON.parse(await manifest.text())
+          var paths = new Set(['manifest.json', data.preview])
+          Object.values(data.poses || {}).forEach(function (pose) {
+            if (typeof pose === 'string') paths.add(pose)
+            else Object.values(pose || {}).forEach(function (file) { paths.add(file) })
+          })
+          body = new FormData()
+          files.forEach(function (file) {
+            var rel = file.webkitRelativePath.split('/').slice(1).join('/')
+            if (!paths.has(rel) || (rel !== 'manifest.json' && !/\.(png|webp|gif)$/i.test(rel))) return
+            limit -= file.size
+            if (limit < 0) throw new Error('Skin exceeds 32 MiB')
+            body.append(rel, file)
+          })
+        } else {
+          body = files[0]
+          if (body.size > limit) throw new Error('ZIP exceeds 32 MiB')
+          headers['content-type'] = 'application/zip'
+        }
+        var resp = await window.fetch(routeBase() + '/skins/import', { method: 'POST', headers: headers, body: body })
+        var result = await resp.json()
+        if (!resp.ok || !result.skin) throw new Error(result.error || 'HTTP ' + resp.status)
+        await loadSkins()
+        if (skinState.error || !skinMeta(result.skin.id)) throw new Error(skinState.error || 'Missing skin')
+      } finally {
+        putSkins({ busy: null })
+      }
     }
 
     function removeSkin(id) {
@@ -2268,6 +2317,7 @@ window.__ModuleLoader__.load({
     function PetArt(props) {
       var level = props.level
       var size = props.size
+      var gradient = props.preview ? 'dsh-desk-pet-preview-' : 'dsh-desk-pet-'
       var tone = PALETTE[level] || PALETTE.calm
       var bubbles = level === 'critical' ? 4 : level === 'anxious' ? 2 : 0
       var dots = []
@@ -2304,7 +2354,7 @@ window.__ModuleLoader__.load({
           // Vertical transparency: the crown is see-through, the base is solid.
           h(
             'linearGradient',
-            { id: 'dsh-desk-pet-body', x1: '0', y1: '0', x2: '0', y2: '1' },
+            { id: gradient + 'body', x1: '0', y1: '0', x2: '0', y2: '1' },
             h('stop', { offset: '0%', stopColor: tone.body, stopOpacity: 0.34 }),
             h('stop', { offset: '42%', stopColor: tone.body, stopOpacity: 0.62 }),
             h('stop', { offset: '78%', stopColor: tone.body, stopOpacity: 0.88 }),
@@ -2312,14 +2362,14 @@ window.__ModuleLoader__.load({
           ),
           h(
             'radialGradient',
-            { id: 'dsh-desk-pet-sheen', cx: '34%', cy: '24%', r: '72%' },
+            { id: gradient + 'sheen', cx: '34%', cy: '24%', r: '72%' },
             h('stop', { offset: '0%', stopColor: '#FFFFFF', stopOpacity: 0.5 }),
             h('stop', { offset: '45%', stopColor: '#FFFFFF', stopOpacity: 0.06 }),
             h('stop', { offset: '100%', stopColor: '#000000', stopOpacity: 0.1 })
           ),
           h(
             'linearGradient',
-            { id: 'dsh-desk-pet-base', x1: '0', y1: '0', x2: '0', y2: '1' },
+            { id: gradient + 'base', x1: '0', y1: '0', x2: '0', y2: '1' },
             h('stop', { offset: '0%', stopColor: tone.deep, stopOpacity: 0 }),
             h('stop', { offset: '100%', stopColor: tone.deep, stopOpacity: 0.34 })
           )
@@ -2329,11 +2379,11 @@ window.__ModuleLoader__.load({
         h('path', {
           className: 'dsh-desk-pet__blob',
           d: BODY_PATH,
-          fill: 'url(#dsh-desk-pet-body)',
+          fill: 'url(#' + gradient + 'body)',
         }),
         // A darker base so the bottom reads heavier, matching the opacity ramp.
-        h('path', { d: BODY_PATH, fill: 'url(#dsh-desk-pet-base)' }),
-        h('path', { d: BODY_PATH, fill: 'url(#dsh-desk-pet-sheen)' }),
+        h('path', { d: BODY_PATH, fill: 'url(#' + gradient + 'base)' }),
+        h('path', { d: BODY_PATH, fill: 'url(#' + gradient + 'sheen)' }),
         h('path', {
           d: INNER_PATH,
           fill: 'none',
@@ -2493,15 +2543,17 @@ window.__ModuleLoader__.load({
     }
     var SKIN_GRID = {
       display: 'grid',
-      gridTemplateColumns: 'repeat(auto-fill, minmax(132px, 1fr))',
+      gridTemplateColumns: 'repeat(auto-fill, minmax(min(116px, 100%), 1fr))',
       gap: '10px',
     }
     var SKIN_CARD = {
-      position: 'relative',
+      minWidth: 0,
       display: 'flex',
       flexDirection: 'column',
-      gap: '6px',
-      padding: '8px',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      gap: '5px',
+      padding: '8px 5px',
       borderRadius: '10px',
       border: '1px solid var(--dsw-alias-border-l1)',
       background: 'var(--dsw-alias-bg-layer-2)',
@@ -2511,7 +2563,7 @@ window.__ModuleLoader__.load({
     }
     var SKIN_THUMB = {
       width: '100%',
-      aspectRatio: '1 / 1',
+      height: '88px',
       borderRadius: '8px',
       background: 'var(--dsw-alias-bg-layer-1)',
       objectFit: 'contain',
@@ -2534,152 +2586,166 @@ window.__ModuleLoader__.load({
       if (typeof value === 'string') return value
       if (typeof value !== 'object') return ''
       var lang = detectFallbackLang(null)
-      return value[lang] || value.en || value.zh || ''
+      var text = value[lang] || value.en || value.zh
+      return typeof text === 'string' ? text : ''
+    }
+
+    function SkinPreview(props) {
+      var failed = React.useState(false)
+      if (props.kind === 'slime') return h(PetArt, { level: 'calm', size: 88, preview: true })
+      if (!props.src || failed[0]) {
+        return h('span', { style: Object.assign({}, SECONDARY, { lineHeight: '88px' }) }, props.unavailable)
+      }
+      return h('img', {
+        src: props.src, alt: '', style: SKIN_THUMB, draggable: false,
+        onError: function () { failed[1](true) },
+      })
     }
 
     function SkinPicker(props) {
       var t = props.t
-      var current = props.current
       var snapshot = useSkins()
-      var noticeTick = React.useState('')
-      var notice = noticeTick[0]
-      var setNotice = noticeTick[1]
-
-      React.useEffect(function () {
-        loadSkins()
-      }, [])
-
-      function run(promise, okKey) {
-        setNotice('')
-        promise
-          .then(function () {
-            setNotice(t(okKey))
-          })
-          .catch(function (error) {
-            setNotice(t('skin.error') + ': ' + String((error && error.message) || error))
-          })
-      }
-
+      var tab = React.useState('installed')
+      var notice = React.useState('')
+      var refresh = React.useState(0)
       var installed = snapshot.list || BUILTIN_SKINS
       var catalog = snapshot.catalog || []
+      var busy = !!snapshot.busy || snapshot.refreshing
+      var nameStyle = { fontSize: '12px', textAlign: 'center', overflowWrap: 'anywhere' }
 
-      return h(
-        'div',
-        { style: STACK },
-        h(
-          'div',
-          { style: ROW },
-          h('span', { style: PRIMARY }, t('skin.label')),
-          h('button', {
-            type: 'button',
-            style: SKIN_ACTION,
-            'data-action': 'refresh-skins',
-            onClick: function () {
-              setNotice('')
-              loadSkins()
+      React.useEffect(function () { loadSkins() }, [])
+
+      function show(section, force) {
+        notice[1]('')
+        tab[1](section)
+        refresh[1](refresh[0] + 1)
+        if (section === 'store') loadSkins(force ? '?refresh=1' : '?store=1')
+        else if (section === 'installed') loadSkins()
+      }
+
+      function run(promise, okKey, selectInstalled) {
+        notice[1]('')
+        promise.then(function () {
+          if (selectInstalled) tab[1]('installed')
+          notice[1](t(okKey))
+        }).catch(function (error) {
+          notice[1](t('skin.error') + ' · ' + String(error.message || error))
+        })
+      }
+
+      function preview(skin, src) {
+        return h(SkinPreview, {
+          key: skin.id + ':' + src + ':' + refresh[0], kind: skin.kind, src: src,
+          unavailable: t('skin.noPreview'),
+        })
+      }
+
+      function action(label, key, onClick, id) {
+        return h('button', {
+          type: 'button', style: Object.assign({}, SKIN_ACTION, {
+            fontSize: '12px', padding: '5px 10px', cursor: busy ? 'wait' : 'pointer',
+          }),
+          'data-action': key, 'data-skin': id, disabled: !!busy, onClick: onClick,
+        }, label)
+      }
+
+      function installedPanel() {
+        return h('div', { style: STACK },
+          h('div', { style: SKIN_GRID }, installed.map(function (skin) {
+            var active = skin.id === props.current
+            return h('button', {
+              key: skin.id, type: 'button', 'data-skin': skin.id,
+              'data-skin-active': active ? 'true' : 'false', 'aria-pressed': active,
+              title: skinText(skin.description),
+              style: Object.assign({}, SKIN_CARD, active
+                ? { borderColor: 'var(--dsw-alias-brand-primary, #4d6bfe)', boxShadow: '0 0 0 1px var(--dsw-alias-brand-primary, #4d6bfe)' }
+                : null),
+              onClick: function () { writeSettings({ skin: normalizeSkin(skin.id) }) },
             },
-          }, t('skin.refresh'))
-        ),
-        h(
-          'div',
-          { style: SKIN_GRID },
-          installed.map(function (skin) {
-            var active = skin.id === current
-            return h(
-              'button',
-              {
-                key: skin.id,
-                type: 'button',
-                'data-skin': skin.id,
-                'data-skin-active': active ? 'true' : 'false',
-                'aria-pressed': active ? 'true' : 'false',
-                style: Object.assign({}, SKIN_CARD, active
-                  ? { borderColor: 'var(--dsw-alias-brand-primary, #4d6bfe)', boxShadow: '0 0 0 1px var(--dsw-alias-brand-primary, #4d6bfe)' }
-                  : null),
-                onClick: function () {
-                  writeSettings({ skin: normalizeSkin(skin.id) })
-                },
-              },
-              skin.thumbUrl
-                ? h('img', { src: skin.thumbUrl, alt: '', style: SKIN_THUMB, draggable: false })
-                : h('div', { style: Object.assign({}, SKIN_THUMB, { display: 'grid', placeItems: 'center', fontSize: '28px' }) }, skin.kind === 'slime' ? '🫧' : '🐳'),
-              h('span', { style: { fontSize: '13px' } }, skinText(skin.name)),
-              h('span', { style: SECONDARY }, skinText(skin.description)),
-              active ? h('span', { style: Object.assign({}, SECONDARY, { color: 'var(--dsw-alias-brand-primary, #4d6bfe)' }) }, t('skin.active')) : null
+              preview(skin, skin.thumbUrl),
+              h('span', { style: nameStyle }, skinText(skin.name)),
+              h('span', { style: SECONDARY }, active ? t('skin.active') : t(skin.builtin ? 'skin.builtin' : (skin.fromStore ? 'skin.downloadedLabel' : 'skin.local')))
+            )
+          })),
+          installed.filter(function (skin) { return !skin.builtin }).map(function (skin) {
+            return h('div', { key: skin.id, style: ROW },
+              h('span', { style: SECONDARY }, skinText(skin.name) + (skin.version ? ' · v' + skin.version : '')),
+              action(t('skin.remove'), 'remove-skin', function () {
+                run(removeSkin(skin.id), 'skin.removed')
+              }, skin.id)
             )
           })
+        )
+      }
+
+      function storePanel() {
+        return h('div', { style: STACK },
+          snapshot.offline ? h('span', { style: SECONDARY }, t('skin.cached')) : null,
+          h('div', { style: SKIN_GRID }, catalog.map(function (item) {
+            var exists = installed.some(function (s) { return s.id === item.id })
+            var updating = exists && item.update
+            return h('div', {
+              key: item.id, 'data-catalog-skin': item.id,
+              style: Object.assign({}, SKIN_CARD, { cursor: 'default' }),
+              title: skinText(item.description),
+            },
+              preview(item, mountPath(item.preview)),
+              h('span', { style: nameStyle }, skinText(item.name)),
+              item.version ? h('span', { style: SECONDARY }, 'v' + item.version) : null,
+              exists && !updating ? h('span', { style: SECONDARY }, t('skin.installed')) :
+                action(snapshot.busy === item.id ? t('skin.downloading') : t(updating ? 'skin.update' : 'skin.download'),
+                  'download-skin', function () {
+                    run(downloadSkin(item.id, !exists), 'skin.downloaded', !exists)
+                  }, item.id)
+            )
+          }))
+        )
+      }
+
+      function importPanel() {
+        function picker(folder) {
+          var input = {
+            type: 'file', style: { display: 'none' },
+            onChange: function (event) {
+              var files = Array.from(event.target.files || [])
+              event.target.value = ''
+              if (files.length) run(importSkin(files, folder), 'skin.imported', true)
+            },
+          }
+          if (folder) input.ref = function (node) { if (node) node.webkitdirectory = true }
+          else input.accept = '.zip,application/zip'
+          return h('span', null,
+            h('input', input),
+            action(t(folder ? 'skin.folder' : 'skin.zip'), folder ? 'import-folder' : 'import-zip',
+              function (event) { event.currentTarget.previousElementSibling.click() })
+          )
+        }
+        return h('div', { style: STACK },
+          h('span', { style: SECONDARY }, t('skin.importHint')),
+          h('div', { style: ROW }, picker(true), picker(false)),
+          snapshot.busy ? h('span', { style: SECONDARY }, t('skin.importing')) : null
+        )
+      }
+
+      return h('div', { style: STACK },
+        h('div', { style: Object.assign({}, ROW, { flexWrap: 'wrap', gap: '6px' }) },
+          h('span', { style: PRIMARY }, t('skin.label')),
+          ['installed', 'store', 'import'].map(function (key) {
+            var selected = key === tab[0]
+            return h('button', {
+              key: key, type: 'button', 'aria-pressed': selected, 'data-action': 'tab-' + key,
+              style: Object.assign({}, SKIN_ACTION, { padding: '5px 10px', fontSize: '12px' },
+                selected ? { color: 'var(--dsw-alias-label-primary)', background: 'var(--dsw-alias-bg-layer-1)', fontWeight: 600, borderColor: 'currentColor' } : null),
+              disabled: !!busy, onClick: function () { show(key, false) },
+            }, t('skin.' + key))
+          }),
+          tab[0] !== 'import' ? action(t(snapshot.refreshing ? 'skin.loading' : 'skin.refresh'), 'refresh-skins', function () {
+            show(tab[0], true)
+          }) : null
         ),
-        catalog.length
-          ? h(
-              'div',
-              { style: STACK },
-              h('span', { style: PRIMARY }, t('skin.more')),
-              h(
-                'div',
-                { style: SKIN_GRID },
-                catalog.map(function (item) {
-                  var busy = snapshot.busy === item.id
-                  return h(
-                    'div',
-                    { key: item.id, style: SKIN_CARD },
-                    item.preview
-                      ? h('img', { src: mountPath(item.preview), alt: '', style: SKIN_THUMB, draggable: false })
-                      : h('div', { style: Object.assign({}, SKIN_THUMB, { display: 'grid', placeItems: 'center', fontSize: '28px' }) }, '🐳'),
-                    h('span', { style: { fontSize: '13px' } }, skinText(item.name)),
-                    h('span', { style: SECONDARY }, skinText(item.description)),
-                    h(
-                      'div',
-                      { style: ROW },
-                      !item.installed ? h('label', { style: ROW },
-                        h('input', {
-                          type: 'checkbox',
-                          'data-action': 'download-skin',
-                          'data-skin': item.id,
-                          checked: busy,
-                          disabled: !!snapshot.busy,
-                          onChange: function (event) {
-                            if (event.target.checked) run(downloadSkin(item.id, true), 'skin.downloaded')
-                          },
-                        }),
-                        busy ? t('skin.downloading') : t('skin.download')
-                      ) : h('button', {
-                        type: 'button',
-                        style: SKIN_ACTION,
-                        disabled: !!snapshot.busy,
-                        'data-action': 'download-skin',
-                        'data-skin': item.id,
-                        onClick: function () {
-                          run(downloadSkin(item.id), 'skin.downloaded')
-                        },
-                      }, busy ? t('skin.downloading') : t('skin.update'))
-                    )
-                  )
-                })
-              )
-            )
-          : null,
-        installed.filter(function (skin) { return !skin.builtin }).length
-          ? h(
-              'div',
-              { style: ROW },
-              h('span', { style: SECONDARY }, t('skin.removeHint')),
-              installed.filter(function (skin) { return !skin.builtin }).map(function (skin) {
-                return h('button', {
-                  key: skin.id,
-                  type: 'button',
-                  style: SKIN_ACTION,
-                  disabled: !!snapshot.busy,
-                  'data-action': 'remove-skin',
-                  'data-skin': skin.id,
-                  onClick: function () {
-                    run(removeSkin(skin.id), 'skin.removed')
-                  },
-                }, t('skin.remove') + ' ' + skinText(skin.name))
-              })
-            )
-          : null,
+        tab[0] === 'installed' ? installedPanel() : tab[0] === 'store' ? storePanel() : importPanel(),
         snapshot.error ? h('span', { style: SECONDARY }, t('skin.offline')) : null,
-        notice ? h('span', { style: SECONDARY }, notice) : null
+        notice[0] ? h('span', { role: 'status', style: SECONDARY }, notice[0]) : null
       )
     }
 
@@ -2955,13 +3021,18 @@ window.__ModuleLoader__.load({
       'skin.slime': 'Gel Slime (Classic)',
       'skin.refresh': 'Refresh',
       'skin.active': 'In use',
-      'skin.more': 'More skins',
+      'skin.builtin': 'Built-in', 'skin.installed': 'Installed', 'skin.noPreview': 'No preview',
       'skin.download': 'Download and use',
-      'skin.update': 'Re-download',
+      'skin.update': 'Update',
+      'skin.store': 'Skin store', 'skin.import': 'Import', 'skin.local': 'Local',
+      'skin.downloadedLabel': 'Downloaded', 'skin.loading': 'Refreshing…',
+      'skin.folder': 'Choose folder', 'skin.zip': 'Choose ZIP',
+      'skin.importHint': 'Select one skin with manifest.json and nine poses. PNG, WebP or GIF, up to 32 MiB. Imported files are copied to the DSH host. Existing skins are kept.',
+      'skin.importing': 'Importing…', 'skin.imported': 'Imported. Select the new skin to use it.',
+      'skin.cached': 'Refresh failed. Showing the last available catalog.',
       'skin.downloading': 'Downloading…',
       'skin.downloaded': 'Skin downloaded and ready.',
       'skin.remove': 'Remove',
-      'skin.removeHint': 'Installed from the catalogue:',
       'skin.removed': 'Skin removed.',
       'skin.error': 'Action failed',
       'skin.offline': 'Skin catalogue unavailable; built-in skins still work.',
@@ -3006,13 +3077,18 @@ window.__ModuleLoader__.load({
       'skin.slime': '凝胶史莱姆（经典）',
       'skin.refresh': '刷新',
       'skin.active': '使用中',
-      'skin.more': '更多皮肤',
+      'skin.builtin': '内置', 'skin.installed': '已安装', 'skin.noPreview': '暂无预览',
       'skin.download': '下载并启用',
-      'skin.update': '重新下载',
+      'skin.update': '更新',
+      'skin.store': '皮肤商店', 'skin.import': '本地导入', 'skin.local': '本地',
+      'skin.downloadedLabel': '已下载', 'skin.loading': '刷新中…',
+      'skin.folder': '选择文件夹', 'skin.zip': '选择 ZIP',
+      'skin.importHint': '请选择包含 manifest.json 和九种姿态的单套皮肤，支持 PNG、WebP、GIF，总计不超过 32 MiB。素材会复制到 DSH 主机，同名皮肤不会被覆盖。',
+      'skin.importing': '导入中…', 'skin.imported': '导入成功，点击新皮肤即可使用。',
+      'skin.cached': '刷新失败，正在显示上次可用的目录。',
       'skin.downloading': '下载中…',
       'skin.downloaded': '皮肤已下载并可用。',
       'skin.remove': '删除',
-      'skin.removeHint': '已从商店安装：',
       'skin.removed': '皮肤已删除。',
       'skin.error': '操作失败',
       'skin.offline': '皮肤商店暂不可用；内置皮肤仍可正常使用。',
