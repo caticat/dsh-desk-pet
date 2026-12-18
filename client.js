@@ -2981,6 +2981,8 @@ window.__ModuleLoader__.load({
                   },
                   t('notify.test')
                 ),
+                snapshot.notifyOffline ? h('span', { style: SECONDARY }, t('notify.offline')) : null,
+                snapshot.notifyError ? h('span', { style: SECONDARY }, snapshot.notifyError) : null,
                 notifyMsg ? h('span', { style: SECONDARY }, notifyMsg) : null
               )
             : null,
@@ -3058,7 +3060,11 @@ window.__ModuleLoader__.load({
       'notify.truncatedBody': 'Output reached the length limit.',
       'notify.testTitle': 'Desk Pet Notification',
       'notify.testBody': 'System notifications are working. Click to focus DSH.',
-      'notify.testSent': 'Sent — check the bottom-right corner of your desktop.',
+      'notify.pending': 'Waiting for the system…',
+      'notify.permission': 'Click Test notification to grant permission.',
+      'notify.offline': 'Host notification feed unavailable. Using session activity. Reload the DSH Host to restore the feed.',
+      'notify.timeout': 'No display confirmation. Check notification settings and Do Not Disturb.',
+      'notify.testSent': 'Notification display confirmed. Banner visibility depends on system settings.',
       'notify.testDenied': 'Blocked: notification permission is denied.',
       'notify.testUnsupported': 'System notifications are unavailable in this environment.',
       'notify.testError': 'Failed to show notification',
@@ -3112,7 +3118,11 @@ window.__ModuleLoader__.load({
       'notify.truncatedBody': '输出已达到长度上限。',
       'notify.testTitle': '大肥鱼桌宠 · 通知测试',
       'notify.testBody': '系统通知工作正常，点击即可唤起 DSH 窗口。',
-      'notify.testSent': '已发送，请看桌面右下角（若未弹出请检查 Windows 专注助手/免打扰）。',
+      'notify.pending': '等待系统确认…',
+      'notify.permission': '请点击「测试通知」授予通知权限。',
+      'notify.offline': '通知接口不可用，已改用会话状态提醒。重载 DSH 主机可恢复通知接口。',
+      'notify.timeout': '未收到显示回执，请检查系统通知设置和免打扰。',
+      'notify.testSent': '已收到通知显示回执，横幅是否弹出取决于系统设置。',
       'notify.testDenied': '通知权限已被拒绝，请在浏览器/系统设置中允许通知。',
       'notify.testUnsupported': '当前环境不支持系统通知。',
       'notify.testError': '发送失败',
@@ -3311,13 +3321,6 @@ window.__ModuleLoader__.load({
       }
     }
 
-    function activeSkinIconUrl() {
-      // Windows Toast silently drops icons larger than ~200 KB (a 512px skin
-      // preview can exceed 260 KB). Always serve the compact 128px plugin icon
-      // (~30 KB) so OS notifications never fail because of image size.
-      return routeBase() + '/icon.png'
-    }
-
     function isPageFocusedAndVisible() {
       try {
         var doc = window.document
@@ -3364,57 +3367,63 @@ window.__ModuleLoader__.load({
       }
     }
 
+    // Keep a reference until the OS closes the notification. Construction alone
+    // does not mean Chromium has delivered it.
+    var liveToasts = new Set()
     function showSystemNotification(title, body, sessionId, onResult) {
       var report = typeof onResult === 'function' ? onResult : function () {}
       try {
         var N = window.Notification
-        if (!N) {
-          report('unsupported')
-          return false
+        if (!N) return report('unsupported')
+        if (N.permission === 'denied') return report('denied')
+        if (N.permission === 'default') {
+          if (!onResult || typeof N.requestPermission !== 'function') return report('denied')
+          Promise.resolve(N.requestPermission()).then(function (perm) {
+            if (perm === 'granted' && N.permission === 'granted') showSystemNotification(title, body, sessionId, report)
+            else report('denied')
+          }).catch(function () { report('denied') })
+          return
         }
-        if (N.permission === 'denied') {
-          report('denied')
-          return false
+        // Each turn gets its own banner. Reusing a session tag allows the OS
+        // to silently replace an older notification from the same session.
+        var toast = new N(title, { body: body })
+        liveToasts.add(toast)
+        var timer = null
+        function done(code) {
+          if (timer !== null) window.clearTimeout(timer)
+          timer = null
+          report(code)
         }
-        if (N.permission === 'default' && typeof N.requestPermission === 'function') {
-          Promise.resolve(N.requestPermission())
-            .then(function (perm) {
-              if (perm === 'granted') showSystemNotification(title, body, sessionId, report)
-              else report(perm || 'denied')
-            })
-            .catch(function (err) {
-              report('error:' + String((err && err.message) || err))
-            })
-          return false
-        }
-        var opts = {
-          body: body,
-        }
-        // Do NOT pass an authenticated relative URL as `icon`: Electron's native
-        // toast service fetches notification icons without page cookies, so a
-        // 401 on `/dsh-desk-pet/icon.png` can silently drop the entire toast.
-        if (sessionId) opts.tag = 'dsh-desk-pet:' + sessionId
-        var toast = new N(title, opts)
+        toast.onshow = function () { done('ok') }
         toast.onclick = function () {
-          try {
-            if (typeof toast.close === 'function') toast.close()
-          } catch (error) {
-            /* Ignore. */
-          }
+          liveToasts.delete(toast)
+          done('ok')
+          try { toast.close() } catch (error) { /* already closed */ }
           focusAndOpenSession(sessionId)
         }
-        toast.onerror = function () {
-          report('onerror')
+        toast.onclose = function () {
+          liveToasts.delete(toast)
+          if (timer !== null) done('timeout')
         }
-        report('ok')
-        return true
+        toast.onerror = function () {
+          liveToasts.delete(toast)
+          done('onerror')
+        }
+        if (typeof window.setTimeout === 'function') {
+          timer = window.setTimeout(function () {
+            timer = null
+            liveToasts.delete(toast)
+            report('timeout')
+          }, 6000)
+        }
       } catch (error) {
         report('error:' + String((error && error.message) || error))
-        return false
       }
     }
 
     function sendTestNotification(t, setStatus) {
+      store.put({ notifyError: null })
+      setStatus(t('notify.pending'))
       showSystemNotification(
         t('notify.testTitle'),
         t('notify.testBody'),
@@ -3423,10 +3432,70 @@ window.__ModuleLoader__.load({
           if (typeof setStatus !== 'function') return
           if (code === 'ok') setStatus(t('notify.testSent'))
           else if (code === 'denied') setStatus(t('notify.testDenied'))
+          else if (code === 'timeout') setStatus(t('notify.timeout'))
           else if (code === 'unsupported') setStatus(t('notify.testUnsupported'))
           else setStatus(t('notify.testError') + ' (' + code + ')')
         }
       )
+    }
+
+    // The renderer can reload independently of an older desktop Host. Only
+    // follow live running -> idle transitions when /notify is unavailable.
+    var notifyFromSession = null
+    function observeCompletions(sessions) {
+      var list = sessions && sessions.list
+      if (!list || typeof list.subscribe !== 'function' || typeof list.getSnapshot !== 'function') return
+      var running = new Set()
+      function sync() {
+        var snap = list.getSnapshot()
+        if (!snap || !snap.byId || snap.phase === 'pending') return
+        var next = new Set()
+        var ids = snap.ids || Object.keys(snap.byId)
+        for (var i = 0; i < ids.length; i++) {
+          var id = ids[i]
+          var row = snap.byId[id]
+          if (!row || row.origin === 'subagent' || row.delegationDepth > 0) continue
+          if (row.running) next.add(id)
+          else if (row.running === false && running.has(id) && notifyFromSession) {
+            running.delete(id)
+            notifyFromSession(id)
+          }
+        }
+        running = next
+      }
+      sync()
+      return list.subscribe(sync)
+    }
+
+    function completedTurn(id) {
+      var session = bindingSession(id)
+      var source = session && session.eventSource
+      var snap = source && typeof source.getSnapshot === 'function' && source.getSnapshot()
+      var entries = snap && snap.entries
+      var kind = null
+      var turn
+      var summary = ''
+      for (var i = entries ? entries.length - 1 : -1; i >= 0; i--) {
+        var ev = entries[i].event || entries[i]
+        if (ev.type === 'turn/start' || ev.type === 'user/message') break
+        if (ev.type === 'turn/end') {
+          if (kind) break
+          turn = ev.data && ev.data.turn
+          kind = ev.data && ev.data.reason && ev.data.reason.kind
+          if (kind !== 'completed' && kind !== 'error' && kind !== 'max-tokens') return null
+        }
+        if (ev.type === 'assistant/message') {
+          var content = ev.data && ev.data.message && ev.data.message.content
+          for (var j = Array.isArray(content) ? content.length - 1 : -1; j >= 0; j--) {
+            if (content[j].type === 'text' && content[j].text) {
+              summary = content[j].text
+              break
+            }
+          }
+          if (summary) break
+        }
+      }
+      return { sessionId: id, turn: turn, kind: kind || 'completed', summary: summary }
     }
 
     function startNotifyPoller(t) {
@@ -3435,6 +3504,26 @@ window.__ModuleLoader__.load({
       }
       var stopped = false
       var cursor = null
+      var fallback = false
+      var handledLocally = new Map()
+      function connection(offline) {
+        fallback = offline
+        store.put({ notifyOffline: offline })
+      }
+      notifyFromSession = function (id) {
+        if (stopped || !enabled || !fallback) return
+        var event
+        try {
+          event = completedTurn(id)
+        } catch (error) {
+          event = { sessionId: id, kind: 'completed' }
+        }
+        if (!event) return
+        // Preserve queued events for other sessions when the Host reconnects.
+        handledLocally.set(id, { turn: event.turn, at: Date.now() })
+        if (handledLocally.size > 20) handledLocally.delete(handledLocally.keys().next().value)
+        handleEvent(event)
+      }
       var generation = 0
       var inFlight = false
       var enabled = store.get().settings.notifyOnComplete
@@ -3443,7 +3532,9 @@ window.__ModuleLoader__.load({
         if (next === enabled) return
         enabled = next
         generation++
+        connection(false)
         cursor = null
+        handledLocally.clear()
         inFlight = false
         if (enabled) poll()
       })
@@ -3466,7 +3557,16 @@ window.__ModuleLoader__.load({
             : ev.kind === 'max-tokens'
               ? t('notify.truncatedBody')
               : t('notify.doneBody')
-        showSystemNotification(title, summary || fallbackBody, ev.sessionId || null)
+        if (window.Notification && window.Notification.permission === 'default') {
+          store.put({ notifyError: t('notify.permission') })
+          return
+        }
+        showSystemNotification(title, summary || fallbackBody, ev.sessionId || null, function (code) {
+          if (stopped) return
+          var key = code === 'denied' ? 'testDenied' : code === 'unsupported' ? 'testUnsupported' :
+            code === 'timeout' ? 'timeout' : 'testError'
+          store.put({ notifyError: code === 'ok' ? null : t('notify.' + key) })
+        })
       }
 
       function poll() {
@@ -3476,24 +3576,36 @@ window.__ModuleLoader__.load({
         inFlight = true
         var requestGeneration = generation
         var url = routeBase() + '/notify' + (cursor === null ? '' : '?since=' + encodeURIComponent(String(cursor)))
+        var options = { headers: { accept: 'application/json' }, cache: 'no-store' }
+        if (window.AbortSignal && window.AbortSignal.timeout) options.signal = window.AbortSignal.timeout(6000)
         window
-          .fetch(url, { headers: { accept: 'application/json' } })
+          .fetch(url, options)
           .then(function (resp) {
             if (!resp.ok) return null
             return resp.json()
           })
           .then(function (data) {
-            if (stopped || requestGeneration !== generation || !data || typeof data !== 'object') return
+            if (stopped || requestGeneration !== generation) return
+            if (!data || data.ready === false || !Number.isFinite(data.seq) || !Array.isArray(data.events)) return connection(true)
+            connection(false)
             var firstSync = cursor === null
-            if (Number.isFinite(data.seq)) cursor = data.seq
+            cursor = data.seq
             // First poll establishes the cursor without replaying historical turns.
-            if (firstSync || !Array.isArray(data.events)) return
+            if (firstSync) return
             for (var i = 0; i < data.events.length; i++) {
-              handleEvent(data.events[i])
+              var ev = data.events[i]
+              var local = ev && handledLocally.get(ev.sessionId)
+              if (local && (local.turn != null && ev.turn != null
+                ? local.turn === ev.turn
+                : Math.abs((ev.at || Date.now()) - local.at) < 5000)) {
+                handledLocally.delete(ev.sessionId)
+                continue
+              }
+              handleEvent(ev)
             }
           })
           .catch(function () {
-            /* Host route unavailable or offline; try again next tick. */
+            if (!stopped && requestGeneration === generation) connection(true)
           })
           .then(function () {
             if (requestGeneration === generation) inFlight = false
@@ -3504,6 +3616,8 @@ window.__ModuleLoader__.load({
       var timerId = window.setInterval(poll, 1500)
       return function () {
         stopped = true
+        notifyFromSession = null
+        liveToasts.clear()
         unsubscribe()
         if (typeof window.clearInterval === 'function') window.clearInterval(timerId)
       }
@@ -3620,7 +3734,9 @@ window.__ModuleLoader__.load({
               sessionApi = scope.sessions
               sessionsBecameAvailable()
             }
+            var stopObserving = observeCompletions(sessionApi)
             return function () {
+              if (typeof stopObserving === 'function') stopObserving()
               sessionApi = null
               activeProbe = null
               store.put({ pressure: null, level: 'calm', sessionId: null })

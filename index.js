@@ -38,6 +38,7 @@ let notifySeq = 0
 const notifyQueue = []
 const lastReplyBySession = new Map()
 const completionTimers = new Map()
+let notifyReady = false
 
 function shouldNotifySession(session) {
   const header = session && session.header
@@ -50,7 +51,7 @@ function shouldNotifySession(session) {
 }
 
 function sessionIdOf(session) {
-  const id = (session && session.header && session.header.id) ?? (session && session.id)
+  const id = session?.id ?? session?.header?.id
   return typeof id === 'string' && id.length > 0 ? id : null
 }
 
@@ -79,7 +80,7 @@ function pushNotifyEvent(entry) {
 async function hasRunningSubwork(ctx, sessionId) {
   if (!ctx || typeof ctx.waterfall !== 'function') return false
   try {
-    const activity = await ctx.waterfall('workspace/session-activity', { sessionId })
+    const activity = await ctx.waterfall('workspace/session-activity', { sessionId }, async () => [])
     if (!Array.isArray(activity)) return false
     for (const item of activity) {
       const kind = item && item.kind
@@ -569,7 +570,7 @@ export async function handleDeskPetRequest(req, res) {
     const sinceParam = Number(url.searchParams.get('since') ?? NaN)
     const since = Number.isFinite(sinceParam) && sinceParam >= 0 ? sinceParam : notifySeq
     const events = notifyQueue.filter((item) => item.seq > since)
-    sendJson(res, 200, { seq: notifySeq, events })
+    sendJson(res, 200, { seq: notifySeq, events, ready: notifyReady })
     return
   }
 
@@ -623,6 +624,7 @@ export function apply(ctx) {
 
         if (event.type === 'turn/end') {
           const kind = event.data && event.data.reason && event.data.reason.kind
+          const turn = event.data?.turn
           const replyText = lastReplyBySession.get(sessionId) || ''
           lastReplyBySession.delete(sessionId)
           if (kind !== 'completed' && kind !== 'error' && kind !== 'max-tokens') return
@@ -635,17 +637,19 @@ export function apply(ctx) {
                 if (completionTimers.get(sessionId) !== timer) return
                 if (busy) return schedule()
                 completionTimers.delete(sessionId)
-                pushNotifyEvent({ kind, sessionId, summary: replyText })
+                pushNotifyEvent({ kind, sessionId, turn, summary: replyText })
               }, ACTIVITY_GATE_DELAY_MS)
               completionTimers.set(sessionId, timer)
             }
             schedule()
           } else {
-            pushNotifyEvent({ kind, sessionId, summary: replyText })
+            pushNotifyEvent({ kind, sessionId, turn, summary: replyText })
           }
         }
       })
+      notifyReady = true
       return () => {
+        notifyReady = false
         if (typeof off === 'function') off()
         for (const timer of completionTimers.values()) clearTimeout(timer)
         completionTimers.clear()

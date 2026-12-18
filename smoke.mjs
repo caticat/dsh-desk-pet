@@ -1818,6 +1818,46 @@ console.log('completion notifications')
     await new Promise(r => setTimeout(r, 0))
     check('re-enabling establishes a fresh cursor without replay', pollStep === 3 && createdToasts.length === 1)
 
+    const testButton = findAll(panel.render({}), n => n.props?.['data-action'] === 'test-notify')[0]
+    testButton.props.onClick()
+    check('test notification waits for display confirmation', /Waiting for the system|等待系统确认/.test(JSON.stringify(panel.render({}))))
+    createdToasts.at(-1).onshow()
+    check('test success is tied to onshow', /display confirmed|已收到通知显示回执/.test(JSON.stringify(panel.render({}))))
+    testButton.props.onClick()
+    createdToasts.at(-1).onerror()
+    check('OS errors are visible in settings', JSON.stringify(panel.render({})).includes('onerror'))
+
+    const online = local.window.fetch
+    local.window.fetch = async () => ({ ok: false, status: 404 })
+    pollFn()
+    await new Promise(r => setTimeout(r, 0))
+    const row = localSessions.summary.byId['sess-notify-1']
+    let reason = 'completed'
+    localSessions.binding = () => ({ session: { eventSource: { getSnapshot: () => ({ entries: [
+      { event: { type: 'assistant/message', data: { message: { content: [{ type: 'text', text: 'fallback reply' }] } } } },
+      { event: { type: 'turn/end', data: { reason: { kind: reason } } } },
+    ] }) } } })
+    function turn() {
+      row.running = true
+      localSessions.notifyList()
+      row.running = false
+      localSessions.notifyList()
+      localSessions.notifyList()
+    }
+    const before = createdToasts.length
+    turn()
+    check('missing Host route uses one live session completion', createdToasts.length === before + 1 && createdToasts.at(-1).opts.body === 'fallback reply')
+    reason = 'aborted'
+    turn()
+    row.origin = 'subagent'
+    reason = 'completed'
+    turn()
+    check('fallback skips aborted turns and subagents', createdToasts.length === before + 1)
+    local.window.fetch = online
+    pollFn()
+    await new Promise(r => setTimeout(r, 0))
+    check('recovery does not replay a fallback notification', createdToasts.length === before + 1)
+
     globalThis.window = env.window
     globalThis.document = env.document
   })()
@@ -1830,7 +1870,7 @@ console.log('completion notifications')
     webServer: { register() {} },
     effect(fn) { dispose = fn() },
     on(name, callback) { emit = callback },
-    waterfall: async () => busy ? [{ kind: 'job' }] : [],
+    waterfall: async (name, data, next) => busy ? [{ kind: 'job' }, ...await next()] : next(),
   })
   const end = reason => emit({ id: 'test' }, { type: 'turn/end', data: { reason: { kind: reason } } })
   async function read(query = '') {
