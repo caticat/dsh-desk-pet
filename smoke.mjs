@@ -1390,7 +1390,7 @@ check('four toggles: mouse-through, rest-on-panels, notify-on-complete, notify-w
 check('mouse-through toggle defaults on', toggles[0] && toggles[0].props.checked === true, toggles[0] && toggles[0].props.checked)
 check('rest-on-panels toggle defaults on', toggles[1] && toggles[1].props.checked === true, toggles[1] && toggles[1].props.checked)
 check('completion notification toggle defaults on', toggles[2] && toggles[2].props.checked === true, toggles[2] && toggles[2].props.checked)
-check('notify-when-focused toggle defaults off', toggles[3] && toggles[3].props.checked === false, toggles[3] && toggles[3].props.checked)
+check('notify-when-focused toggle defaults on', toggles[3] && toggles[3].props.checked === true, toggles[3] && toggles[3].props.checked)
 const testNotifyBtn = findAll(settingsTree, (n) => n.props && n.props['data-action'] === 'test-notify')[0]
 check('test notification button is present when notifications are on', !!testNotifyBtn)
 check('reset thresholds and reset position buttons are present', !!resetThresholds && !!resetPosition)

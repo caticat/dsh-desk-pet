@@ -383,7 +383,7 @@ window.__ModuleLoader__.load({
         passThrough: true,
         snapToSurface: true,
         notifyOnComplete: true,
-        notifyWhenFocused: false,
+        notifyWhenFocused: true,
         skin: 'whale',
         size: 128,
         thresholds: normalizeThresholds(null),
@@ -3300,8 +3300,10 @@ window.__ModuleLoader__.load({
         }
         var opts = {
           body: body,
-          icon: activeSkinIconUrl(),
         }
+        // Do NOT pass an authenticated relative URL as `icon`: Electron's native
+        // toast service fetches notification icons without page cookies, so a
+        // 401 on `/dsh-desk-pet/icon.png` can silently drop the entire toast.
         if (sessionId) opts.tag = 'dsh-desk-pet:' + sessionId
         var toast = new N(title, opts)
         toast.onclick = function () {
