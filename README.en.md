@@ -1,4 +1,6 @@
-# Desk Pet for DSH 1.3.0
+# Desk Pet for DSH 1.5.0
+
+Choose an action for each event in the maker. To bypass a skin’s mappings and idle routine, enable **Use default actions and idle routine** under Installed. Multiple lines rotate without consecutive repeats. The maker stores one draft in this browser.
 
 [Create and submit community skins](COMMUNITY.md) with bilingual lines, track draft PRs and submit updates. Search the store by author or tag, filter by category and save favorites.
 
@@ -37,11 +39,11 @@ Each pose can animate one layer (body, fxL, fxR or tail) with 2–32 square PNG 
 
 ## Acceptance checks
 
-1. Switch DSH to English. Check the settings, skin names, pose descriptions and import guide. Enable **Speech bubbles** with Pixel Whale Maid selected. Under Installed, open the phrase editor. **Test bubble** should show “Here I am!” for about 3.4 seconds. Repeat immediately, then turn bubbles off to dismiss the text.
-2. Re-enable bubbles. Click the pet directly. If mouse-through is enabled, hold Ctrl until you move away. Expect “Mind my flower!” without waiting for the idle cooldown.
+1. Switch DSH to English. Check the settings, skin names, pose descriptions and import guide. Enable **Speech bubbles** with Pixel Whale Maid selected. Under Installed, open the phrase editor. **Test bubble** should show a greeting for about 3.4 seconds. Repeat immediately, then turn bubbles off to dismiss the text.
+2. Re-enable bubbles. Click the pet directly. If mouse-through is enabled, hold Ctrl until you move away. Expect one of the pat lines without waiting for the idle cooldown.
 3. Ask the assistant to read README.md and run git status in a test conversation. Watch the actual tool calls, reply and completion. Look for the reading pose, execution pose and “Nailed it!” at completion. Loading an old conversation should not replay it.
 4. Enable **Basic mode** and reload DSH. Check that the mode persists, task poses still change, and the notification setting is unchanged. Disable it to restore previous preferences.
 5. Preview both bundled whale skins. Each should define 16 poses. Check the blinking eyes and pause the reading animation. The live pet should be unaffected.
-6. Search for Sakiko and 小祥, try the update filter and clear it. Check that no skin was installed. The sample ZIP should report 9/16 poses and seven fallbacks.
+6. Search for Sakiko and 小祥, try the update filter and clear it. Check that no skin was installed. The sample ZIP should report 16/16 poses and four animation strips.
 7. In a visible empty conversation with no context reading or usage below 15%, enable idle activities and animations. Leave the pointer away and avoid typing. Expect an activity within 39 seconds for Pixel Whale Maid, 55 seconds for Hoodie Whale or 77 seconds for Sakiko. With idle naps enabled, wait five minutes and press a key to wake the pet.
 8. Switch back to Chinese. Verify that the labels, built-in names and the next test bubble change together. Restore your preferred settings.

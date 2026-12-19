@@ -1659,7 +1659,7 @@ console.log('optional skin download')
     if (options.method === 'DELETE') installed = false
     const skins = [{ id: 'whale', source: 'bundled', builtin: false,
       poses: { reading: { body: 'book.png', fxL: 'page.png' } },
-      motion: { strips: { reading: { layer: 'fxL', frames: 16, fps: 7 } } } }]
+      motion: { bindings:{compacting:'reading'}, strips: { reading: { layer: 'fxL', frames: 16, fps: 7 } } } }]
     if (single) skins.push(single)
     if (imported) skins.push({ id: 'local-test', source: 'user', name: { en: 'Local' }, speech:{en:{hello:'From pack'},zh:{hello:'皮肤预设'}} })
     if (installed) skins.push({ id: item.id, source: 'user', name: item.name, poses: { 'idle-calm': { body: '/dsh-desk-pet/skins/sakiko/files/idle-calm.png' } } })
@@ -1701,6 +1701,11 @@ console.log('optional skin download')
   action('preview-toggle').props.onClick()
   const options = findAll(action('preview-pose'), n => n.type === 'option')
   check('preview lists every action', options.length === 16)
+  action('preview-pose').props.onChange({target:{value:'compacting'}})
+  check('mapping previews the assigned clip', !!action('preview-frame'))
+  action('default-actions').props.onChange({target:{checked:true}})
+  check('default action switch bypasses overrides', !action('preview-frame'))
+  action('default-actions').props.onChange({target:{checked:false}})
   for (const option of options) {
     const pose = option.props.value
     action('preview-pose').props.onChange({ target: { value: pose } })
@@ -1721,7 +1726,7 @@ console.log('optional skin download')
     grid.every(n => n.props.title && !n.props.title.startsWith('trigger.')))
   const gradients = findAll(grid, n => n.type === 'linearGradient' || n.type === 'radialGradient').map(n => n.props.id)
   check('side-by-side fallback poses have independent SVG colors',
-    gradients.length === 45 && new Set(gradients).size === gradients.length)
+    gradients.length === 14 * 3 && new Set(gradients).size === gradients.length)
   grid[10].props.onClick()
   action('preview-pause').props.onClick()
   check('comparing and pausing leaves the live skin untouched', action('preview-pose').props.value === 'reading' &&
@@ -1730,6 +1735,7 @@ console.log('optional skin download')
   check('only installed pets appear initially', !action('download-skin') && !action('remove-skin'))
   action('tab-import').props.onClick()
   check('import hides settings', !action('reset-position'))
+  check('maker supports all action bindings',findAll(render(), n=>n.props?.['data-bind']).length===16)
   check('maker offers all poses with separate export and install controls',
     findAll(render(), n => n.props?.['data-make']).length === 16 && !!action('maker-export') && !!action('maker-install'))
   check('local import offers folder and ZIP pickers', !!action('import-folder') && !!action('import-zip'))
@@ -1754,9 +1760,13 @@ console.log('optional skin download')
   check('store hides settings', !action('reset-position'))
   check('catalog is passive on startup', downloads === 0 && current() === 'whale')
   check('only a dedicated button can download, never the preview or card',
-    card?.type === 'div' && controls.length === 2 && button.type === 'button' &&
+    card?.type === 'div' && controls.length === 3 && button.type === 'button' &&
     button.props.type === 'button' && button.props['data-action'] === 'download-skin')
   check('catalog preview is local and mount-aware', findAll(render(), n => n.props?.src === '/app/x/dsh-desk-pet/skins/catalog-previews/files/sakiko.png').length === 1)
+  action('view-sheet').props.onClick()
+  check('on-demand store pose sheet leaves installation unchanged', !downloads && current()==='whale' &&
+    findAll(render(), n=>n.props?.src?.endsWith('previews/sakiko-16.png')).length===1)
+  action('view-sheet').props.onClick()
   check('legacy bundled skin never offers removal', !action('remove-skin'))
   button.props.onClick()
   await tick()

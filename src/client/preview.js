@@ -1,4 +1,5 @@
-import { poseKeys, actions } from '../../actions.js'
+import { store } from './state.js'
+import { poseKeys, actions, resolvePose } from '../../actions.js'
 import { React, h } from './runtime.js'
 import { PetArt, WhaleArt } from './artwork.js'
 
@@ -20,7 +21,8 @@ export function PosePreview({ skins, current, t }) {
     if (alternative && defined(alternative)) return t('pose.' + alternative)
     return defined('idle-calm') ? t('pose.idle-calm') : t('skin.slime')
   }
-  const clip = skin.motion?.strips?.[defined(pose) ? pose : actions[pose].fallback]
+  const actual = resolvePose(skin,pose,store.get().settings.defaultActions?.[skin.id])
+  const clip = skin.motion?.strips?.[actual]
   const frameIndex = frame?.skin === skin.id && frame.pose === pose && clip && frame.index < clip.frames ? frame.index : null
   function scrub(index) {
     setFrame({ skin: skin.id, pose, index })
@@ -55,6 +57,7 @@ export function PosePreview({ skins, current, t }) {
           h('button', { type: 'button', style: button, 'aria-label': t('preview.next'), onClick: () => move(1) }, '›')),
         h('span', { role: 'status' }, poseKeys.indexOf(pose) + 1 + ' / ' + poseKeys.length + ' · ' + pose),
         h('span', { 'data-action': 'trigger-hint' }, t('trigger.' + pose)),
+        actual && actual !== pose && actual === skin.motion?.bindings?.[pose] && h('span',null,t('bind.show')+' · '+t('pose.'+actual)),
         clip && h('label', { className: 'dp-size' },
           h('span', null, frameIndex === null ? t('preview.strip', clip) :
             t('preview.frame') + ' ' + (frameIndex + 1) + '/' + clip.frames),
@@ -69,7 +72,7 @@ export function PosePreview({ skins, current, t }) {
             onClick: () => { setFrame(null); setPaused(!paused) } }, t(paused ? 'preview.play' : 'preview.pause')),
           h('button', { type: 'button', style: button, 'data-action': 'preview-all', 'aria-expanded': compare,
             onClick: () => setCompare(!compare) }, t('preview.all'))),
-        layerSkin && !skin.poses?.[pose]?.body && h('span', null, t('preview.fallback') + ' ' +
+        layerSkin && !skin.poses?.[pose]?.body && actual !== skin.motion?.bindings?.[pose] && h('span', null, t('preview.fallback') + ' ' +
           fallbackName(pose))),
       compare && h('div', { style: { flexBasis: '100%' } },
         h('div', { style: { marginBottom: 8 } }, t('preview.coverage', { n: count })),

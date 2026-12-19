@@ -249,6 +249,7 @@ var deskPet = (() => {
       passThrough: false,
       lines: {},
       personalities: {},
+      defaultActions: {},
       favorites: [],
       contributor: "",
       snapToSurface: true,
@@ -267,6 +268,9 @@ var deskPet = (() => {
       if (!parsed || typeof parsed !== "object") return next;
       if (Array.isArray(parsed.favorites)) next.favorites = parsed.favorites.filter((id) => typeof id === "string" && SKIN_ID_RE.test(id));
       if (typeof parsed.contributor === "string" && /^[a-z0-9-]{1,39}$/i.test(parsed.contributor)) next.contributor = parsed.contributor;
+      for (const [id, value] of Object.entries(parsed.defaultActions || {})) {
+        if (SKIN_ID_RE.test(id) && value === true) next.defaultActions[id] = true;
+      }
       for (const [id, value] of Object.entries(parsed.personalities || {})) {
         if (SKIN_ID_RE.test(id) && ["playful", "focused", "quiet"].includes(value)) next.personalities[id] = value;
       }
@@ -421,6 +425,12 @@ var deskPet = (() => {
     if (Number.isInteger(raw?.sleepAfterMs) && raw.sleepAfterMs >= 1e4 && raw.sleepAfterMs <= 36e5) {
       motion.sleepAfterMs = raw.sleepAfterMs;
     }
+    const bindings = {};
+    for (const key of poseKeys) {
+      const target = raw?.bindings?.[key];
+      if (target !== key && poseKeys.includes(target)) bindings[key] = target;
+    }
+    if (Object.keys(bindings).length) motion.bindings = bindings;
     const durations = {};
     for (const key of poseKeys) {
       const ms = raw?.durations?.[key];
@@ -458,13 +468,22 @@ var deskPet = (() => {
     for (const lang of ["zh", "en"]) {
       const entries = {};
       for (const key of speechEvents) {
-        const text = raw?.[lang]?.[key];
-        if (typeof text === "string" && text.trim() && text.length <= 32 && !/[\u0000-\u001f\u007f]/.test(text))
-          entries[key] = text.trim();
+        const value = raw?.[lang]?.[key];
+        const lines = [...new Set((Array.isArray(value) ? value : [value]).filter((line) => typeof line === "string" && line.trim() && line.length <= 32 && !/[\p{Cc}\p{Cs}\p{Zl}\p{Zp}]/u.test(line)).map((line) => line.trim()))].slice(0, 5);
+        if (lines.length) entries[key] = Array.isArray(value) ? lines : lines[0];
       }
       if (Object.keys(entries).length) speech[lang] = entries;
     }
     return speech;
+  }
+  function resolvePose(meta, key, defaults = false) {
+    const target = !defaults && meta?.motion?.bindings?.[key];
+    return [target, key, actions[key]?.fallback, "idle-calm"].find((k) => k && meta?.poses?.[k]?.body);
+  }
+  function chooseLine(value, last, random = Math.random) {
+    if (!Array.isArray(value)) return value;
+    const pool = value.filter((line) => line !== last);
+    return pool.length ? pool[Math.floor(random() * pool.length)] : value[0];
   }
 
   // src/client/skins.js
@@ -551,7 +570,7 @@ var deskPet = (() => {
     var meta = skinMeta(id);
     var poses = meta && meta.poses;
     if (!poses) return null;
-    return poses[pose] || poses[actions[pose]?.fallback] || poses["idle-calm"] || null;
+    return poses[resolvePose(meta, pose, store.get().settings.defaultActions?.[id])] || null;
   }
   function mountPath(url) {
     if (typeof url !== "string" || !url.length) return url || null;
@@ -844,11 +863,12 @@ var deskPet = (() => {
     const [activity, setActivity] = React.useState(null);
     const previous = React.useRef(null);
     const profile = personality(skin);
+    const standard = store.get().settings.defaultActions?.[skin?.id];
     React.useEffect(() => {
       setActivity(null);
       if (!enabled || !skin || !window.setTimeout) return;
       const defaults = skin.id === "slime" ? ["stretch", "peek"] : profile.choices;
-      const choices = (skin.motion?.pastimes || defaults).filter((key) => animated && (key === "peek" || key === "stretch") || skin.poses?.[key]?.body);
+      const choices = (standard ? defaults : skin.motion?.pastimes || defaults).filter((key) => animated && (key === "peek" || key === "stretch") || skin.poses?.[key]?.body);
       if (!choices.length) return;
       let start, end, animation;
       function reset() {
@@ -879,18 +899,22 @@ var deskPet = (() => {
         window.removeEventListener("keydown", reset);
         window.removeEventListener("pointerdown", reset, true);
       };
-    }, [enabled, skin, session, animated, profile]);
+    }, [enabled, skin, session, animated, profile, standard]);
     return enabled && activity?.skin === skin && activity?.session === session ? activity.key : null;
   }
   function preset(skin, event, lang) {
-    if (skin?.speech?.[lang]?.[event]) return skin.speech[lang][event];
+    if (skin?.speech?.[lang]?.[event]) return [].concat(skin.speech[lang][event])[0];
     if (lang === "en") return voices[profileName(skin)][event] || english[event];
     return personality(skin).phrases[event] || common[event];
   }
+  var recent = /* @__PURE__ */ new Map();
   function phrase(skin, event) {
     const lang = services.language();
     const settings = store.get().settings;
-    return settings.lines[settings.skin + ":" + lang + ":" + event]?.trim() || preset(skin, event, lang);
+    const key = settings.skin + ":" + lang + ":" + event;
+    const line = settings.lines[key]?.trim() || chooseLine(skin?.speech?.[lang]?.[event], recent.get(key)) || preset(skin, event, lang);
+    recent.set(key, line);
+    return line;
   }
   function Bubble({ text, style }) {
     return h("span", { className: "dsh-desk-pet__speech", style: {
@@ -2503,13 +2527,13 @@ var deskPet = (() => {
       var samples = drag.samples || [];
       if (samples.length < 2) return { vx: 0, vy: 0 };
       var release = nowMs();
-      var recent = [];
+      var recent2 = [];
       for (var i = 0; i < samples.length; i++) {
-        if (release - samples[i].t <= PHYSICS.throwWindowMs) recent.push(samples[i]);
+        if (release - samples[i].t <= PHYSICS.throwWindowMs) recent2.push(samples[i]);
       }
-      if (recent.length < 2) return { vx: 0, vy: 0 };
-      var first = recent[0];
-      var last = recent[recent.length - 1];
+      if (recent2.length < 2) return { vx: 0, vy: 0 };
+      var first = recent2[0];
+      var last = recent2[recent2.length - 1];
       var span = (last.t - first.t) / 1e3;
       if (!(span > 8e-3)) return { vx: 0, vy: 0 };
       return {
@@ -2691,15 +2715,15 @@ var deskPet = (() => {
     const [example, setExample] = React.useState("");
     const lang = language || services.language();
     const prefix = skin.id + ":" + lang + ":";
-    const custom = (key) => draft ? draft[lang]?.[key] || "" : settings.lines[prefix + key] || "";
+    const custom = (key) => draft ? [].concat(draft[lang]?.[key] || "").join("\n") : settings.lines[prefix + key] || "";
     const idle = speechEvents.slice(5);
-    const modified = speechEvents.some((key) => custom(key));
+    const modified = speechEvents.some((key) => custom(key).trim());
     function reset() {
       if (draft) return onEdit({ ...draft, [lang]: {} });
       writeSettings({ lines: Object.fromEntries(Object.entries(settings.lines).filter(([key]) => !key.startsWith(prefix))) });
     }
     function change(key, value) {
-      if (draft) return onEdit({ ...draft, [lang]: { ...draft[lang], [key]: value.slice(0, 32) } });
+      if (draft) return onEdit({ ...draft, [lang]: { ...draft[lang], [key]: value.split("\n").slice(0, 5).map((line) => line.slice(0, 32)) } });
       const lines = { ...settings.lines };
       if (value.trim()) lines[prefix + key] = value.slice(0, 32);
       else delete lines[prefix + key];
@@ -2715,11 +2739,12 @@ var deskPet = (() => {
           "div",
           { className: "dp-line" },
           h("label", { htmlFor: id }, title),
-          h("input", {
+          h(draft ? "textarea" : "input", {
             id,
-            type: "text",
+            type: draft ? void 0 : "text",
+            rows: draft ? 2 : void 0,
             lang,
-            maxLength: 32,
+            maxLength: draft ? 164 : 32,
             "data-line": key,
             placeholder: preset(skin, key, lang),
             value: custom(key),
@@ -2733,10 +2758,11 @@ var deskPet = (() => {
             onClick: () => setExample(example === key ? "" : key)
           }, t("lines.preview"))
         ),
+        !draft && Array.isArray(skin.speech?.[lang]?.[key]) && h("small", { className: "dp-note" }, skin.speech[lang][key].join(" · ")),
         example === key && h(
           "div",
           { className: "dp-example", role: "status", lang },
-          h(Bubble, { text: custom(key).trim() || preset(skin, key, lang) })
+          h(Bubble, { text: custom(key).trim().split("\n")[0] || preset(skin, key, lang) })
         )
       );
     }
@@ -2798,7 +2824,7 @@ var deskPet = (() => {
     const [include, setInclude] = React.useState(false);
     const custom = !pack && Object.keys(settings.lines).some((k) => k.startsWith(skin.id + ":"));
     const speech = custom && include ? localSpeech(skin, settings.lines) : skin.speech || {};
-    const previous = target || catalog.find((item) => item.id === skin.id);
+    const previous = target;
     const original = previous || skin;
     const [fields, setFields] = React.useState(() => ({
       id: original.id,
@@ -2814,6 +2840,7 @@ var deskPet = (() => {
       version: previous ? nextVersion(previous.version) : skin.version || "1.0.0",
       rightsConfirmed: false
     }));
+    const [review, setReview] = React.useState(false);
     const [confirm, setConfirm] = React.useState(false);
     const [busy, setBusy] = React.useState(false);
     const [message, setMessage] = React.useState("");
@@ -2831,17 +2858,21 @@ var deskPet = (() => {
         "label",
         { key },
         key === "id" ? "ID" : t("sub." + key),
-        h("input", {
+        h(key.startsWith("desc") ? "textarea" : "input", {
           "data-submission": key,
+          readOnly: key === "id" && !!previous,
           value: fields[key],
           maxLength,
-          type: "text",
+          rows: 3,
           onChange: (e) => change(key, e.target.value)
         })
       );
     }
     async function send(publish) {
       if (busy) return;
+      if (!previous && catalog.some((item) => item.id === fields.id.trim())) return setMessage("sub.conflict");
+      if (previous && previous.github?.toLowerCase() !== name.toLowerCase()) return setMessage("sub.owner");
+      if (previous && fields.version.trim().localeCompare(previous.version, "en", { numeric: true }) <= 0) return setMessage("sub.badVersion");
       if (!valid || !fields.rightsConfirmed || ["author", "zh", "en", "descZh", "descEn", "license"].some((k) => !fields[k].trim()))
         return setMessage("sub.invalid");
       if (publish && !confirm) {
@@ -2855,6 +2886,7 @@ var deskPet = (() => {
         const form = new FormData();
         form.append("metadata", JSON.stringify({
           id: fields.id.trim(),
+          update: !!previous,
           localId: skin.id,
           speech,
           github: name,
@@ -2881,6 +2913,7 @@ var deskPet = (() => {
         if (publish) {
           const pr = await res.json();
           if (!Number.isSafeInteger(pr.number)) throw Error();
+          if (pr.existing) setMessage("sub.existing");
           setUrl(home + "/pull/" + pr.number);
         } else {
           const a = document.createElement("a");
@@ -2903,7 +2936,7 @@ var deskPet = (() => {
       h("div", { className: "dp-source" }, preview && h("img", { src: preview, alt: "", width: 68, height: 68 }), t("sub.note")),
       h(
         "div",
-        { className: "dp-maker-meta" },
+        { className: "dp-maker-meta", hidden: review },
         field("id", 48),
         field("version", 32),
         field("zh", 48),
@@ -2916,57 +2949,75 @@ var deskPet = (() => {
         h("label", null, t("sub.category"), selector(t("sub.category"), categories, fields.category, (v) => change("category", v), (k) => t("skin." + k), "submit-category")),
         field("tags", 126)
       ),
-      custom && h("label", { className: "dp-consent" }, h("input", {
-        type: "checkbox",
-        "data-action": "include-lines",
-        checked: include,
-        onChange: (e) => {
-          setInclude(e.target.checked);
-          setConfirm(false);
-          setUrl("");
-          setMessage("");
-        }
-      }), t("sub.include")),
-      h(
-        "details",
+      !review && h("button", { type: "button", "data-action": "review-submission", onClick: () => setReview(true) }, t("sub.next")),
+      review && h(
+        "div",
         null,
-        h("summary", null, t("sub.lines")),
-        Object.keys(speech).length ? Object.entries(speech).map(([lang, lines]) => h(
-          "div",
-          { key: lang, lang },
-          Object.entries(lines).map(([key, line]) => h("div", { key }, lang + " · " + key + " — " + line))
-        )) : t("sub.noLines")
+        h("strong", null, fields.id + " · " + fields.version + " · @" + name),
+        h("p", null, fields.zh + " / " + fields.en),
+        h("p", null, fields.descZh),
+        h("p", null, fields.descEn),
+        h("p", null, fields.author + " · " + fields.license + " · " + t("skin." + fields.category) + " · " + fields.tags),
+        h("button", { type: "button", onClick: () => {
+          setReview(false);
+          change("rightsConfirmed", false);
+        } }, t("sub.edit"))
       ),
-      h("label", { className: "dp-consent" }, h("input", {
-        type: "checkbox",
-        checked: fields.rightsConfirmed,
-        onChange: (e) => change("rightsConfirmed", e.target.checked)
-      }), t("sub.rights")),
-      confirm && h("strong", null, t("sub.public", { user: name })),
       h(
         "div",
-        { className: "dp-actions" },
-        !url && h(
-          "button",
-          { type: "button", "data-action": "submit-pr", disabled: !fields.rightsConfirmed, onClick: () => send(true) },
-          t(busy ? "sub.wait" : confirm ? "sub.confirm" : "sub.cliButton")
+        { hidden: !review },
+        custom && h("label", { className: "dp-consent" }, h("input", {
+          type: "checkbox",
+          "data-action": "include-lines",
+          checked: include,
+          onChange: (e) => {
+            setInclude(e.target.checked);
+            setConfirm(false);
+            setUrl("");
+            setMessage("");
+          }
+        }), t("sub.include")),
+        h(
+          "details",
+          { open: include },
+          h("summary", null, t("sub.lines")),
+          Object.keys(speech).length ? Object.entries(speech).map(([lang, lines]) => h(
+            "div",
+            { key: lang, lang },
+            Object.entries(lines).map(([key, line]) => h("div", { key }, lang + " · " + key + " — " + [].concat(line).join(" · ")))
+          )) : t("sub.noLines")
         ),
-        confirm ? h("button", { type: "button", onClick: () => setConfirm(false) }, t("sub.cancel")) : h("button", { type: "button", "data-action": "submit-zip", disabled: !fields.rightsConfirmed, onClick: () => send(false) }, t("sub.export")),
-        url && link(url, t("sub.done"))
-      ),
-      message && h("span", { role: "status", className: "dp-note" }, t(message)),
-      h(
-        "details",
-        null,
-        h("summary", null, t("sub.manual")),
-        h("p", null, t("sub.steps")),
-        h("code", null, "skin: " + fields.id + " v" + fields.version),
+        h("label", { className: "dp-consent" }, h("input", {
+          type: "checkbox",
+          checked: fields.rightsConfirmed,
+          onChange: (e) => change("rightsConfirmed", e.target.checked)
+        }), t("sub.rights")),
+        confirm && h("strong", null, t("sub.public", { user: name })),
         h(
           "div",
           { className: "dp-actions" },
-          link(home + "/fork", t("sub.forkLink")),
-          valid && link("https://github.com/" + name + "/dsh-desk-pet-skins/upload/main", t("sub.upload")),
-          valid && link(home + "/compare/main..." + name + ":dsh-desk-pet-skins:main?expand=1&title=" + encodeURIComponent("skin: " + fields.id + " v" + fields.version), t("sub.compare"))
+          !url && h(
+            "button",
+            { type: "button", "data-action": "submit-pr", disabled: !fields.rightsConfirmed, onClick: () => send(true) },
+            t(busy ? "sub.wait" : confirm ? "sub.confirm" : "sub.cliButton")
+          ),
+          confirm ? h("button", { type: "button", onClick: () => setConfirm(false) }, t("sub.cancel")) : h("button", { type: "button", "data-action": "submit-zip", disabled: !fields.rightsConfirmed, onClick: () => send(false) }, t("sub.export")),
+          url && link(url, t("sub.done"))
+        ),
+        message && h("span", { role: "status", className: "dp-note" }, t(message)),
+        h(
+          "details",
+          null,
+          h("summary", null, t("sub.manual")),
+          h("p", null, t("sub.steps")),
+          h("code", null, "skin: " + fields.id + " v" + fields.version),
+          h(
+            "div",
+            { className: "dp-actions" },
+            link(home + "/fork", t("sub.forkLink")),
+            valid && link("https://github.com/" + name + "/dsh-desk-pet-skins/upload/main", t("sub.upload")),
+            valid && link(home + "/compare/main..." + name + ":dsh-desk-pet-skins:main?expand=1&title=" + encodeURIComponent("skin: " + fields.id + " v" + fields.version), t("sub.compare"))
+          )
         )
       )
     );
@@ -3007,7 +3058,7 @@ var deskPet = (() => {
     const match = /^skin: ([a-z0-9_-]+) v(\d+\.\d+\.\d+)$/i.exec(pr.title);
     return match && catalog.some((item) => item.id === match[1] && item.version.localeCompare(match[2], "en", { numeric: true }) >= 0) ? "listed" : "merged";
   }
-  function Contributions({ t, catalog, installed, label }) {
+  function Contributions({ t, catalog, installed, label, create }) {
     const settings = useSnapshot().settings;
     const [account, setAccount] = React.useState(settings.contributor);
     const [history, setHistory] = React.useState(null);
@@ -3068,7 +3119,8 @@ var deskPet = (() => {
         t("sub." + status(pr, catalog))
       )),
       h("p", null, t("sub.choose")),
-      h(
+      !local.length && h("button", { type: "button", onClick: create }, t("sub.start")),
+      local.length > 0 && h(
         "div",
         { className: "dp-actions" },
         selector(t("sub.source"), ["", ...local.map((s) => s.id)], source, setSource, (k) => k ? label(local.find((s) => s.id === k).name) || k : t("sub.source"), "local-source"),
@@ -3083,6 +3135,28 @@ var deskPet = (() => {
       ),
       skin && h(Submission, { key: skin.id + ":" + target?.id + ":" + account, skin, preview: skin.thumbUrl, t, catalog, target, account })
     );
+  }
+
+  // src/client/draft.js
+  var connection;
+  function open() {
+    if (!connection) connection = new Promise((resolve, reject) => {
+      const request = window.indexedDB.open("dsh-desk-pet-maker", 1);
+      request.onupgradeneeded = () => request.result.createObjectStore("draft");
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = request.onblocked = () => reject(Error("storage"));
+    });
+    return connection;
+  }
+  async function draftStore(value) {
+    const db = await open();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction("draft", value === void 0 ? "readonly" : "readwrite");
+      const store2 = tx.objectStore("draft");
+      const request = value === void 0 ? store2.get("current") : value === null ? store2.delete("current") : store2.put(value, "current");
+      tx.oncomplete = () => resolve(request.result);
+      tx.onabort = tx.onerror = () => reject(Error("storage"));
+    });
   }
 
   // image-format.js
@@ -3147,7 +3221,7 @@ var deskPet = (() => {
     if (blob.size > 32 * 1048576) throw Error("skin.limits");
     return blob;
   }
-  async function makeSkinPack({ id, zh, en, personality: personality2, files, speech }) {
+  async function makeSkinPack({ id, zh, en, personality: personality2, files, speech, bindings }) {
     if (!/^[a-z0-9][a-z0-9_-]{0,47}$/.test(id) || /^(whale|whale-hoodie|slime|con|prn|aux|nul|com\d|lpt\d)$/.test(id))
       throw Error("skin.badId");
     if (!files["idle-calm"]) throw Error("maker.need");
@@ -3174,7 +3248,7 @@ var deskPet = (() => {
       version: "1.0.0",
       renderer: "layers",
       preview: poses["idle-calm"].body,
-      motion: { personality: personality2 },
+      motion: normalizeMotion({ personality: personality2, bindings: Object.fromEntries(Object.entries(bindings || {}).filter(([, target]) => Object.hasOwn(poses, target))) }),
       speech: normalizeSpeech(speech),
       poses
     };
@@ -3183,7 +3257,18 @@ var deskPet = (() => {
   }
 
   // src/client/maker.js
+  function storageAvailable() {
+    try {
+      return !!window.indexedDB;
+    } catch {
+      return false;
+    }
+  }
   function SkinMaker({ t, busy, install, catalog }) {
+    const available = storageAvailable();
+    const [ready, setReady] = React.useState(!available);
+    const [status2, setStatus] = React.useState(available ? "draft.loading" : "draft.error");
+    const [reset, setReset] = React.useState(false);
     const [draft, setDraft] = React.useState({});
     const [submission, setSubmission] = React.useState(null);
     const [meta, setMeta] = React.useState({ id: "", zh: "", en: "", personality: "playful" });
@@ -3196,7 +3281,57 @@ var deskPet = (() => {
       for (const url of urls.current) URL.revokeObjectURL(url);
       urls.current.clear();
     }, []);
-    const locked = busy || working;
+    React.useEffect(() => {
+      let alive = true;
+      if (available) draftStore().then((saved) => {
+        if (!alive) return;
+        if (saved) {
+          const restored = {};
+          for (const [key, { file, size }] of Object.entries(saved.art)) {
+            const url = URL.createObjectURL(file);
+            urls.current.add(url);
+            restored[key] = { file, size, url };
+          }
+          setMeta(saved.meta);
+          setArt(restored);
+          setDraft(saved.draft);
+        }
+        setStatus(saved ? "draft.saved" : "");
+        setReady(true);
+      }).catch(() => {
+        if (alive) {
+          setReady(true);
+          setStatus("draft.error");
+        }
+      });
+      return () => {
+        alive = false;
+      };
+    }, []);
+    React.useEffect(() => {
+      if (!ready || !available) return;
+      const items = Object.fromEntries(Object.entries(art).map(([key, { file, size }]) => [key, { file, size }]));
+      const empty = !Object.keys(items).length && !meta.id && !meta.en && !meta.zh && !Object.keys(draft).length && !meta.bindings && meta.personality === "playful";
+      let active = true;
+      draftStore(empty ? null : { meta, draft, art: items }).then(() => {
+        if (active) setStatus(empty ? "" : "draft.saved");
+      }).catch(() => {
+        if (active) setStatus("draft.error");
+      });
+      return () => {
+        active = false;
+      };
+    }, [ready, art, meta, draft]);
+    function clearDraft() {
+      for (const url of urls.current) URL.revokeObjectURL(url);
+      urls.current.clear();
+      setMeta({ id: "", zh: "", en: "", personality: "playful" });
+      setDraft({});
+      setArt({});
+      setReset(false);
+      setError("");
+    }
+    const locked = busy || working || !ready;
     function remove(key) {
       const copy = { ...art };
       URL.revokeObjectURL(copy[key].url);
@@ -3257,6 +3392,17 @@ var deskPet = (() => {
       h("p", { className: "dp-note" }, t("maker.hint")),
       h(
         "div",
+        { className: "dp-head" },
+        h("span", { className: "dp-note", role: "status" }, status2 && t(status2)),
+        h(
+          "button",
+          { type: "button", disabled: locked, "data-action": "clear-draft", onClick: () => reset ? clearDraft() : setReset(true) },
+          t(reset ? "draft.sure" : "draft.clear")
+        ),
+        reset && h("button", { type: "button", onClick: () => setReset(false) }, t("sub.cancel"))
+      ),
+      h(
+        "div",
         { className: "dp-maker-meta" },
         ["id", "zh", "en"].map((key) => h(
           "label",
@@ -3311,7 +3457,29 @@ var deskPet = (() => {
           }, "×")
         );
       })),
-      h(LineEditor, { skin: { id: "", motion: { personality: meta.personality } }, name: meta.zh || meta.en || meta.id || t("maker.title"), draft, onEdit: setDraft, t }),
+      h(
+        "details",
+        { className: "dp-bindings" },
+        h("summary", null, t("bind.title")),
+        h("p", { className: "dp-note" }, t("bind.hint")),
+        h("div", { className: "dp-maker-meta" }, poseKeys.map((key) => h(
+          "label",
+          { key },
+          t("pose." + key),
+          h(
+            "select",
+            {
+              value: art[meta.bindings?.[key]] ? meta.bindings[key] : "",
+              disabled: locked,
+              "data-bind": key,
+              onChange: (e) => setMeta({ ...meta, bindings: { ...meta.bindings, [key]: e.target.value } })
+            },
+            h("option", { value: "" }, t("bind.default")),
+            poseKeys.filter((k) => k !== key && art[k]).map((k) => h("option", { key: k, value: k }, t("pose." + k)))
+          )
+        )))
+      ),
+      ready && h(LineEditor, { skin: { id: "", motion: { personality: meta.personality } }, name: meta.zh || meta.en || meta.id || t("maker.title"), draft, onEdit: setDraft, t }),
       h(
         "div",
         { className: "dp-actions" },
@@ -3349,7 +3517,7 @@ var deskPet = (() => {
 .dpet-settings .dp-maker {padding:12px;border:1px solid var(--rule);border-radius:12px;font-size:13px}
 .dpet-settings .dp-maker summary {cursor:pointer;color:var(--accent);font-weight:600}
 .dpet-settings .dp-maker-meta,.dpet-settings .dp-maker-grid {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
-.dpet-settings .dp-maker-meta :is(select,input) {display:block;width:100%;margin-top:4px;padding:6px;color:inherit;background:var(--surface);border:1px solid var(--rule);border-radius:6px}
+.dpet-settings .dp-maker-meta :is(select,input,textarea) {display:block;width:100%;margin-top:4px;padding:6px;color:inherit;background:var(--surface);border:1px solid var(--rule);border-radius:6px}
 .dpet-settings .dp-maker-grid {grid-template-columns:repeat(4,minmax(0,1fr));margin-top:12px}
 .dpet-settings .dp-maker-grid>div {position:relative}
 .dpet-settings .dp-maker-grid button:first-child {width:100%;flex-direction:column;padding:6px 2px}
@@ -3359,7 +3527,7 @@ var deskPet = (() => {
 .dpet-settings .dp-lines summary {cursor:pointer;color:var(--accent);font-weight:500}
 .dpet-settings .dp-lines .dp-head {margin-top:12px}
 .dpet-settings .dp-line {display:grid;grid-template-columns:minmax(54px,20%) 1fr auto;gap:6px;align-items:center;margin:6px 0}
-.dpet-settings .dp-line input,.dpet-settings .dp-lines select {min-width:0;padding:6px 8px;border-radius:7px;color:inherit;background:var(--surface);border:1px solid var(--rule);font:inherit}
+.dpet-settings .dp-line :is(input,textarea),.dpet-settings .dp-lines select {min-width:0;padding:6px 8px;border-radius:7px;color:inherit;background:var(--surface);border:1px solid var(--rule);font:inherit}
 .dpet-settings .dp-line input::placeholder {color:var(--muted);opacity:1}
 .dpet-settings .dp-line button {padding:3px 7px}
 .dpet-settings .dp-line label {font-size:12px;overflow-wrap:anywhere}
@@ -3410,7 +3578,7 @@ var deskPet = (() => {
 .dpet-settings .dp-tabs {display:flex;gap:3px;background:var(--soft);padding:3px;border-radius:10px;flex-wrap:wrap}
 .dpet-settings .dp-tabs button {flex:auto;border:none;color:var(--muted);min-height:29px;padding:4px 9px;border-radius:7px}
 .dpet-settings .dp-tabs button[aria-pressed="true"] {color:var(--accent);background:var(--surface);font-weight:600;box-shadow:0 1px 4px #101c3c1a}
-.dpet-settings .dp-cards {display:grid;grid-template-columns:repeat(auto-fill,minmax(min(111px,100%),1fr));gap:10px}
+.dpet-settings .dp-cards {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(111px,100%),1fr));gap:10px}
 .dpet-settings .dp-card {position:relative;display:flex;flex-direction:column;align-items:center;justify-content:space-between;
   gap:4px;min-width:0;border:1px solid var(--rule);border-radius:12px;padding:10px 5px 9px;text-align:center}
 .dpet-settings .dp-card[data-skin-active="true"] {border-color:var(--blue);box-shadow:inset 0 0 0 .5px var(--blue);background:var(--tint)}
@@ -3436,6 +3604,20 @@ var deskPet = (() => {
 .dpet-settings [data-catalog-skin] {padding-inline:10px;overflow-wrap:anywhere}
 .dpet-settings .dp-cards:has([data-catalog-skin]) {grid-template-columns:repeat(auto-fill,minmax(min(155px,100%),1fr))}
 .dpet-settings summary {cursor:pointer}
+.dpet-settings [hidden] {display:none!important}
+.dpet-settings textarea {font:inherit;resize:vertical;max-width:100%;min-width:0}
+.dpet-settings .dp-detail {display:grid;gap:10px;min-width:0;padding:14px;border:1px solid var(--rule);border-radius:12px;font-size:13px}
+.dpet-settings .dp-detail>.dp-lines {margin:0}
+.dpet-settings .dp-detail>.dp-actions {margin:0}
+.dpet-settings .dp-bindings {margin:14px 0}
+.dpet-settings .dp-store-info {font-size:12px;overflow-wrap:anywhere}
+.dpet-settings .dp-store-info a {display:block;margin:5px 0}
+.dpet-settings .dp-submit {overflow-wrap:anywhere;font-size:13px}
+.dpet-settings .dp-submit .dp-actions {margin-bottom:10px}
+.dpet-settings .dp-submit .dp-consent {margin:10px 0}
+@container (max-width:410px){
+  .dpet-settings .dp-submit .dp-maker-meta {grid-template-columns:minmax(0,1fr)}
+}
 @container (max-width:410px){
   .dpet-settings .dp-maker-grid {grid-template-columns:repeat(2,minmax(0,1fr))}
 }
@@ -3470,7 +3652,8 @@ var deskPet = (() => {
       if (alternative && defined(alternative)) return t("pose." + alternative);
       return defined("idle-calm") ? t("pose.idle-calm") : t("skin.slime");
     };
-    const clip = skin.motion?.strips?.[defined(pose) ? pose : actions[pose].fallback];
+    const actual = resolvePose(skin, pose, store.get().settings.defaultActions?.[skin.id]);
+    const clip = skin.motion?.strips?.[actual];
     const frameIndex = frame?.skin === skin.id && frame.pose === pose && clip && frame.index < clip.frames ? frame.index : null;
     function scrub(index) {
       setFrame({ skin: skin.id, pose, index });
@@ -3551,6 +3734,7 @@ var deskPet = (() => {
           ),
           h("span", { role: "status" }, poseKeys.indexOf(pose) + 1 + " / " + poseKeys.length + " · " + pose),
           h("span", { "data-action": "trigger-hint" }, t("trigger." + pose)),
+          actual && actual !== pose && actual === skin.motion?.bindings?.[pose] && h("span", null, t("bind.show") + " · " + t("pose." + actual)),
           clip && h(
             "label",
             { className: "dp-size" },
@@ -3592,7 +3776,7 @@ var deskPet = (() => {
               onClick: () => setCompare(!compare)
             }, t("preview.all"))
           ),
-          layerSkin && !skin.poses?.[pose]?.body && h("span", null, t("preview.fallback") + " " + fallbackName(pose))
+          layerSkin && !skin.poses?.[pose]?.body && actual !== skin.motion?.bindings?.[pose] && h("span", null, t("preview.fallback") + " " + fallbackName(pose))
         ),
         compare && h(
           "div",
@@ -3846,7 +4030,7 @@ var deskPet = (() => {
     var cursor = null;
     var fallback = false;
     var handledLocally = /* @__PURE__ */ new Map();
-    function connection(offline) {
+    function connection2(offline) {
       fallback = offline;
       store.put({ notifyOffline: offline });
     }
@@ -3871,7 +4055,7 @@ var deskPet = (() => {
       if (next === enabled) return;
       enabled = next;
       generation++;
-      connection(false);
+      connection2(false);
       cursor = null;
       handledLocally.clear();
       inFlight = false;
@@ -3912,8 +4096,8 @@ var deskPet = (() => {
         return resp.json();
       }).then(function(data) {
         if (stopped || requestGeneration !== generation) return;
-        if (!data || data.ready === false || !Number.isFinite(data.seq) || !Array.isArray(data.events)) return connection(true);
-        connection(false);
+        if (!data || data.ready === false || !Number.isFinite(data.seq) || !Array.isArray(data.events)) return connection2(true);
+        connection2(false);
         var firstSync = cursor === null;
         cursor = data.seq;
         if (firstSync) return;
@@ -3927,7 +4111,7 @@ var deskPet = (() => {
           handleEvent(ev);
         }
       }).catch(function() {
-        if (!stopped && requestGeneration === generation) connection(true);
+        if (!stopped && requestGeneration === generation) connection2(true);
       }).then(function() {
         if (requestGeneration === generation) inFlight = false;
       });
@@ -4036,6 +4220,7 @@ var deskPet = (() => {
     const settings = useSnapshot().settings;
     const favorites = settings.favorites;
     const [category, setCategory] = React.useState("category");
+    const [sheet, setSheet] = React.useState("");
     const [tag, setTag] = React.useState("");
     const [order, setOrder] = React.useState("featured");
     const tags = [...new Set(catalog.flatMap((item) => item.tags || []))];
@@ -4183,14 +4368,31 @@ var deskPet = (() => {
             ))
           );
         })),
-        h(PosePreview, { current: props.current, t, skins: installed.map((skin2) => ({ ...skin2, label: skinText(skin2.name) })) }),
-        skin && h(LineEditor, { key: skin.id, skin, name: skinText(skin.name) || skin.id, settings, t, tools: props.tools }),
-        local && h(PersonalExport, { key: "export-" + skin.id, skin, t, settings }),
-        local && h(
-          "details",
-          { key: "submit-" + skin.id },
-          h("summary", null, t("sub.open") + " · " + skinText(skin.name)),
-          h(Submission, { skin, preview: skin.thumbUrl, t, catalog, account: settings.contributor })
+        skin && h(
+          "section",
+          { className: "dp-detail" },
+          h("strong", null, skinText(skin.name) || skin.id),
+          skin.motion && (skin.motion.bindings || skin.motion.pastimes) && h(
+            "label",
+            { className: "dp-toggle" },
+            t("bind.useDefault"),
+            h("input", {
+              type: "checkbox",
+              role: "switch",
+              "data-action": "default-actions",
+              checked: !!settings.defaultActions[skin.id],
+              onChange: (e) => writeSettings({ defaultActions: { ...settings.defaultActions, [skin.id]: e.target.checked } })
+            })
+          ),
+          h(PosePreview, { current: props.current, t, skins: installed.map((skin2) => ({ ...skin2, label: skinText(skin2.name) })) }),
+          skin && h(LineEditor, { key: skin.id, skin, name: skinText(skin.name) || skin.id, settings, t, tools: props.tools }),
+          local && h(PersonalExport, { key: "export-" + skin.id, skin, t, settings }),
+          local && h(
+            "details",
+            { key: "submit-" + skin.id },
+            h("summary", null, t("sub.open") + " · " + skinText(skin.name)),
+            h(Submission, { skin, preview: skin.thumbUrl, t, catalog, account: settings.contributor })
+          )
         )
       );
     }
@@ -4227,13 +4429,13 @@ var deskPet = (() => {
             ))
           )
         ),
-        h(
+        h("details", { className: "dp-community" }, h("summary", null, t("skin.advanced") + (tag || category !== "category" || order !== "featured" ? " •" : "")), h(
           "div",
-          { className: "dp-actions dp-community" },
+          { className: "dp-actions" },
           selector(t("skin.category"), ["category", ...categories], category, setCategory, (k) => t("skin." + k), "store-category"),
           selector(t("skin.filterTag"), ["", ...tags], tag, setTag, (k) => k || t("skin.filterTag"), "store-tag"),
           selector(t("skin.order"), ["featured", "byName", "newest"], order, setOrder, (k) => t("skin." + k), "store-order")
-        ),
+        )),
         !visible.length && !busy && h(
           "div",
           { style: ROW, role: "status" },
@@ -4244,6 +4446,23 @@ var deskPet = (() => {
             setTag("");
             setCategory("category");
           })
+        ),
+        sheet && visible.some((s) => s.id === sheet) && h(
+          "section",
+          { className: "dp-detail" },
+          h(
+            "div",
+            { className: "dp-head" },
+            h("strong", null, skinText(catalog.find((s) => s.id === sheet).name)),
+            h("button", { type: "button", onClick: () => setSheet("") }, t("preview.close"))
+          ),
+          h("img", {
+            style: { width: "100%", height: "auto", borderRadius: 8 },
+            alt: t("preview.all"),
+            referrerPolicy: "no-referrer",
+            src: "https://raw.githubusercontent.com/caticat/dsh-desk-pet-skins/main/previews/" + sheet + "-16.png"
+          }),
+          link("https://github.com/caticat/dsh-desk-pet-skins/blob/main/previews/" + sheet + "-16.png", t("skin.sheet"))
         ),
         h("div", { className: "dp-cards" }, visible.map(function(item) {
           var exists = byId.get(item.id);
@@ -4267,9 +4486,21 @@ var deskPet = (() => {
             preview(item, mountPath(item.preview)),
             h("span", { style: nameStyle }, skinText(item.name)),
             item.github && link("https://github.com/" + item.github, t("skin.author", { author: item.author || item.github })),
-            h("span", { className: "dp-note" }, skinText(item.description)),
-            item.tags?.length > 0 && h("span", { className: "dp-tags" }, item.tags.map((tag2) => "#" + tag2).join(" ")),
-            item.license && link("https://github.com/caticat/dsh-desk-pet-skins/tree/" + (item.revision || "main") + "/" + item.id, item.license),
+            h(
+              "details",
+              { className: "dp-store-info" },
+              h("summary", null, t("skin.more")),
+              h("span", { className: "dp-note" }, skinText(item.description)),
+              !!item.poseCount && h("span", { className: "dp-note" }, t("skin.count", item)),
+              h("button", {
+                type: "button",
+                "data-action": "view-sheet",
+                "aria-pressed": sheet === item.id,
+                onClick: () => setSheet(sheet === item.id ? "" : item.id)
+              }, t(sheet === item.id ? "preview.close" : "preview.all")),
+              item.tags?.length > 0 && h("span", { className: "dp-tags" }, item.tags.map((tag2) => "#" + tag2).join(" ")),
+              item.license && link("https://github.com/caticat/dsh-desk-pet-skins/tree/" + (item.revision || "main") + "/" + item.id, item.license)
+            ),
             item.version ? h(
               "span",
               { style: SECONDARY },
@@ -4327,32 +4558,41 @@ var deskPet = (() => {
       return h(
         "div",
         { style: STACK },
-        h("div", { style: ROW }, picker("image"), h("span", { style: SECONDARY }, t("skin.single"))),
-        h("div", { style: PRIMARY }, t("skin.pack")),
-        h("div", { style: SECONDARY }, t("skin.importHint")),
-        h(
-          "div",
-          { style: Object.assign({}, ROW, { flexWrap: "wrap" }) },
-          picker("folder"),
-          picker("zip"),
-          h("a", { href: routeBase() + "/skins/template.zip", download: "my-pet.zip", style: { fontSize: "12px" } }, t("skin.template"))
-        ),
         h(
           "details",
-          { style: SECONDARY },
-          h("summary", { style: { cursor: "pointer" } }, t("skin.guide")),
+          { className: "dp-maker", open: true },
+          h("summary", null, t("import.existing")),
           h(
             "div",
-            { style: Object.assign({}, STACK, { padding: "8px 0", lineHeight: 1.6 }) },
-            t("skin.steps"),
-            h("strong", null, t("skin.required")),
-            guide(required),
-            h("strong", null, t("skin.optional")),
-            guide(optionalPoses),
-            h("code", { style: { overflowWrap: "anywhere" } }, '"reading": { "body": "reading.png" }')
+            { style: { ...STACK, marginTop: 12 } },
+            h("div", { style: ROW }, picker("image"), h("span", { style: SECONDARY }, t("skin.single"))),
+            h("div", { style: PRIMARY }, t("skin.pack")),
+            h("div", { style: SECONDARY }, t("skin.importHint")),
+            h(
+              "div",
+              { style: Object.assign({}, ROW, { flexWrap: "wrap" }) },
+              picker("folder"),
+              picker("zip"),
+              h("a", { href: routeBase() + "/skins/template.zip", download: "my-pet.zip", style: { fontSize: "12px" } }, t("skin.template"))
+            ),
+            h(
+              "details",
+              { style: SECONDARY },
+              h("summary", { style: { cursor: "pointer" } }, t("skin.guide")),
+              h(
+                "div",
+                { style: Object.assign({}, STACK, { padding: "8px 0", lineHeight: 1.6 }) },
+                t("skin.steps"),
+                h("strong", null, t("skin.required")),
+                guide(required),
+                h("strong", null, t("skin.optional")),
+                guide(optionalPoses),
+                h("code", { style: { overflowWrap: "anywhere" } }, '"reading": { "body": "reading.png" }')
+              )
+            ),
+            h("span", { style: SECONDARY }, t("skin.limits"))
           )
         ),
-        h("span", { style: SECONDARY }, t("skin.limits")),
         h(SkinMaker, { t, catalog, busy, install: (zip2) => run(importSkin([zip2], "zip"), "skin.imported", true) }),
         snapshot.busy ? h("span", { style: SECONDARY }, t("skin.importing")) : null
       );
@@ -4386,7 +4626,7 @@ var deskPet = (() => {
           () => show(tab[0], true)
         )
       ),
-      tab[0] === "preferences" ? null : tab[0] === "installed" ? installedPanel() : tab[0] === "store" ? storePanel() : tab[0] === "mine" ? h(Contributions, { t, catalog, installed, label: skinText }) : importPanel(),
+      tab[0] === "preferences" ? null : tab[0] === "installed" ? installedPanel() : tab[0] === "store" ? storePanel() : tab[0] === "mine" ? h(Contributions, { t, catalog, installed, label: skinText, create: () => show("import", false) }) : importPanel(),
       tab[0] !== "preferences" && snapshot.error ? h("span", { style: SECONDARY }, t("skin.offline")) : null,
       notice[0] ? h("span", { role: "status", style: SECONDARY }, notice[0]) : null
     );
@@ -4616,11 +4856,32 @@ var deskPet = (() => {
   // src/client/locale.js
   var NS = "dsh-desk-pet";
   var EN = {
+    "draft.loading": "Loading draft…",
+    "draft.saved": "Draft saved in this browser",
+    "draft.error": "Local storage unavailable. Export before leaving.",
+    "draft.clear": "Clear draft",
+    "draft.sure": "Confirm clear",
+    "bind.title": "Action mapping",
+    "bind.hint": "Choose an uploaded pose for each event. Default uses the original pose or its fallback.",
+    "bind.default": "Default",
+    "bind.useDefault": "Use default actions and idle routine",
+    "bind.show": "Plays",
+    "import.existing": "Import existing skin",
+    "skin.advanced": "Filters and sorting",
+    "skin.more": "Skin details",
+    "skin.sheet": "Open full size on GitHub",
+    "skin.count": "{poseCount} poses · {stripCount} clips",
+    "sub.conflict": "ID already in use or missing. Use My submissions for updates.",
+    "sub.branch": "Branch changed. Review your existing GitHub branch before retrying.",
+    "sub.existing": "Found your existing PR. No duplicate created.",
+    "sub.next": "Next · Review and submit",
+    "sub.edit": "Edit details",
+    "sub.start": "Import or create a skin",
     "sub.personal": "Export local ZIP with my lines",
     "sub.include": "Include my private line edits in this public submission",
     "sub.lines": "Review public lines",
     "sub.noLines": "No custom lines. Uses personality defaults.",
-    "lines.packHint": "Lines entered here are included in ZIPs and public submissions. Leave blank for personality defaults. Up to 32 characters.",
+    "lines.packHint": "Lines entered here are included in ZIPs and public submissions. One line per variant, up to 5 lines of 32 characters.",
     "skin.mine": "My submissions",
     "skin.favorites": "Favorites",
     "skin.byName": "Name",
@@ -4692,7 +4953,7 @@ var deskPet = (() => {
     "sub.categoryLabel": "Category",
     "maker.format": "The image format does not match its extension. Save it as PNG, WebP or GIF.",
     "maker.title": "Create a skin",
-    "maker.hint": "Start with Calm. Other required poses reuse it until you add artwork. Use square images of the same size. Export before leaving this tab.",
+    "maker.hint": "Start with Calm. Other required poses reuse it until you add artwork. Use square images of the same size. Drafts are stored locally when supported.",
     "maker.need": "Add a Calm image first.",
     "maker.canvas": "Choose a valid square image matching the other poses.",
     "maker.export": "Export ZIP",
@@ -4807,7 +5068,7 @@ var deskPet = (() => {
     "skin.importHint": "Choose a folder with manifest.json and artwork at its root, or a ZIP with one skin. Select it under Installed to use it.",
     "skin.template": "Download sample ZIP",
     "skin.guide": "How to create a skin · files and pose keys",
-    "skin.steps": "Unzip the sample and replace its images. Edit name and id in manifest.json. Use a unique ID of 1–48 lowercase letters or digits, with - or _ allowed after the first character. Use matching square transparent images.",
+    "skin.steps": "Unzip the sample. Replace its square layers and horizontal strips. Edit name and id in manifest.json. Use a unique ID of 1–48 lowercase letters or digits, with - or _ allowed after the first character. Use matching square transparent images.",
     "skin.required": "9 required keys · images can be shared",
     "skin.optional": "7 optional keys · add entries to poses as shown below",
     "skin.limits": "PNG, WebP or GIF. Up to 4 MiB each and 32 MiB total. Copied to the DSH host without overwriting existing IDs.",
@@ -4858,11 +5119,32 @@ var deskPet = (() => {
     "section.title": "Desk Pet"
   };
   var ZH = {
+    "draft.loading": "正在恢复草稿…",
+    "draft.saved": "草稿已保存在当前浏览器",
+    "draft.error": "草稿无法保存，请在离开前导出。",
+    "draft.clear": "清空草稿",
+    "draft.sure": "确认清空",
+    "bind.title": "动作映射",
+    "bind.hint": "为触发场景选择已上传的姿态。默认使用同名姿态，缺少时自动回退。",
+    "bind.default": "默认动作",
+    "bind.useDefault": "使用默认动作和空闲活动",
+    "bind.show": "实际播放",
+    "import.existing": "导入已有皮肤",
+    "skin.advanced": "更多筛选与排序",
+    "skin.more": "皮肤详情",
+    "skin.sheet": "在 GitHub 打开原图",
+    "skin.count": "{poseCount} 个姿态 · {stripCount} 组逐帧动画",
+    "sub.conflict": "ID 已被占用或原皮肤不存在。更新请在「我的投稿」选择原皮肤。",
+    "sub.branch": "已有分支内容或基线已变化，请先在 GitHub 核对。",
+    "sub.existing": "已找到相同投稿，未重复创建。",
+    "sub.next": "下一步 · 核对并投稿",
+    "sub.edit": "返回编辑",
+    "sub.start": "去导入或制作皮肤",
     "sub.personal": "导出个人 ZIP（含我的台词）",
     "sub.include": "将我的本机台词修改一起公开投稿",
     "sub.lines": "预览将公开的台词",
     "sub.noLines": "没有附加台词，使用性格预设。",
-    "lines.packHint": "这里填写的台词将随 ZIP 和公开投稿一起分发。每句最多 32 个字符，留空使用性格预设。",
+    "lines.packHint": "这里填写的台词将随 ZIP 和公开投稿一起分发。每行一句，每个场景最多 5 句，每句最多 32 个字符。",
     "skin.mine": "我的投稿",
     "skin.favorites": "已收藏",
     "skin.byName": "按名称",
@@ -4934,7 +5216,7 @@ var deskPet = (() => {
     "sub.categoryLabel": "分类",
     "maker.format": "图片实际格式与扩展名不符，请重新保存为 PNG、WebP 或 GIF。",
     "maker.title": "制作皮肤",
-    "maker.hint": "先添加悠闲图，其他必需姿态可复用。图片需为同尺寸正方形。离开本页前请导出草稿。",
+    "maker.hint": "先添加悠闲图，其他必需姿态可复用。图片需为同尺寸正方形。支持在本机自动保存草稿。",
     "maker.need": "请先添加悠闲图片。",
     "maker.canvas": "请选择有效的正方形图片，尺寸需与其他姿态相同。",
     "maker.export": "导出 ZIP",
@@ -5049,9 +5331,9 @@ var deskPet = (() => {
     "skin.importHint": "选择直接包含 manifest.json 和图片的文件夹，或包含一套皮肤的 ZIP。导入后在「已安装」里点击启用。",
     "skin.template": "下载示例 ZIP",
     "skin.guide": "如何制作皮肤？查看文件要求和动作名称",
-    "skin.steps": "解压示例，按原文件名替换图片。在 manifest.json 中修改显示名 name 和唯一标识 id（1–48 位小写字母或数字，可在首位后使用 - 和 _）。建议用同尺寸的透明方图。",
+    "skin.steps": "解压示例，按原文件名替换图片。在 manifest.json 中修改显示名 name 和唯一标识 id（1–48 位小写字母或数字，可在首位后使用 - 和 _）。图层使用同尺寸透明方图，逐帧动画使用横向帧条。",
     "skin.required": "必填 9 项 · 多个动作可共用一张图",
-    "skin.optional": "选填 7 项 · 在 poses 中按下方示例添加",
+    "skin.optional": "选填 7 项 · 示例包已包含所有姿态",
     "skin.limits": "PNG、WebP 或 GIF，每张 ≤ 4 MiB，整套 ≤ 32 MiB。文件复制到 DSH 主机，已有 ID 不会被覆盖。",
     "skin.missing": "清单缺少动作或 body 图片路径",
     "skin.missingImage": "找不到图片，请核对文件名和路径",

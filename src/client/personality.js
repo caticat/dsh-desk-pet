@@ -1,3 +1,4 @@
+import { chooseLine } from '../../actions.js'
 import { store } from './state.js'
 import { React, h, services } from './runtime.js'
 
@@ -34,11 +35,12 @@ export function usePastime(skin, enabled, session, ref, accent, animated) {
   const [activity, setActivity] = React.useState(null)
   const previous = React.useRef(null)
   const profile = personality(skin)
+  const standard = store.get().settings.defaultActions?.[skin?.id]
   React.useEffect(() => {
     setActivity(null)
     if (!enabled || !skin || !window.setTimeout) return
     const defaults = skin.id === 'slime' ? ['stretch', 'peek'] : profile.choices
-    const choices = (skin.motion?.pastimes || defaults).filter(key =>
+    const choices = (standard ? defaults : skin.motion?.pastimes || defaults).filter(key =>
       animated && (key === 'peek' || key === 'stretch') || skin.poses?.[key]?.body)
     if (!choices.length) return
     let start, end, animation
@@ -70,20 +72,24 @@ export function usePastime(skin, enabled, session, ref, accent, animated) {
       window.removeEventListener('keydown', reset)
       window.removeEventListener('pointerdown', reset, true)
     }
-  }, [enabled, skin, session, animated, profile])
+  }, [enabled, skin, session, animated, profile, standard])
   return enabled && activity?.skin === skin && activity?.session === session ? activity.key : null
 }
 
 export function preset(skin, event, lang) {
-  if (skin?.speech?.[lang]?.[event]) return skin.speech[lang][event]
+  if (skin?.speech?.[lang]?.[event]) return [].concat(skin.speech[lang][event])[0]
   if (lang === 'en') return voices[profileName(skin)][event] || english[event]
   return personality(skin).phrases[event] || common[event]
 }
 
+const recent = new Map()
 function phrase(skin, event) {
   const lang = services.language()
   const settings = store.get().settings
-  return settings.lines[settings.skin + ':' + lang + ':' + event]?.trim() || preset(skin, event, lang)
+  const key = settings.skin + ':' + lang + ':' + event
+  const line = settings.lines[key]?.trim() || chooseLine(skin?.speech?.[lang]?.[event],recent.get(key)) || preset(skin,event,lang)
+  recent.set(key,line)
+  return line
 }
 
 export function Bubble({ text, style }) {

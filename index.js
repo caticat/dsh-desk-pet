@@ -282,8 +282,110 @@ async function bundledSkins() {
     installed: true,
     renderer: 'slime',
     speech: {
-      zh: { hello:'咕噜～冒个泡！', petted:'软弹弹～', celebrating:'噗啵！完成啦！' },
-      en: { hello:'Bloop! Here I am!', petted:'Squish!', celebrating:'Pop! All done!' },
+      "zh": {
+        "hello": [
+          "咕噜～冒个泡！",
+          "啵！我来啦！",
+          "一团果冻报到！"
+        ],
+        "petted": [
+          "软弹弹～",
+          "戳一下，弹两下！",
+          "咕叽！"
+        ],
+        "waiting": [
+          "等你戳一下。",
+          "咕噜？",
+          "到你啦！"
+        ],
+        "celebrating": [
+          "噗啵！完成啦！",
+          "弹起来啦！",
+          "咕噜，成功！"
+        ],
+        "error": [
+          "瘪掉了……",
+          "泡泡破了。",
+          "咕，卡住了。"
+        ],
+        "idle-full": [
+          "胖了一圈！",
+          "圆滚滚～",
+          "吃饱了，啵！"
+        ],
+        "reading": [
+          "书页黏住了。",
+          "看图识字中。",
+          "咕，翻一页。"
+        ],
+        "working-calm": [
+          "弹一下，敲一下。",
+          "软软的按键。",
+          "咕叽咕叽。"
+        ],
+        "peek": [
+          "探出一小团。",
+          "啵？",
+          "看见我了吗？"
+        ],
+        "stretch": [
+          "拉长一点～",
+          "弹回来！",
+          "抖一抖。"
+        ]
+      },
+      "en": {
+        "hello": [
+          "Bloop! Here I am!",
+          "Pop! Hello!",
+          "Jelly reporting in!"
+        ],
+        "petted": [
+          "Squish!",
+          "Boing boing!",
+          "Squeak!"
+        ],
+        "waiting": [
+          "Waiting for a tap.",
+          "Bloop?",
+          "Your turn!"
+        ],
+        "celebrating": [
+          "Pop! All done!",
+          "Victory bounce!",
+          "Bloop, success!"
+        ],
+        "error": [
+          "Deflated…",
+          "My bubble popped.",
+          "Oops, stuck."
+        ],
+        "idle-full": [
+          "A little rounder!",
+          "So round!",
+          "Full, bloop!"
+        ],
+        "reading": [
+          "Sticky pages.",
+          "Picture book time.",
+          "Bloop, next page."
+        ],
+        "working-calm": [
+          "Bounce and type.",
+          "Squishy keys.",
+          "Squish squish."
+        ],
+        "peek": [
+          "Peeking out.",
+          "Pop?",
+          "See me?"
+        ],
+        "stretch": [
+          "Stretching out!",
+          "Spring back!",
+          "Jiggle jiggle."
+        ]
+      }
     },
     overhang: 0,
     preview: null,

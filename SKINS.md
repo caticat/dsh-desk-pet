@@ -3,10 +3,10 @@
 ## 在本机制作 / Create locally
 
 1. 打开「本地导入 → 制作皮肤」，填写唯一 ID、中英文名称和性格。添加「悠闲」图片后，其余未指定动作显示半透明的回退预览。点击格子添加对应图片。
-2. 先导出 ZIP，再选择「安装到本机」。草稿只保留到离开当前页签。已存在的 ID 不会被覆盖。安装后在「已安装」中选择角色。
+2. 先导出 ZIP，再选择「安装到本机」。制作器在当前浏览器的 IndexedDB 保存一份草稿，包含原图和台词。存储不可用时请先导出。已存在的 ID 不会被覆盖。安装后在「已安装」中选择角色。
 3. 「动作预览 → 全部姿态对比」检查脸型、眼睛位置、衣服颜色、身体比例与脚底基线。含横排动画条的皮肤可拖动帧滑块检查边缘和接缝。默认动作使用模板不会改变原图片。
 
-Open **Import → Create a skin**. Enter a unique ID, names and personality. Add a Calm image and fill in other poses as desired. Faded previews show fallback artwork. Export the ZIP before switching tabs. **Install locally** uses the same validation as regular ZIP imports and never overwrites another ID. Select the skin under **Installed**. Use **Compare all poses** and the frame slider to check for visual jumps.
+Open **Import → Create a skin**. Enter a unique ID, names and personality. Add a Calm image and fill in other poses as desired. Faded previews show fallback artwork. The browser keeps one draft in IndexedDB. Export a ZIP as a backup. **Install locally** uses the same validation as regular ZIP imports and never overwrites another ID. Select the skin under **Installed**. Use **Compare all poses** and the frame slider to check for visual jumps.
 
 ## 文件约定 / Pack format
 
@@ -56,12 +56,27 @@ The inspector does not install anything. File and dimension checks cannot verify
 ```json
 {
   "speech": {
-    "zh": { "hello": "我来啦！", "petted": "再摸一下～" },
-    "en": { "hello": "Here I am!", "petted": "One more pat!" }
+    "zh": { "hello": ["我来啦！", "你好呀！"], "petted": "再摸一下～" },
+    "en": { "hello": ["Here I am!", "Hello!"], "petted": "One more pat!" }
   }
 }
 ```
 
-Events in order are hello, petted, waiting, celebrating, error, idle-full, reading, working-calm, peek and stretch. Use plain single-line strings of up to 32 UTF-16 units per language and event. Omit unused entries. Local edits override skin lines. Missing entries use personality defaults. The master speech switch controls display. See [community submission](COMMUNITY.md).
+Events in order are hello, petted, waiting, celebrating, error, idle-full, reading, working-calm, peek and stretch. Use a single string or a list of 1–5 distinct strings of up to 32 UTF-16 units per language and event. Omit unused entries. Local edits override skin lines. Missing entries use personality defaults. The master speech switch controls display. See [community submission](COMMUNITY.md).
 
-依次对应问候、摸头、等待确认、完成、出错、饱饱、空闲阅读、轻松输出、探头和伸懒腰。每种语言和场景一条纯文本，可留缺。清空本机修改后回到皮肤台词或性格预设。
+依次对应问候、摸头、等待确认、完成、出错、饱饱、空闲阅读、轻松输出、探头和伸懒腰。每种语言和场景可用单句或 1–5 句纯文本数组，可留缺。清空本机修改后回到皮肤台词或性格预设。
+
+## 皮肤动作映射 / Action mapping
+
+```json
+{
+  "motion": {
+    "bindings": { "compacting": "reading" },
+    "pastimes": ["reading", "idle-full", "working-calm"]
+  }
+}
+```
+
+映射只改变画面，保留原事件优先级和触发逻辑。按顺序选择映射目标、同名姿态、内置回退键和悠闲姿态，始终使用同一皮肤。只映射一次，不递归。空闲活动可选 peek、stretch、idle-full、reading 和 working-calm。开启默认动作后忽略映射和自定义空闲列表，保留该角色的图层、动画条和性格。
+
+Map an event to a pose in the same skin. The player resolves one mapping, then tries the event’s own pose, its fallback and Calm. Default mode ignores bindings and custom pastimes. The event itself and its priority stay unchanged. An example with all 16 poses is in [my-pet.zip](assets/my-pet.zip).

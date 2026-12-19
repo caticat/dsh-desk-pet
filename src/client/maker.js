@@ -1,10 +1,19 @@
+import { draftStore } from './draft.js'
 import { LineEditor } from './line-editor.js'
 import { Submission } from './community.js'
 import { React, h } from './runtime.js'
 import { poseKeys, actions, normalizeSpeech } from '../../actions.js'
 import { makeSkinPack } from '../../skin-pack.js'
 
+function storageAvailable() {
+  try { return !!window.indexedDB } catch { return false }
+}
+
 export function SkinMaker({ t, busy, install, catalog }) {
+  const available = storageAvailable()
+  const [ready,setReady] = React.useState(!available)
+  const [status,setStatus] = React.useState(available ? 'draft.loading' : 'draft.error')
+  const [reset,setReset] = React.useState(false)
   const [draft,setDraft] = React.useState({})
   const [submission,setSubmission] = React.useState(null)
   const [meta, setMeta] = React.useState({ id: '', zh: '', en: '', personality: 'playful' })
@@ -17,7 +26,47 @@ export function SkinMaker({ t, busy, install, catalog }) {
     for (const url of urls.current) URL.revokeObjectURL(url)
     urls.current.clear()
   }, [])
-  const locked = busy || working
+  React.useEffect(()=>{
+    let alive = true
+    if (available) draftStore().then(saved=>{
+      if (!alive) return
+      if (saved) {
+        const restored = {}
+        for (const [key,{file,size}] of Object.entries(saved.art)) {
+          const url = URL.createObjectURL(file)
+          urls.current.add(url)
+          restored[key] = {file,size,url}
+        }
+        setMeta(saved.meta)
+        setArt(restored)
+        setDraft(saved.draft)
+      }
+      setStatus(saved ? 'draft.saved' : '')
+      setReady(true)
+    }).catch(()=>{if(alive){setReady(true);setStatus('draft.error')}})
+    return ()=>{alive=false}
+  },[])
+  React.useEffect(()=>{
+    if (!ready || !available) return
+    const items = Object.fromEntries(Object.entries(art).map(([key,{file,size}])=>[key,{file,size}]))
+    const empty = !Object.keys(items).length && !meta.id && !meta.en && !meta.zh &&
+      !Object.keys(draft).length && !meta.bindings && meta.personality==='playful'
+    let active = true
+    draftStore(empty ? null : {meta,draft,art:items}).then(()=>{
+      if (active) setStatus(empty ? '' : 'draft.saved')
+    }).catch(()=>{if(active)setStatus('draft.error')})
+    return ()=>{active=false}
+  },[ready,art,meta,draft])
+  function clearDraft() {
+    for (const url of urls.current) URL.revokeObjectURL(url)
+    urls.current.clear()
+    setMeta({id:'',zh:'',en:'',personality:'playful'})
+    setDraft({})
+    setArt({})
+    setReset(false)
+    setError('')
+  }
+  const locked = busy || working || !ready
   function remove(key) {
     const copy = { ...art }
     URL.revokeObjectURL(copy[key].url)
@@ -74,6 +123,11 @@ export function SkinMaker({ t, busy, install, catalog }) {
   return h('details', { className: 'dp-maker' },
     h('summary', null, t('maker.title')),
     h('p', { className: 'dp-note' }, t('maker.hint')),
+    h('div',{className:'dp-head'},
+      h('span',{className:'dp-note',role:'status'},status && t(status)),
+      h('button',{type:'button',disabled:locked,'data-action':'clear-draft',onClick:()=>reset ? clearDraft() : setReset(true)},
+        t(reset?'draft.sure':'draft.clear')),
+      reset && h('button',{type:'button',onClick:()=>setReset(false)},t('sub.cancel'))),
     h('div', { className: 'dp-maker-meta' },
       ['id','zh','en'].map(key => h('label', { key }, key === 'id' ? 'ID' : t('maker.' + key),
         h('input', { type: 'text', maxLength: 48, value: meta[key], disabled: locked,
@@ -98,7 +152,14 @@ export function SkinMaker({ t, busy, install, catalog }) {
         art[key] && h('button', { type: 'button', disabled: locked, 'aria-label': t('maker.clear') + ' · ' + title,
           onClick: () => remove(key) }, '×'))
     })),
-    h(LineEditor,{skin:{id:'',motion:{personality:meta.personality}},name:meta.zh || meta.en || meta.id || t('maker.title'),draft,onEdit:setDraft,t}),
+    h('details',{className:'dp-bindings'},h('summary',null,t('bind.title')),
+      h('p',{className:'dp-note'},t('bind.hint')),
+      h('div',{className:'dp-maker-meta'},poseKeys.map(key=>h('label',{key},t('pose.'+key),
+        h('select',{value:art[meta.bindings?.[key]] ? meta.bindings[key] : '',disabled:locked,'data-bind':key,
+          onChange:e=>setMeta({...meta,bindings:{...meta.bindings,[key]:e.target.value}})},
+          h('option',{value:''},t('bind.default')),
+          poseKeys.filter(k=>k!==key && art[k]).map(k=>h('option',{key:k,value:k},t('pose.'+k)))))))),
+    ready && h(LineEditor,{skin:{id:'',motion:{personality:meta.personality}},name:meta.zh || meta.en || meta.id || t('maker.title'),draft,onEdit:setDraft,t}),
     h('div', { className: 'dp-actions' },
       h('button',{type:'button',disabled:locked,'data-action':'maker-submit',onClick:()=>build('submit')},t('sub.open')),
       h('span', null, Object.keys(art).length + ' / 16'),

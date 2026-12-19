@@ -81,7 +81,12 @@ try {
   await handleDeskPetRequest({ url: '/dsh-desk-pet/skins/template.zip', method: 'GET' }, {
     writeHead(status) { assert.equal(status, 200) }, end(bytes) { sample = bytes },
   })
-  assert.equal((await call('/import', sample, 'application/zip')).skin.id, 'my-pet')
+  const template = (await call('/import', sample, 'application/zip')).skin
+  assert.equal(template.id, 'my-pet')
+  assert.equal(Object.keys(template.poses).length,16)
+  assert.equal(template.motion.bindings.compacting,'reading')
+  assert.equal(template.speech.zh.hello.length,3)
+  assert.equal(template.motion.strips.reading.frames,16)
   assert.equal((await folder(local)).skin.fromStore, false)
   await folder(local, 400)
   const custom = await folder({ ...local, id: 'timed', motion: {

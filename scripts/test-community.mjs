@@ -7,10 +7,22 @@ import { join } from 'node:path'
 import { localOrigin, prepareSubmission, submissionRoute, submitPR } from '../community.js'
 import { parseImport } from '../skin-files.js'
 import { makeSkinPack } from '../skin-pack.js'
-import { normalizeSpeech } from '../actions.js'
+import { normalizeMotion, resolvePose, chooseLine, normalizeSpeech } from '../actions.js'
 
 const speech = {zh:{hello:'早安！'},en:{reading:'Page one.'}}
 assert.deepEqual(normalizeSpeech({...speech,xx:{hello:'hidden'},en:{...speech.en,bad:'?',hello:'x'.repeat(33),error:'\n!'}}),speech)
+const variants = normalizeSpeech({zh:{hello:['好','好','再见',false,'','a','b','c','d']}}).zh.hello
+assert.deepEqual(variants,['好','再见','a','b','c'])
+assert.equal(chooseLine(variants,'好',()=>0),'再见')
+assert.equal(chooseLine(['好'],'好'),'好')
+const bindings = {compacting:'reading',petted:'unknown',error:'error'}
+const metaSkin = {poses:{reading:{body:'book'},thinking:{body:'think'},'idle-calm':{body:'calm'}},motion:normalizeMotion({bindings})}
+assert.deepEqual(metaSkin.motion.bindings,{compacting:'reading'})
+assert.equal(resolvePose(metaSkin,'compacting'),'reading')
+assert.equal(resolvePose(metaSkin,'compacting',true),'thinking')
+assert.equal(resolvePose(metaSkin,'petted'),'idle-calm')
+delete metaSkin.poses.reading
+assert.equal(resolvePose(metaSkin,'compacting'),'thinking')
 const image = await readFile(new URL('../icon.png',import.meta.url))
 const archive = await makeSkinPack({id:'demo',zh:'示例',en:'Example',speech,
   files:{'idle-calm':new File([image],'personal.png')}})
@@ -61,8 +73,12 @@ try {
 } finally { await rm(root,{recursive:true,force:true}) }
 
 let old
-let changes
+let changes, existingPR, existingRef, created=0
 async function api(endpoint,data) {
+  if (endpoint.includes('/pulls?')) return existingPR ? [{number:15}] : []
+  if (endpoint.includes('/matching-refs/')) return existingRef ? [{ref:'refs/heads/'+endpoint.split('/').pop(),object:{sha:'saved'}}] : []
+  if (endpoint.endsWith('/commits/saved')) return {tree:{sha:'test'},parents:[{sha:'base'}]}
+  if (endpoint.endsWith('/git/refs')) created++
   if (endpoint==='user') return {login:'alice'}
   if (endpoint.endsWith('/commits/main')) return {sha:'base',commit:{tree:{sha:'tree'}}}
   if (endpoint.includes('recursive')) return {tree:old?[{path:'demo/old.png',type:'blob'}]:[]}
@@ -82,7 +98,16 @@ async function api(endpoint,data) {
 await assert.rejects(submitPR(pack,async()=>({login:'other'})),/login/)
 assert.equal((await submitPR(pack,api)).number,15)
 assert.equal(changes.length,2)
+existingPR = true
+assert.equal((await submitPR(pack,api)).existing,true)
+existingPR = false
+existingRef = true
+await submitPR(pack,api)
+assert.equal(created,1)
+existingRef = false
 old = {github:'Bob',version:'1.0.0'}
+await assert.rejects(submitPR(pack,api),/conflict/)
+pack.update = true
 await assert.rejects(submitPR(pack,api),/owner/)
 old = {github:'Alice',version:'1.0.1'}
 await assert.rejects(submitPR(pack,api),/version/)

@@ -1,4 +1,4 @@
-import { actions, normalizeSpeech, required as BASE_POSES, normalizeMotion } from '../../actions.js'
+import { resolvePose, normalizeSpeech, required as BASE_POSES, normalizeMotion } from '../../actions.js'
 import { React } from './runtime.js'
 import { DEFAULT_SKIN, normalizeSkin, store, writeSettings } from './state.js'
 
@@ -104,7 +104,7 @@ export function layersOf(id, pose) {
   var meta = skinMeta(id)
   var poses = meta && meta.poses
   if (!poses) return null
-  return poses[pose] || poses[actions[pose]?.fallback] || poses['idle-calm'] || null
+  return poses[resolvePose(meta,pose,store.get().settings.defaultActions?.[id])] || null
 }
 
 // The Host reports asset paths rooted at the bare route segment, because the

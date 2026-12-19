@@ -27,7 +27,7 @@ export function Submission({ skin, pack, preview, t, catalog, target, account = 
   const [include,setInclude] = React.useState(false)
   const custom = !pack && Object.keys(settings.lines).some(k=>k.startsWith(skin.id+':'))
   const speech = custom && include ? localSpeech(skin,settings.lines) : skin.speech || {}
-  const previous = target || catalog.find(item => item.id === skin.id)
+  const previous = target
   const original = previous || skin
   const [fields,setFields] = React.useState(() => ({
     id:original.id, github:account || original.github || '', author:original.author || '',
@@ -36,6 +36,7 @@ export function Submission({ skin, pack, preview, t, catalog, target, account = 
     category:original.category || 'other', tags:(original.tags || []).join(', '), license:original.license || '',
     version:previous ? nextVersion(previous.version) : skin.version || '1.0.0', rightsConfirmed:false,
   }))
+  const [review,setReview] = React.useState(false)
   const [confirm,setConfirm] = React.useState(false)
   const [busy,setBusy] = React.useState(false)
   const [message,setMessage] = React.useState('')
@@ -50,11 +51,14 @@ export function Submission({ skin, pack, preview, t, catalog, target, account = 
   }
   function field(key,maxLength) {
     return h('label',{ key },key === 'id' ? 'ID' : t('sub.' + key),
-      h('input',{ 'data-submission':key, value:fields[key], maxLength, type:'text',
+      h(key.startsWith('desc')?'textarea':'input',{ 'data-submission':key, readOnly:key==='id' && !!previous, value:fields[key], maxLength, rows:3,
         onChange:e=>change(key,e.target.value) }))
   }
   async function send(publish) {
     if (busy) return
+    if (!previous && catalog.some(item=>item.id===fields.id.trim())) return setMessage('sub.conflict')
+    if (previous && previous.github?.toLowerCase()!==name.toLowerCase()) return setMessage('sub.owner')
+    if (previous && fields.version.trim().localeCompare(previous.version,'en',{numeric:true})<=0) return setMessage('sub.badVersion')
     if (!valid || !fields.rightsConfirmed || ['author','zh','en','descZh','descEn','license'].some(k=>!fields[k].trim()))
       return setMessage('sub.invalid')
     if (publish && !confirm) { setConfirm(true); return }
@@ -64,7 +68,7 @@ export function Submission({ skin, pack, preview, t, catalog, target, account = 
     try {
       const form = new FormData()
       form.append('metadata',JSON.stringify({
-        id:fields.id.trim(), localId:skin.id, speech, github:name, author:fields.author.trim(),
+        id:fields.id.trim(), update:!!previous, localId:skin.id, speech, github:name, author:fields.author.trim(),
         description:{ zh:fields.descZh.trim(), en:fields.descEn.trim() },
         name:{ zh:fields.zh.trim(),en:fields.en.trim() }, tags:[...new Set(fields.tags.split(/[,，]/).map(v=>v.trim()).filter(Boolean))],
         rightsConfirmed:fields.rightsConfirmed, license:fields.license.trim(), version:fields.version.trim(), category:fields.category,
@@ -81,6 +85,7 @@ export function Submission({ skin, pack, preview, t, catalog, target, account = 
       if (publish) {
         const pr = await res.json()
         if (!Number.isSafeInteger(pr.number)) throw Error()
+        if (pr.existing) setMessage('sub.existing')
         setUrl(home+'/pull/'+pr.number)
       } else {
         const a = document.createElement('a')
@@ -96,15 +101,21 @@ export function Submission({ skin, pack, preview, t, catalog, target, account = 
   return h('fieldset',{ className:'dp-submit',disabled:busy },
     h('legend',null, previous ? t('sub.revision',previous) : t('sub.new')),
     h('div',{className:'dp-source'},preview && h('img',{src:preview,alt:'',width:68,height:68}),t('sub.note')),
-    h('div',{className:'dp-maker-meta'},field('id',48),field('version',32),field('zh',48),field('en',48),
+    h('div',{className:'dp-maker-meta',hidden:review},field('id',48),field('version',32),field('zh',48),field('en',48),
       field('descZh',160),field('descEn',160),field('github',39),field('author',48),field('license',120),
       h('label',null,t('sub.category'),selector(t('sub.category'),categories,fields.category,v=>change('category',v),k=>t('skin.'+k),'submit-category')),
       field('tags',126)),
+    !review && h('button',{type:'button','data-action':'review-submission',onClick:()=>setReview(true)},t('sub.next')),
+    review && h('div',null,h('strong',null,fields.id+' · '+fields.version+' · @'+name),
+      h('p',null,fields.zh+' / '+fields.en),h('p',null,fields.descZh),h('p',null,fields.descEn),
+      h('p',null,fields.author+' · '+fields.license+' · '+t('skin.'+fields.category)+' · '+fields.tags),
+      h('button',{type:'button',onClick:()=>{setReview(false);change('rightsConfirmed',false)}},t('sub.edit'))),
+    h('div',{hidden:!review},
     custom && h('label',{className:'dp-consent'},h('input',{type:'checkbox','data-action':'include-lines',checked:include,
       onChange:e=>{setInclude(e.target.checked);setConfirm(false);setUrl('');setMessage('')}}),t('sub.include')),
-    h('details',null,h('summary',null,t('sub.lines')),
+    h('details',{open:include},h('summary',null,t('sub.lines')),
       Object.keys(speech).length ? Object.entries(speech).map(([lang,lines])=>h('div',{key:lang,lang},
-        Object.entries(lines).map(([key,line])=>h('div',{key},lang+' · '+key+' — '+line)))) : t('sub.noLines')),
+        Object.entries(lines).map(([key,line])=>h('div',{key},lang+' · '+key+' — '+[].concat(line).join(' · '))))) : t('sub.noLines')),
     h('label',{className:'dp-consent'},h('input',{type:'checkbox',checked:fields.rightsConfirmed,
       onChange:e=>change('rightsConfirmed',e.target.checked)}),t('sub.rights')),
     confirm && h('strong',null,t('sub.public',{user:name})),
@@ -119,7 +130,7 @@ export function Submission({ skin, pack, preview, t, catalog, target, account = 
       h('code',null,'skin: '+fields.id+' v'+fields.version),
       h('div',{className:'dp-actions'},link(home+'/fork',t('sub.forkLink')),
         valid && link('https://github.com/'+name+'/dsh-desk-pet-skins/upload/main',t('sub.upload')),
-        valid && link(home+'/compare/main...'+name+':dsh-desk-pet-skins:main?expand=1&title='+encodeURIComponent('skin: '+fields.id+' v'+fields.version),t('sub.compare')))))
+        valid && link(home+'/compare/main...'+name+':dsh-desk-pet-skins:main?expand=1&title='+encodeURIComponent('skin: '+fields.id+' v'+fields.version),t('sub.compare'))))))
 }
 
 export function PersonalExport({skin,t,settings}) {
@@ -153,7 +164,7 @@ function status(pr, catalog) {
     ? 'listed' : 'merged'
 }
 
-export function Contributions({t, catalog, installed, label}) {
+export function Contributions({t, catalog, installed, label,create}) {
   const settings = useSnapshot().settings
   const [account,setAccount] = React.useState(settings.contributor)
   const [history,setHistory] = React.useState(null)
@@ -189,7 +200,8 @@ export function Contributions({t, catalog, installed, label}) {
     Array.isArray(history) && history.map(pr=>h('div',{key:pr.number,className:'dp-item dp-head'},
       link(home+'/pull/'+pr.number,'#'+pr.number+' '+pr.title),t('sub.'+status(pr,catalog)))),
     h('p',null,t('sub.choose')),
-    h('div',{className:'dp-actions'},
+    !local.length && h('button',{type:'button',onClick:create},t('sub.start')),
+    local.length>0 && h('div',{className:'dp-actions'},
       selector(t('sub.source'),['',...local.map(s=>s.id)],source,setSource,k=>k? label(local.find(s=>s.id===k).name)||k : t('sub.source'),'local-source'),
       selector(t('sub.update'),['',...catalog.filter(s=>account && s.github?.toLowerCase()===account.toLowerCase()).map(s=>s.id)],
         target?.id || '',v=>setTarget(catalog.find(s=>s.id===v)),k=>k||t('sub.new'),'update-id')),

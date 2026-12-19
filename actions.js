@@ -29,6 +29,12 @@ export function normalizeMotion(raw) {
   if (Number.isInteger(raw?.sleepAfterMs) && raw.sleepAfterMs >= 10000 && raw.sleepAfterMs <= 3600000) {
     motion.sleepAfterMs = raw.sleepAfterMs
   }
+  const bindings = {}
+  for (const key of poseKeys) {
+    const target = raw?.bindings?.[key]
+    if (target !== key && poseKeys.includes(target)) bindings[key] = target
+  }
+  if (Object.keys(bindings).length) motion.bindings = bindings
   const durations = {}
   for (const key of poseKeys) {
     const ms = raw?.durations?.[key]
@@ -68,11 +74,24 @@ export function normalizeSpeech(raw) {
   for (const lang of ['zh','en']) {
     const entries = {}
     for (const key of speechEvents) {
-      const text = raw?.[lang]?.[key]
-      if (typeof text === 'string' && text.trim() && text.length <= 32 && !/[\u0000-\u001f\u007f]/.test(text))
-        entries[key] = text.trim()
+      const value = raw?.[lang]?.[key]
+      const lines = [...new Set((Array.isArray(value) ? value : [value])
+        .filter(line => typeof line === 'string' && line.trim() && line.length <= 32 && !/[\p{Cc}\p{Cs}\p{Zl}\p{Zp}]/u.test(line))
+        .map(line => line.trim()))].slice(0,5)
+      if (lines.length) entries[key] = Array.isArray(value) ? lines : lines[0]
     }
     if (Object.keys(entries).length) speech[lang] = entries
   }
   return speech
+}
+
+export function resolvePose(meta,key,defaults=false) {
+  const target = !defaults && meta?.motion?.bindings?.[key]
+  return [target,key,actions[key]?.fallback,'idle-calm'].find(k=>k && meta?.poses?.[k]?.body)
+}
+
+export function chooseLine(value, last, random = Math.random) {
+  if (!Array.isArray(value)) return value
+  const pool = value.filter(line=>line!==last)
+  return pool.length ? pool[Math.floor(random()*pool.length)] : value[0]
 }

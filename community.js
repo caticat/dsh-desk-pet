@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process'
 import { Readable } from 'node:stream'
-import { randomUUID } from 'node:crypto'
+import { createHash } from 'node:crypto'
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import semver from 'semver'
@@ -22,6 +22,9 @@ export function metadata(m) {
   for (const key of ['author','license']) if (safe(m[key],key === 'license' ? 120 : 48)) result[key] = m[key]
   result.category = ['animal','character','fantasy','other'].includes(m.category) ? m.category : 'other'
   result.tags = Array.isArray(m.tags) ? m.tags.filter(v => safe(v,20)).slice(0,6) : []
+  for (const key of ['poseCount','stripCount']) {
+    if (Number.isInteger(m[key]) && m[key]>=0 && m[key]<=16) result[key]=m[key]
+  }
   result.updated = Number.isSafeInteger(m.updated) ? m.updated : 0
   return result
 }
@@ -82,7 +85,7 @@ export async function prepareSubmission(input, source) {
     motion:normalizeMotion(raw.motion), speech:normalizeSpeech(input.speech ?? raw.speech), poses }
   entries.unshift([id + '/manifest.json',Buffer.from(JSON.stringify(manifest,null,2)+'\n')])
   requireValue(entries[0][1].length <= 65536 && total + entries[0][1].length <= MAX_SKIN_BYTES,'size')
-  return { manifest, entries }
+  return { manifest, entries, update:input.update === true }
 }
 
 function gh(endpoint, body) {
@@ -103,19 +106,26 @@ function gh(endpoint, body) {
   })
 }
 
-export async function submitPR({ manifest:m, entries }, request = gh) {
+export async function submitPR({ manifest:m, entries, update }, request = gh) {
   const login = (await request('user')).login
   requireValue(user.test(login) && login.toLowerCase() === m.github.toLowerCase(),'login')
   const base = await request(api + '/commits/main')
   const tree = await request(api + '/git/trees/' + base.commit.tree.sha + '?recursive=1')
   requireValue(!tree.truncated,'github')
   const previous = tree.tree.filter(f => f.path.startsWith(m.id + '/') && f.type === 'blob')
+  requireValue(Boolean(previous.length) === update, 'conflict')
   if (previous.length) {
     const old = await request(api + '/contents/' + m.id + '/manifest.json?ref=' + base.sha)
     const data = JSON.parse(Buffer.from(old.content,'base64'))
     requireValue((data.github || 'caticat').toLowerCase() === login.toLowerCase(),'owner')
     requireValue(semver.gt(m.version,data.version),'version')
   }
+  const title = 'skin: ' + m.id + ' v' + m.version
+  const fingerprint = createHash('sha256')
+  for (const [name,bytes] of entries) fingerprint.update(name+' '+bytes.length+' ').update(bytes)
+  const branch = 'skin-' + m.id + '-' + fingerprint.digest('hex').slice(0,16)
+  const open = await request(api+'/pulls?state=open&head='+login+':'+branch+'&base=main')
+  if (open.length) return {number:open[0].number,existing:true}
   const owner = login.toLowerCase() === 'caticat'
   const dest = owner ? api : 'repos/' + login + '/dsh-desk-pet-skins'
   if (!owner) {
@@ -128,8 +138,6 @@ export async function submitPR({ manifest:m, entries }, request = gh) {
     }
     requireValue(ready,'fork')
   }
-  const branch = 'skin-' + m.id + '-' + randomUUID().slice(0,8)
-  const title = 'skin: ' + m.id + ' v' + m.version
   const changes = previous.filter(p=>!entries.some(([name])=>name === p.path))
     .map(p=>({ path:p.path, mode:'100644',type:'blob',sha:null }))
   for (const [name,bytes] of entries) {
@@ -137,8 +145,16 @@ export async function submitPR({ manifest:m, entries }, request = gh) {
     changes.push({ path:name, mode:'100644',type:'blob',sha:blob.sha })
   }
   const next = await request(dest+'/git/trees',{ base_tree:base.commit.tree.sha, tree:changes })
-  const commit = await request(dest+'/git/commits',{ message:title, tree:next.sha, parents:[base.sha] })
-  await request(dest+'/git/refs',{ ref:'refs/heads/'+branch, sha:commit.sha })
+  // A timeout after creating a public ref must not create another branch or overwrite edits.
+  const refs = await request(dest+'/git/matching-refs/heads/'+branch)
+  const existing = refs.find(r=>r.ref==='refs/heads/'+branch)
+  if (existing) {
+    const saved = await request(dest+'/git/commits/'+existing.object.sha)
+    requireValue(saved.tree.sha===next.sha && saved.parents[0]?.sha===base.sha,'branch')
+  } else {
+    const commit = await request(dest+'/git/commits',{ message:title, tree:next.sha, parents:[base.sha] })
+    await request(dest+'/git/refs',{ ref:'refs/heads/'+branch, sha:commit.sha })
+  }
   const result = await request(api+'/pulls',{ title, head:login+':'+branch, base:'main', draft:true,
     body:'Skin submission for review. I confirm I have the right to distribute the artwork under the license stated in the manifest.' })
   return { number:result.number, url:'https://github.com/'+repo+'/pull/'+result.number }
@@ -199,7 +215,7 @@ export async function submissionRoute(req,res,root,send) {
     res.writeHead(200,{'Content-Type':'application/zip','Content-Disposition':'attachment; filename="'+pack.manifest.id+'.zip"','Cache-Control':'no-store'})
     res.end(bytes)
   } catch (err) {
-    const keys = ['cli','github','fork','login','owner','version','localOnly','id','busy','size']
+    const keys = ['branch','conflict','cli','github','fork','login','owner','version','localOnly','id','busy','size']
     send(res,400,{error:keys.includes(err.message) ? err.message : 'invalid'})
   } finally {
     if (locked) publishing = false

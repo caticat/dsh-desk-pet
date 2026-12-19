@@ -16,7 +16,7 @@ export const settingsCSS = `
 .dpet-settings .dp-maker {padding:12px;border:1px solid var(--rule);border-radius:12px;font-size:13px}
 .dpet-settings .dp-maker summary {cursor:pointer;color:var(--accent);font-weight:600}
 .dpet-settings .dp-maker-meta,.dpet-settings .dp-maker-grid {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
-.dpet-settings .dp-maker-meta :is(select,input) {display:block;width:100%;margin-top:4px;padding:6px;color:inherit;background:var(--surface);border:1px solid var(--rule);border-radius:6px}
+.dpet-settings .dp-maker-meta :is(select,input,textarea) {display:block;width:100%;margin-top:4px;padding:6px;color:inherit;background:var(--surface);border:1px solid var(--rule);border-radius:6px}
 .dpet-settings .dp-maker-grid {grid-template-columns:repeat(4,minmax(0,1fr));margin-top:12px}
 .dpet-settings .dp-maker-grid>div {position:relative}
 .dpet-settings .dp-maker-grid button:first-child {width:100%;flex-direction:column;padding:6px 2px}
@@ -26,7 +26,7 @@ export const settingsCSS = `
 .dpet-settings .dp-lines summary {cursor:pointer;color:var(--accent);font-weight:500}
 .dpet-settings .dp-lines .dp-head {margin-top:12px}
 .dpet-settings .dp-line {display:grid;grid-template-columns:minmax(54px,20%) 1fr auto;gap:6px;align-items:center;margin:6px 0}
-.dpet-settings .dp-line input,.dpet-settings .dp-lines select {min-width:0;padding:6px 8px;border-radius:7px;color:inherit;background:var(--surface);border:1px solid var(--rule);font:inherit}
+.dpet-settings .dp-line :is(input,textarea),.dpet-settings .dp-lines select {min-width:0;padding:6px 8px;border-radius:7px;color:inherit;background:var(--surface);border:1px solid var(--rule);font:inherit}
 .dpet-settings .dp-line input::placeholder {color:var(--muted);opacity:1}
 .dpet-settings .dp-line button {padding:3px 7px}
 .dpet-settings .dp-line label {font-size:12px;overflow-wrap:anywhere}
@@ -77,7 +77,7 @@ export const settingsCSS = `
 .dpet-settings .dp-tabs {display:flex;gap:3px;background:var(--soft);padding:3px;border-radius:10px;flex-wrap:wrap}
 .dpet-settings .dp-tabs button {flex:auto;border:none;color:var(--muted);min-height:29px;padding:4px 9px;border-radius:7px}
 .dpet-settings .dp-tabs button[aria-pressed="true"] {color:var(--accent);background:var(--surface);font-weight:600;box-shadow:0 1px 4px #101c3c1a}
-.dpet-settings .dp-cards {display:grid;grid-template-columns:repeat(auto-fill,minmax(min(111px,100%),1fr));gap:10px}
+.dpet-settings .dp-cards {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(111px,100%),1fr));gap:10px}
 .dpet-settings .dp-card {position:relative;display:flex;flex-direction:column;align-items:center;justify-content:space-between;
   gap:4px;min-width:0;border:1px solid var(--rule);border-radius:12px;padding:10px 5px 9px;text-align:center}
 .dpet-settings .dp-card[data-skin-active="true"] {border-color:var(--blue);box-shadow:inset 0 0 0 .5px var(--blue);background:var(--tint)}
@@ -103,6 +103,20 @@ export const settingsCSS = `
 .dpet-settings [data-catalog-skin] {padding-inline:10px;overflow-wrap:anywhere}
 .dpet-settings .dp-cards:has([data-catalog-skin]) {grid-template-columns:repeat(auto-fill,minmax(min(155px,100%),1fr))}
 .dpet-settings summary {cursor:pointer}
+.dpet-settings [hidden] {display:none!important}
+.dpet-settings textarea {font:inherit;resize:vertical;max-width:100%;min-width:0}
+.dpet-settings .dp-detail {display:grid;gap:10px;min-width:0;padding:14px;border:1px solid var(--rule);border-radius:12px;font-size:13px}
+.dpet-settings .dp-detail>.dp-lines {margin:0}
+.dpet-settings .dp-detail>.dp-actions {margin:0}
+.dpet-settings .dp-bindings {margin:14px 0}
+.dpet-settings .dp-store-info {font-size:12px;overflow-wrap:anywhere}
+.dpet-settings .dp-store-info a {display:block;margin:5px 0}
+.dpet-settings .dp-submit {overflow-wrap:anywhere;font-size:13px}
+.dpet-settings .dp-submit .dp-actions {margin-bottom:10px}
+.dpet-settings .dp-submit .dp-consent {margin:10px 0}
+@container (max-width:410px){
+  .dpet-settings .dp-submit .dp-maker-meta {grid-template-columns:minmax(0,1fr)}
+}
 @container (max-width:410px){
   .dpet-settings .dp-maker-grid {grid-template-columns:repeat(2,minmax(0,1fr))}
 }

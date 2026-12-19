@@ -53,6 +53,7 @@ function readSettings() {
     passThrough: false,
     lines: {},
     personalities: {},
+    defaultActions: {},
     favorites: [],
     contributor: '',
     snapToSurface: true,
@@ -71,6 +72,9 @@ function readSettings() {
     if (!parsed || typeof parsed !== 'object') return next
     if (Array.isArray(parsed.favorites)) next.favorites = parsed.favorites.filter(id => typeof id === 'string' && SKIN_ID_RE.test(id))
     if (typeof parsed.contributor === 'string' && /^[a-z0-9-]{1,39}$/i.test(parsed.contributor)) next.contributor = parsed.contributor
+    for (const [id,value] of Object.entries(parsed.defaultActions || {})) {
+      if (SKIN_ID_RE.test(id) && value === true) next.defaultActions[id] = true
+    }
     for (const [id, value] of Object.entries(parsed.personalities || {})) {
       if (SKIN_ID_RE.test(id) && ['playful', 'focused', 'quiet'].includes(value)) next.personalities[id] = value
     }

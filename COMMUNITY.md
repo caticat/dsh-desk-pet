@@ -2,9 +2,9 @@
 
 ## 创作者
 
-1. 在「本地导入 → 制作皮肤」添加同画布的正方形素材，展开「查看和编辑台词」填写可选的中英文内容。先导出 ZIP 备份，离开页签后草稿会清空。也可在「已安装」选中本地导入的角色。
+1. 在「本地导入 → 制作皮肤」添加同画布的正方形素材，展开「查看和编辑台词」填写可选的中英文内容。制作器在本机保存一份草稿，可另行导出 ZIP。投稿表单独立填写。也可在「已安装」选中本地导入的角色。
 2. 选择「投稿到皮肤商店」。填写英文小写 ID、三段版本号、双语名称与简介、GitHub 用户名、作者显示名、分类、最多六个标签和授权说明。核对素材来源和授权，检查图片内嵌信息、文件内容和「预览将公开的台词」。图片按原字节提交。
-3. **直接投稿**。在运行 DSH 的电脑上安装 GitHub CLI 并用 gh auth login 登录。从 localhost 或 127.0.0.1 打开 DSH。授权勾选并二次确认后，插件通过 gh 创建或使用公开 Fork、创建独立分支与草稿 PR。插件不保存令牌。打开 PR 检查差异，标记为 Ready for review。失败时先检查 GitHub 上已有的分支与 PR。
+3. **直接投稿**。在运行 DSH 的电脑上安装 GitHub CLI 并用 gh auth login 登录。从 localhost 或 127.0.0.1 打开 DSH。授权勾选并二次确认后，插件通过 gh 创建或使用公开 Fork、创建独立分支与草稿 PR。插件不保存令牌。打开 PR 检查差异，标记为 Ready for review。相同内容重试时会检查已有 PR 和分支，避免重复创建。原分支或基线变化时请先在 GitHub 核对。
 4. **网页投稿**。导出投稿包，解压到自己的 Fork 新分支，提交整个 ID 目录。更新时清理该目录内的旧文件。向 caticat/dsh-desk-pet-skins 的 main 提 PR，标题用 `skin: my-pet v1.0.0`。每个 PR 仅含一个角色。
 5. 在「我的投稿」按用户名手动查询最近 50 个公开 PR。按标准标题识别上架状态。更新时选本地素材和原作者名下的目标 ID，递增版本。可用不同的本地 ID 避免与已安装的商店版本冲突。收藏与查询用户名保存在本机。
 6. 维护者核对授权、台词、动作与自动检查后合并。发布任务更新目录后刷新商店。下载安装或更新均需手动操作。已有支持该格式的插件无需重新发布。
@@ -15,7 +15,7 @@
 
 ## English
 
-Create a skin under Import or select an imported pet under Installed. Back up your work before switching tabs. Add optional bilingual lines in the maker. Installed edits are private per pet and language, override pack lines and fall back to personality defaults. Personal ZIPs include edits. Public submissions exclude local edits unless you opt in. Inspect public lines and image metadata before sharing.
+Create a skin under Import or select an imported pet under Installed. The maker stores one draft in this browser. Export a backup before clearing it. Add optional bilingual lines in the maker. Installed edits are private per pet and language, override pack lines and fall back to personality defaults. Personal ZIPs include edits. Public submissions exclude local edits unless you opt in. Inspect public lines and image metadata before sharing.
 
 Enter the ID, version, bilingual names and descriptions, GitHub login, author, category, tags and license. Confirm redistribution rights. With GitHub CLI signed in on the local DSH host, confirm publication to create a public branch and draft PR. Check the diff and mark it ready for review. Otherwise extract the submission ZIP into your fork, replace the ID folder and open a PR against main titled `skin: my-pet v1.0.0`. Include one skin only.
 
