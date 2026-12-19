@@ -1,4 +1,4 @@
-import { store } from './state.js'
+import { store, localPose, writeSettings } from './state.js'
 import { poseKeys, actions, resolvePose } from '../../actions.js'
 import { React, h } from './runtime.js'
 import { PetArt, WhaleArt } from './artwork.js'
@@ -13,9 +13,12 @@ export function PosePreview({ skins, current, t }) {
   const [pose, setPose] = React.useState('idle-calm')
   const skin = skins.find(item => item.id === selection) || skins.find(item => item.id === current) || skins[0]
   const [step,setStep]=React.useState(-1)
-  const sequence=skin?.motion?.sequences?.[pose]
+  const settings = store.get().settings
+  const standard = !!settings.defaultActions[skin?.id]
+  const selected = localPose(settings, skin, pose)
+  const sequence = !standard && !selected && settings.routines && skin?.motion?.sequences?.[pose]
   const timeline=sequence ? ['start','loop','variants','repeat','end'].flatMap(k=>sequence[k]||[]).filter(k=>skin.poses?.[k]) : []
-  React.useEffect(()=>setStep(-1),[skin?.id,pose,opened])
+  React.useEffect(()=>setStep(-1),[skin?.id,pose,opened,standard,selected])
   React.useEffect(()=>{
     if(step<0 || !sequence || !opened || paused || !window.setTimeout)return
     const timer=window.setTimeout(()=>setStep(step+1<timeline.length ? step+1 : -1),1000/sequence.fps)
@@ -30,7 +33,19 @@ export function PosePreview({ skins, current, t }) {
     if (alternative && defined(alternative)) return t('pose.' + alternative)
     return defined('idle-calm') ? t('pose.idle-calm') : t('skin.slime')
   }
-  const actual = resolvePose(skin,pose,store.get().settings.defaultActions?.[skin.id])
+  const actual = selected || resolvePose(skin, pose, standard)
+  const saved = settings.poseOverrides[skin.id] || {}
+  const custom = standard || skin.motion?.bindings || skin.motion?.pastimes || skin.motion?.sequences || Object.keys(saved).length
+  function assign(target) {
+    const map = { ...saved }
+    if (target) map[pose] = target
+    else delete map[pose]
+    const poseOverrides = { ...settings.poseOverrides }
+    if (Object.keys(map).length) poseOverrides[skin.id] = map
+    else delete poseOverrides[skin.id]
+    selectPose(pose)
+    writeSettings({ poseOverrides })
+  }
   const clip = skin.motion?.strips?.[actual]
   const frameIndex = frame?.skin === skin.id && frame.pose === pose && clip && frame.index < clip.frames ? frame.index : null
   function scrub(index) {
@@ -39,7 +54,7 @@ export function PosePreview({ skins, current, t }) {
     setPaused(true)
   }
   function picture(key, size) {
-    const literal=size===128 && timeline[step]
+    const literal = (size === 128 && timeline[step]) || localPose(settings, skin, key)
     const level = actions[key].level || 'calm'
     return h('div', { key: skin.id + key, 'data-pet-pose': key, 'data-pet-skin-kind': skin.kind,
       'data-pet-animated': size < 128 ? 'false' : 'true',
@@ -62,20 +77,35 @@ export function PosePreview({ skins, current, t }) {
       onClick: () => setOpened(!opened) }, t(opened ? 'preview.close' : 'preview.open')),
     opened && h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 14, justifyContent: 'center', alignItems: 'center', padding: '12px 0' } },
       picture(pose, 128),
-      h('div', { style: { display: 'grid', gap: 8, flex: '1 1 160px', minWidth: 0 } },
+      h('div', { style: { display: 'grid', gap: 8, flex: '1 1 234px', minWidth: 0 } },
         h('select', { 'aria-label': t('skin.label'), 'data-action': 'preview-skin', style: control, value: skin.id,
           onChange: event => { setSelection(event.target.value); selectPose(pose) } },
           skins.map(item => h('option', { key: item.id, value: item.id }, item.label || item.id))),
         h('div', { style: { display: 'flex', alignItems: 'center', gap: 6 } },
+          h('span', { style:{flexShrink:0} },t('bind.event')),
           h('button', { type: 'button', style: button, 'aria-label': t('preview.prev'), onClick: () => move(-1) }, '‹'),
-          h('select', { 'aria-label': t('preview.open'), 'data-action': 'preview-pose', value: pose,
+          h('select', { 'aria-label': t('bind.event'), 'data-action': 'preview-pose', value: pose,
             style: { ...control, flex: 1 }, onChange: event => selectPose(event.target.value) },
             poseKeys.map(key => h('option', { key, value: key }, t('pose.' + key)))),
           h('button', { type: 'button', style: button, 'aria-label': t('preview.next'), onClick: () => move(1) }, '›')),
         h('div', { className: 'dp-note', role: 'status' },
           h('span', { style: { color: 'var(--accent)', marginRight: 8 } }, (poseKeys.indexOf(pose) + 1) + ' / ' + poseKeys.length),
           h('span', { 'data-action': 'trigger-hint' }, t('trigger.' + pose))),
-        actual && actual !== pose && actual === skin.motion?.bindings?.[pose] && h('span',null,t('bind.show')+' · '+t('pose.'+actual)),
+        skin.id !== current ? h('span', { className:'dp-note' }, t('bind.readOnly')) :
+          h('div', { style:{ display:'grid', gap:6 } },
+            !!custom && h('label', { className:'dp-toggle' }, t('bind.useDefault'),
+              h('input', { type:'checkbox', role:'switch', 'data-action':'default-actions', checked:standard,
+                onChange:e => {
+                  selectPose(pose)
+                  writeSettings({defaultActions:{...settings.defaultActions,[skin.id]:e.target.checked}})
+                } })),
+            !standard && poseKeys.some(defined) && h('label', { className:'dp-head' },
+              t('bind.show'),
+              h('select', { style:control, 'data-action':'pose-override', value:selected || '',
+                onChange:e => assign(e.target.value) },
+                h('option', { value:'' }, t('bind.auto') + (actual && !selected && !sequence ? ' · ' + t('pose.'+actual) : '')),
+                poseKeys.filter(defined).map(k => h('option',{ key:k, value:k },t('pose.'+k))))),
+            h('span',{className:'dp-note'},t(standard ? 'bind.paused' : 'bind.local'))),
         timeline.length>0 && h('button',{type:'button','data-action':'preview-sequence',onClick:()=>{
           setPaused(false);setFrame(null);setStep(step<0?0:-1)
         }},t('seq.title')+' · '+(step<0?t('preview.play'):'■ '+(step+1)+' / '+timeline.length)),
@@ -93,12 +123,13 @@ export function PosePreview({ skins, current, t }) {
             onClick: () => { setFrame(null); setPaused(!paused) } }, t(paused ? 'preview.play' : 'preview.pause')),
           h('button', { type: 'button', style: button, 'data-action': 'preview-all', 'aria-expanded': compare,
             onClick: () => setCompare(!compare) }, t('preview.all'))),
-        layerSkin && !skin.poses?.[pose]?.body && actual !== skin.motion?.bindings?.[pose] && h('span', null, t('preview.fallback') + ' ' +
+        layerSkin && !selected && !sequence && !defined(pose) && actual !== skin.motion?.bindings?.[pose] && h('span', null, t('preview.fallback') + ' ' +
           fallbackName(pose))),
       compare && h('div', { style: { flexBasis: '100%' } },
         h('div', { style: { marginBottom: 8 } }, t('preview.coverage', { n: count, total: poseKeys.length })),
         h('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(103px,1fr))', gap: 6 } },
           poseKeys.map(key => {
+            const assigned = localPose(settings,skin,key) || (!standard && skin.motion?.bindings?.[key])
             const body = skin.poses?.[key]?.body
             const shared = body && poseKeys.some(other => other !== key && skin.poses?.[other]?.body === body)
             return h('button', { key, type: 'button', 'data-compare': key, 'aria-pressed': pose === key,
@@ -106,7 +137,7 @@ export function PosePreview({ skins, current, t }) {
               style: { ...button, padding: 4, display: 'flex', alignItems: 'center', flexDirection: 'column',
                 boxShadow: pose === key ? '0 0 0 2px var(--dsw-alias-brand-primary, #4d6bfe)' : undefined } },
               picture(key, 88), t('pose.' + key),
-              !defined(key) ? h('small', null, t('preview.fallback') + ' ' + fallbackName(key)) :
+              assigned && defined(assigned) ? h('small',null,t('bind.show')+' · '+t('pose.'+assigned)) : !defined(key) ? h('small', null, t('preview.fallback') + ' ' + fallbackName(key)) :
                 shared ? h('small', null, t('preview.reused')) : null)
           })))))
 }

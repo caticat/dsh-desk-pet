@@ -1,3 +1,4 @@
+import { localPose } from './state.js'
 import { React,h } from './runtime.js'
 import { poseKeys,chooseLine,normalizeMotion } from '../../actions.js'
 
@@ -8,7 +9,8 @@ export function useSequence(skin,pose,snapshot,enabled) {
   const last=React.useRef({})
   const {settings,sessionId}=snapshot
   const pat=pose==='petted'?snapshot.reaction:null
-  const active=enabled && settings.routines && !settings.defaultActions[skin?.id]
+  const selected = localPose(settings, skin, pose)
+  const active=!selected && enabled && settings.routines && !settings.defaultActions[skin?.id]
   React.useEffect(()=>{
     const old=prior.current
     prior.current=null
@@ -41,6 +43,7 @@ export function useSequence(skin,pose,snapshot,enabled) {
     step()
     return ()=>window.clearTimeout(timer)
   },[skin,sessionId,active,pose,pat])
+  if (selected) return selected
   return active && frame?.pose===pose && frame.skin===skin && frame.sessionId===sessionId ? frame.key : null
 }
 

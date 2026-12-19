@@ -1,3 +1,4 @@
+import { poseKeys, speechEvents } from '../../actions.js'
 import { React } from './runtime.js'
 
 var STORAGE_KEY = 'dsh-desk-pet.settings'
@@ -43,6 +44,17 @@ export const behaviorDefaults = {
   chatter: false,
 }
 
+export function limitLines(text) {
+  return text.split(/\r?\n/).slice(0, 5).map(line => line.slice(0, 32).replace(/[\uD800-\uDBFF]$/, '')).join('\n')
+}
+
+// An explicit selection is a literal drawing, never another event or binding.
+export function localPose(settings, skin, event) {
+  if (!skin || settings.defaultActions[skin.id]) return null
+  const pose = settings.poseOverrides[skin.id]?.[event]
+  return pose && (skin.kind === 'slime' || skin.poses?.[pose]?.body) ? pose : null
+}
+
 export function behavior(settings, key) {
   return !settings.basicMode && !(settings.focusMode && ['autonomous','chatter','pointerReaction'].includes(key)) && settings[key]
 }
@@ -55,6 +67,7 @@ export function readSettings(backup) {
     lines: {},
     personalities: {},
     defaultActions: {},
+    poseOverrides: {},
     favorites: [],
     contributor: '',
     snapToSurface: true,
@@ -77,13 +90,18 @@ export function readSettings(backup) {
     for (const [id,value] of Object.entries(parsed.defaultActions || {})) {
       if (SKIN_ID_RE.test(id) && value === true) next.defaultActions[id] = true
     }
+    for (const [id, map] of Object.entries(parsed.poseOverrides || {})) {
+      if (!SKIN_ID_RE.test(id)) continue
+      const valid = poseKeys.filter(key => poseKeys.includes(map?.[key]))
+      if (valid.length) next.poseOverrides[id] = Object.fromEntries(valid.map(key => [key, map[key]]))
+    }
     for (const [id, value] of Object.entries(parsed.personalities || {})) {
       if (SKIN_ID_RE.test(id) && ['playful', 'focused', 'quiet'].includes(value)) next.personalities[id] = value
     }
     if (parsed.lines && typeof parsed.lines === 'object') {
       for (const [key, text] of Object.entries(parsed.lines)) {
-        if (/^[a-z0-9][a-z0-9_-]{0,47}:(en|zh):[a-z-]+$/.test(key) && typeof text === 'string' && text.trim()) {
-          next.lines[key] = text.slice(0, 32)
+        if (/^[a-z0-9][a-z0-9_-]{0,47}:(en|zh):[a-z-]+$/.test(key) && speechEvents.includes(key.split(':')[2]) && typeof text === 'string' && text.trim()) {
+          next.lines[key] = limitLines(text)
         }
       }
     }

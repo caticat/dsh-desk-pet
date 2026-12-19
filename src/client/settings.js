@@ -3,7 +3,7 @@ import { Submission, Contributions, PersonalExport, categories, selector, link }
 import { SkinMaker } from './maker.js'
 import { settingsCSS } from './settings-style.js'
 import { LineEditor } from './line-editor.js'
-import { Speech } from './personality.js'
+import { Speech, idleRange, phrase, skinProfile } from './personality.js'
 import { PosePreview } from './preview.js'
 import { required as BASE_POSES, optionalPoses as EXTRA_POSES } from '../../actions.js'
 import { React, h, services } from './runtime.js'
@@ -203,12 +203,22 @@ function SkinPicker(props) {
       h('span',{className:'dp-note'},skinText(skin.description)),
       skin.minPluginVersion && h('span',{className:'dp-note'},'DSH Desk Pet ≥ '+skin.minPluginVersion),
 
-      skin.motion && (skin.motion.bindings || skin.motion.pastimes || skin.motion.sequences) && h('label',{className:'dp-toggle'},
-        t('bind.useDefault'),h('input',{type:'checkbox',role:'switch','data-action':'default-actions',
-          checked:!!settings.defaultActions[skin.id],onChange:e=>writeSettings({defaultActions:{...settings.defaultActions,[skin.id]:e.target.checked}})})),
+      h('label', { className: 'dp-head' },
+        h('span', { className: 'dp-caption' }, t('profile.title')),
+        h('select', { 'data-action': 'personality', style: { ...NUM_INPUT, width: 'auto', minHeight: 30 },
+          value: Object.hasOwn(settings.personalities, skin.id) ? settings.personalities[skin.id] : 'auto',
+          onChange: event => {
+            const personalities = { ...settings.personalities }
+            if (event.target.value === 'auto') delete personalities[skin.id]
+            else personalities[skin.id] = event.target.value
+            writeSettings({ personalities })
+          } }, ['auto', 'playful', 'focused', 'quiet'].map(value =>
+            h('option', { key: value, value }, t('profile.' + value) + (value === 'auto' ? ' · ' + t('profile.' + skinProfile(skin)) : '')))),
+        h('span', { className: 'dp-note', style: { width: '100%' } },
+          t('profile.hint', { range: idleRange(skin) }))),
       h(PosePreview, { key:'preview-'+props.current, current: props.current, t, skins: installed.map(skin => ({ ...skin, label: skinText(skin.name) })) }),
+      h(LineEditor,{key:skin.id,skin,name:skinText(skin.name)||skin.id,settings,t,tools:props.tools}),
       h(Manager,{key:'manage-'+skin.id,skin,t,busy,run}),
-      skin && h(LineEditor,{key:skin.id,skin,name:skinText(skin.name)||skin.id,settings,t,tools:props.tools}),
       local && h(PersonalExport,{key:'export-'+skin.id,skin,t,settings}),
       local && h('details',{key:'submit-'+skin.id},h('summary',null,t('sub.open')+' · '+skinText(skin.name)),
         h(Submission,{skin,preview:skin.thumbUrl,t,catalog,account:settings.contributor})))
@@ -347,8 +357,9 @@ export function makeSettingsSection(t, subscribeLocale) {
   return function PetSettings() {
     var snapshot = useSnapshot()
     const tab = React.useState('installed')
-    function testSpeech() {
-      store.put({ speechTest: { until: Date.now() + 3400 } })
+    function testSpeech(lang) {
+      const skin = store.get().settings.skin
+      store.put({ speechTest: { skin, text: phrase(skinMeta(skin), 'hello', lang), until: Date.now() + 3400 } })
     }
     var sizePair = React.useState(snapshot.settings.size)
     var size = sizePair[0]
@@ -420,9 +431,9 @@ export function makeSettingsSection(t, subscribeLocale) {
         h('div', { className: 'dp-panel' }, ...items))
     }
     const currentSkin = skinMeta(settings.skin)
-    const tools = behavior(settings, 'chatter') && h('div', { className: 'dp-actions', role: 'status' },
-      button('test-speech', 'chatter.test', testSpeech),
-      h(Speech, { inline: true, skin: currentSkin, sample: snapshot.speechTest }))
+    const tools = behavior(settings, 'chatter') && (lang => h('div', { className: 'dp-actions', role: 'status' },
+      button('test-speech', 'chatter.test', () => testSpeech(lang)),
+      h(Speech, { inline: true, skin: currentSkin, sample: snapshot.speechTest })))
     const { full, anxious, critical } = thresholds
     return h('div', { className: 'dpet-settings' },
       h('style', null, settingsCSS),
@@ -465,19 +476,6 @@ export function makeSettingsSection(t, subscribeLocale) {
           toggle('passThrough')),
         group('behavior', null,
           toggle('basicMode'),
-          !settings.basicMode && h('label', { className: 'dp-item dp-head' },
-            h('span', { className: 'dp-caption' }, t('profile.title')),
-            h('select', { 'data-action': 'personality', style: { ...NUM_INPUT, width: 'auto', minHeight: 30 },
-              value: Object.hasOwn(settings.personalities, settings.skin) ? settings.personalities[settings.skin] : 'auto',
-              onChange: event => {
-                const personalities = { ...settings.personalities }
-                if (event.target.value === 'auto') delete personalities[settings.skin]
-                else personalities[settings.skin] = event.target.value
-                writeSettings({ personalities })
-              } }, ['auto', 'playful', 'focused', 'quiet'].map(value =>
-                h('option', { key: value, value }, t('profile.' + value)))),
-            h('span', { className: 'dp-note', style: { width: '100%' } },
-              t('profile.hint', { name: skinText(currentSkin?.name) || settings.skin }))),
           ...Object.keys(behaviorDefaults).filter(key => key !== 'basicMode' && !settings.basicMode)
             .map(key => toggle(key))),
         group('notifications', settings.notifyOnComplete && button('test-notify', 'notify.test',
@@ -487,9 +485,9 @@ export function makeSettingsSection(t, subscribeLocale) {
           settings.notifyOnComplete && (snapshot.notifyOffline || snapshot.notifyError || notifyMsg) &&
             h('div', { className: 'dp-item', role: 'status' },
               [snapshot.notifyOffline && t('notify.offline'), snapshot.notifyError, notifyMsg].map((text, i) =>
-                text && h('span', { className: 'dp-note', key: i }, text))))),
+                text && h('span', { className: 'dp-note', key: i }, text)))),
         h('details',{className:'dp-maker'},h('summary',null,t('v.advanced')),
           ...['focusMode','routines','dayCycle','quickMenu','updateAlerts'].map(key=>toggle(key))),
-        h(Maintenance,{t}))
+        h(Maintenance,{t})))
   }
 }

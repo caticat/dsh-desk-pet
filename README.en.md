@@ -8,7 +8,7 @@ Under **More interactions and updates**, Focus mode suppresses idle activities, 
 
 **Manage versions and copies** creates a local copy of a layered skin or replaces a local skin from a matching ZIP. Upgrades retain one previous version. Removing the skin deletes that backup. **Settings backup and diagnostics** exports personal preferences and private lines. Save artwork and drafts separately. The maker timeline supports ordered poses, variants, repeat reactions and alignment warnings. See [the author guide](SKINS.md).
 
-Choose an action for each event in the maker. To bypass a skin’s mappings and idle routine, enable **Use default actions and idle routine** under Installed. Multiple lines rotate without consecutive repeats. The maker stores one draft in this browser.
+Under **Installed**, select the pet to activate it. **Personality** sets idle timing and supplies missing phrases. **Preview and customize actions** lets you pick an event and the pose it plays. This replaces only the visual sequence for that event. Choose **Skin default** to restore it. **Use default actions and idle routine** temporarily bypasses personal mappings, skin sequences, mappings and custom idle activities. These preferences are stored per skin on this device and included in settings backups. Set published defaults in the maker.
 
 [Create and submit community skins](COMMUNITY.md) with bilingual lines, track draft PRs and submit updates. Search the store by author or tag, filter by category and save favorites.
 
@@ -21,7 +21,7 @@ Desk Pet sits above the composer and follows the selected conversation. Pixel Wh
 Open **Settings → Desk Pet** and choose the **Settings** tab for display, behavior, placement and notifications. The plugin follows the DSH language. Skin names fall back to the translations supplied by their authors.
 
 - **Basic mode** pauses idle activities, naps, pointer reactions, pet animations and speech bubbles. Switching it off restores your choices. Task poses, dragging and notification settings remain available.
-- **Speech bubbles** are off by default. Under Installed, select your pet and open **View and edit phrases** to preview or customize each line for the active pet. Each language has separate local overrides. Clear a field to restore its preset. **Restore presets** resets only this pet and language. Bubbles use skin lines with personality defaults and require no chat history or model calls. Only idle chatter has a 45-second cooldown. Pats, approvals, completed turns and errors can each prompt a response.
+- **Speech bubbles** are off by default. Under Installed, select your pet and open **View and edit phrases** to preview or customize each line for the active pet. Each language has separate local overrides. Add up to five lines per event, one per row, with 32 characters each. Alternatives avoid consecutive repeats. The test bubble uses the selected language. Clear a field to restore its preset. **Reset this language** resets only this pet and language. Bubbles use skin lines with personality defaults and require no chat history or model calls. Only idle chatter has a 45-second cooldown. Pats, approvals, completed turns and errors can each prompt a response.
 - **Mouse-through** is off by default. When enabled, it hides the pet when the pointer is over it. Hold Ctrl while clicking or dragging. Move away before releasing Ctrl. Turn mouse-through off for direct interaction.
 - **Rest on the composer** follows the input card. Disable it to keep a custom position. The default size is 128 px, adjustable from 32 to 256 px.
 - **Context thresholds** default to 15%, 60% and 85%. Above each threshold the pet changes its resting expression. The working pose changes at 60%.
@@ -33,7 +33,7 @@ Open **Settings → Desk Pet** and choose the **Settings** tab for display, beha
 
 Drag the frame slider to inspect an animated layer. Use **Import → Create a skin** to assign artwork, export a ZIP or install it locally. Export before leaving the tab. See the [skin authoring guide](./SKINS.md). Run `npm run verify` from the installed package to check it offline.
 
-**Installed → Preview poses** shows the trigger for each pose. Choose **Compare all poses** to check proportions, outfit colors, eye alignment and the baseline. Click a tile, then pause the main preview to inspect a frame. Neither control changes the active pet.
+**Installed → Preview and customize actions** shows the trigger for each pose. Choose **Compare all poses** to check proportions, outfit colors, eye alignment and the baseline. Click a tile, then pause the main preview to inspect a frame. Neither control changes the active pet.
 
 Only the selected downloaded or imported skin shows a trash icon. Check the name before confirming removal. The pet switches back to Pixel Whale Maid.
 

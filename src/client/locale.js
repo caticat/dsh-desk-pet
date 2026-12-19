@@ -3,6 +3,11 @@ import { actions } from '../../actions.js'
 var NS = 'dsh-desk-pet'
 
 var EN = {
+  'bind.event': "Event",
+  'bind.auto': "Skin default",
+  'bind.paused': "Skin routines and custom actions are paused. Your choices are saved.",
+  'bind.local': "Saved for this pet only. Picking a pose replaces the sequence for this event.",
+  'bind.readOnly': "Preview only. Select this pet under Installed to customize it.",
   'physicsMotion.label': "Throw and landing effects",
   'physicsMotion.hint': "Flick up to throw, or release to drop. Turn off to settle immediately.",
   'trigger.rising': "Flick upward and release.",
@@ -174,11 +179,11 @@ var EN = {
   'profile.playful': "Playful",
   'profile.focused': "Focused",
   'profile.quiet': "Quiet",
-  'profile.hint': "Changes idle timing and preset lines for {name}. Custom phrases take priority.",
+  'profile.hint': "Idle activities start after about {range} seconds of inactivity. Personality also supplies missing phrases.",
   'skin.preferences': 'Settings',
   'lines.title': 'View and edit phrases',
-  'lines.hint': 'Saved locally for this pet and language. Clear a field to use the preset. Up to 32 characters.',
-  'lines.reset': 'Restore presets',
+  'lines.hint': 'Auto-saved per pet and language. Add up to 5 lines per event, 32 characters each. Clear to restore the preset.',
+  'lines.reset': 'Reset this language',
   'lines.hello': 'Greeting', 'lines.peek': 'Peek', 'lines.stretch': 'Stretch',
   'lines.language': 'Phrase language', 'lines.preview': 'Preview',
   'lines.idle': 'Idle activities', 'lines.interaction': 'Interactions',
@@ -233,7 +238,7 @@ var EN = {
   'chatter.label': 'Speech bubbles',
   'chatter.test': 'Test bubble',
   'chatter.hint': 'Edit lines under Installed. Idle chat is limited to once every 45 seconds. No history or model required.',
-  'preview.open': 'Preview poses', 'preview.close': 'Close preview',
+  'preview.open': 'Preview and customize actions', 'preview.close': 'Close preview',
   'preview.prev': 'Previous pose', 'preview.next': 'Next pose', 'preview.fallback': 'Using',
   'meta.title': 'Desk Pet',
   'meta.description':
@@ -310,6 +315,11 @@ var EN = {
 }
 
 var ZH = {
+  'bind.event': "触发场景",
+  'bind.auto': "跟随皮肤",
+  'bind.paused': "已暂停皮肤编排和个人动作，关闭此开关即可恢复。",
+  'bind.local': "仅对当前角色生效。指定动作会替代这个场景的动作序列。",
+  'bind.readOnly': "仅预览。要修改这个角色，请先在「已安装」选中它。",
   'physicsMotion.label': "抛落动效",
   'physicsMotion.hint': "向上甩动可抛起，松手后自然落下。关闭后直接归位。",
   'trigger.rising': "向上甩动并松手。",
@@ -481,11 +491,11 @@ var ZH = {
   'profile.playful': "活泼",
   'profile.focused': "专注",
   'profile.quiet': "安静",
-  'profile.hint': "调整{name}的空闲节奏和预设台词，自定义台词优先。",
+  'profile.hint': "开启自主活动后，空闲约 {range} 秒会做小动作。没有个人或皮肤台词时使用性格预设。",
   'skin.preferences': '桌宠设置',
   'lines.title': '查看和编辑台词',
-  'lines.hint': '按角色和语言自动保存在本机。每句最多 32 个字符，清空可恢复预设。',
-  'lines.reset': '恢复预设',
+  'lines.hint': '按角色和语言自动保存在本机。每行一句，每个场景最多 5 句，每句限 32 字。清空恢复预设。',
+  'lines.reset': '重置当前语言',
   'lines.hello': '问候', 'lines.peek': '探头', 'lines.stretch': '伸懒腰',
   'lines.language': '台词语言', 'lines.preview': '预览',
   'lines.idle': '空闲活动', 'lines.interaction': '互动反馈',
@@ -540,7 +550,7 @@ var ZH = {
   'chatter.label': '角色气泡',
   'chatter.test': '测试气泡',
   'chatter.hint': '台词随角色切换，在「已安装」里编辑。空闲时每 45 秒最多一次。',
-  'preview.open': '动作预览', 'preview.close': '收起预览',
+  'preview.open': '预览和设置动作', 'preview.close': '收起预览',
   'preview.prev': '上一个动作', 'preview.next': '下一个动作', 'preview.fallback': '此动作使用',
   'meta.title': '大肥鱼桌宠',
   'meta.description':

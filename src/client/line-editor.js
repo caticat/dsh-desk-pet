@@ -1,6 +1,6 @@
 import { React, h, services } from './runtime.js'
-import { writeSettings } from './state.js'
-import { Bubble, preset } from './personality.js'
+import { limitLines, writeSettings } from './state.js'
+import { Bubble, preset, customLines } from './personality.js'
 
 import { normalizeSpeech, speechEvents } from '../../actions.js'
 
@@ -9,8 +9,8 @@ export function localSpeech(skin, lines) {
   for (const lang of ['zh','en']) {
     out[lang] = { ...skin.speech?.[lang] }
     for (const event of speechEvents) {
-      const custom = lines[skin.id + ':' + lang + ':' + event]?.trim()
-      if (custom) out[lang][event] = custom
+      const custom = customLines(lines[skin.id + ':' + lang + ':' + event])
+      if (custom.length) out[lang][event] = custom.length === 1 ? custom[0] : custom
     }
   }
   return normalizeSpeech(out)
@@ -30,9 +30,9 @@ export function LineEditor({ skin, name, settings, t, draft, onEdit, tools }) {
   }
 
   function change(key, value) {
-    if (draft) return onEdit({ ...draft,[lang]:{ ...draft[lang],[key]:value.split('\n').slice(0,5).map(line=>line.slice(0,32)) } })
+    if (draft) return onEdit({ ...draft,[lang]:{ ...draft[lang],[key]:limitLines(value).split('\n') } })
     const lines = { ...settings.lines }
-    if (value.trim()) lines[prefix + key] = value.slice(0, 32)
+    if (value) lines[prefix + key] = limitLines(value)
     else delete lines[prefix + key]
     writeSettings({ lines })
   }
@@ -43,21 +43,21 @@ export function LineEditor({ skin, name, settings, t, draft, onEdit, tools }) {
     return h('div', { key },
       h('div', { className: 'dp-line' },
         h('label', { htmlFor: id }, title),
-        h(draft ? 'textarea' : 'input', { id, type: draft ? undefined : 'text', rows:draft ? 2 : undefined, lang, maxLength: draft ? 164 : 32, 'data-line': key,
+        h('textarea', { id, rows: draft ? 2 : custom(key).split('\n').length, lang, maxLength: 164, 'data-line': key,
           placeholder: preset(skin, key, lang), value: custom(key),
           onChange: event => change(key, event.target.value) }),
         h('button', { type: 'button', 'data-preview-line': key, 'aria-pressed': example === key,
           'aria-label': t('lines.preview') + ' · ' + title,
           onClick: () => setExample(example === key ? '' : key) }, t('lines.preview'))),
-      !draft && Array.isArray(skin.speech?.[lang]?.[key]) && h('small',{className:'dp-note'},skin.speech[lang][key].join(' · ')),
       example === key && h('div', { className: 'dp-example', role: 'status', lang },
-        h(Bubble, { text: custom(key).trim().split('\n')[0] || preset(skin, key, lang) })))
+        (custom(key).trim() ? customLines(custom(key)) : [].concat(skin.speech?.[lang]?.[key] || preset(skin, key, lang)))
+          .map((text, index) => h(Bubble, { key:index, text }))))
   }
 
   return h('details', { className: 'dp-lines' },
     h('summary', null, t('lines.title') + ' · ' + name),
     h('span', { className: 'dp-note' }, t(draft ? 'lines.packHint' : 'lines.hint')),
-    tools,
+    tools && tools(lang),
     h('div', { className: 'dp-head' },
       h('select', { value: lang, 'aria-label': t('lines.language'), 'data-action': 'line-language',
         onChange: event => setLanguage(event.target.value) },

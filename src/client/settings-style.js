@@ -27,10 +27,11 @@ export const settingsCSS = `
 .dpet-settings .dp-lines .dp-head {margin-top:12px}
 .dpet-settings .dp-line {display:grid;grid-template-columns:minmax(54px,20%) 1fr auto;gap:6px;align-items:center;margin:6px 0}
 .dpet-settings .dp-line :is(input,textarea),.dpet-settings .dp-lines select {min-width:0;padding:6px 8px;border-radius:7px;color:inherit;background:var(--surface);border:1px solid var(--rule);font:inherit}
-.dpet-settings .dp-line input::placeholder {color:var(--muted);opacity:1}
+.dpet-settings .dp-line textarea {resize:vertical;line-height:1.4}
+.dpet-settings .dp-line textarea::placeholder {color:var(--muted);opacity:1}
 .dpet-settings .dp-line button {padding:3px 7px}
 .dpet-settings .dp-line label {font-size:12px;overflow-wrap:anywhere}
-.dpet-settings .dp-example {display:flex;justify-content:center;align-items:center;background:var(--soft);border-radius:10px;padding:10px;margin:6px 0}
+.dpet-settings .dp-example {display:flex;flex-wrap:wrap;gap:6px;justify-content:center;align-items:center;background:var(--soft);border-radius:10px;padding:10px;margin:6px 0}
 .dpet-settings,.dpet-settings * {box-sizing:border-box}
 .dpet-settings :is(button,input,select,a):focus-visible {outline:2px solid var(--accent);outline-offset:2px}
 .dpet-settings button,.dpet-settings a[download] {

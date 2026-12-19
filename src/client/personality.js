@@ -20,10 +20,19 @@ const voices = {
   quiet: { hello: 'I’m here.', petted: 'Mm…', celebrating: 'There we go.', waiting: 'Still there?', 'idle-full': 'Tea time.' },
 }
 
+export function skinProfile(skin) {
+  return skin?.motion?.personality ?? (skin?.id === 'sakiko' ? 'quiet' : 'playful')
+}
+
 function profileName(skin) {
   const choices = store.get().settings.personalities
   if (skin && Object.hasOwn(choices, skin.id)) return choices[skin.id]
-  return skin?.motion?.personality ?? (skin?.id === 'sakiko' ? 'quiet' : 'playful')
+  return skinProfile(skin)
+}
+
+export function idleRange(skin) {
+  const seconds = personality(skin).interval / 1000
+  return seconds + '–' + Math.round(seconds * 1.6)
 }
 
 export function personality(skin) {
@@ -86,8 +95,11 @@ export function preset(skin, event, lang) {
 }
 
 const recent = new Map()
-function phrase(skin, event) {
-  const lang = services.language()
+export function customLines(text) {
+  return [...new Set((text || '').split('\n').map(line => line.trim()).filter(Boolean))]
+}
+
+export function phrase(skin, event, lang = services.language()) {
   const settings = store.get().settings
   const key = settings.skin + ':' + lang + ':' + event
   const hour = new Date().getHours()
@@ -95,7 +107,10 @@ function phrase(skin, event) {
   const timed = settings.dayCycle && event==='hello' ?
     (lang==='zh'?['夜深了，早点休息。','早安！','午安，记得吃饭。','下午好！','晚上好！']:
       ['Rest well tonight.','Good morning!','Time for lunch!','Good afternoon!','Good evening!'])[slot] : ''
-  const line = settings.lines[key]?.trim() || (timed!==recent.get(key) && timed) || chooseLine(skin?.speech?.[lang]?.[event],recent.get(key)) || preset(skin,event,lang)
+  const last = recent.get(key)
+  const line = chooseLine(customLines(settings.lines[key]), last) ||
+    (timed !== last && timed) ||
+    chooseLine(skin?.speech?.[lang]?.[event], last) || preset(skin, event, lang)
   if (recent.size>256) recent.clear()
   recent.set(key,line)
   return line
@@ -115,14 +130,14 @@ export function Speech({ skin, event, idle, token, sample, x, y, size, inline, d
   const seen = React.useRef(null)
   React.useEffect(() => {
     if (document.hidden || !window.setTimeout) return
-    const testing = sample && sample !== seen.current && sample.until > Date.now()
+    const testing = sample && sample.skin === store.get().settings.skin && sample !== seen.current && sample.until > Date.now()
     seen.current = sample
     if (!testing && !event) {
       setLine(previous => running || previous?.idle || previous?.event === 'waiting' ? null : previous)
       return
     }
     if (!testing && idle && Date.now() - lastIdle.current < 45000) return
-    const text = phrase(skin, testing ? 'hello' : event)
+    const text = testing ? sample.text : phrase(skin, event)
     if (!text) return
     if (!testing && idle) lastIdle.current = Date.now()
     setLine({ text, event: testing ? null : event, idle: !testing && idle })

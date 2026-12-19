@@ -205,6 +205,110 @@ var deskPet = (() => {
   }
   var lastAnchorTrace = [];
 
+  // actions.js
+  var actions = {
+    "idle-calm": { zh: "悠闲", en: "Calm", priority: 0, level: "calm" },
+    "idle-full": { zh: "饱饱", en: "Full", priority: 0, level: "full" },
+    "idle-anxious": { zh: "焦虑", en: "Anxious", priority: 0, level: "anxious" },
+    "idle-critical": { zh: "过载", en: "Critical", priority: 0, level: "critical" },
+    thinking: { zh: "思考", en: "Thinking", priority: 10, hold: 1e3 },
+    "working-calm": { zh: "轻松输出", en: "Working", priority: 10, level: "calm", hold: 1e3 },
+    "working-stressed": { zh: "高压输出", en: "Stressed", priority: 10, level: "anxious", hold: 1e3 },
+    waiting: { zh: "等待确认", en: "Waiting", priority: 90 },
+    grabbed: { zh: "拎起", en: "Grabbed", priority: 100 },
+    sleeping: { zh: "打盹", en: "Nap", priority: 5, fallback: "idle-calm", delay: 3e5 },
+    reading: { zh: "查阅", en: "Read", priority: 20, fallback: "thinking", duration: 1500 },
+    executing: { zh: "执行", en: "Run", priority: 30, fallback: "working-calm", duration: 1500 },
+    compacting: { zh: "整理记忆", en: "Compact", priority: 60, fallback: "thinking" },
+    celebrating: { zh: "完成", en: "Done", priority: 70, fallback: "idle-full", duration: 3e3, outcome: "completed" },
+    error: { zh: "出错", en: "Error", priority: 80, fallback: "idle-anxious", duration: 5e3, outcome: "error" },
+    petted: { zh: "摸头", en: "Pat", priority: 50, fallback: "idle-calm", duration: 1500 },
+    rising: { zh: "上升", en: "Rising", priority: 99, fallback: "grabbed" },
+    falling: { zh: "下落", en: "Falling", priority: 99, fallback: "grabbed" },
+    landing: { zh: "着陆", en: "Landing", priority: 99, fallback: "idle-calm" }
+  };
+  var poseKeys = Object.keys(actions);
+  var required = poseKeys.filter((key) => !actions[key].fallback);
+  var optionalPoses = poseKeys.filter((key) => actions[key].fallback);
+  var outcomes = Object.fromEntries(poseKeys.filter((key) => actions[key].outcome).map((key) => [actions[key].outcome, key]));
+  function normalizeMotion(raw) {
+    const motion = {};
+    if (Number.isInteger(raw?.sleepAfterMs) && raw.sleepAfterMs >= 1e4 && raw.sleepAfterMs <= 36e5) {
+      motion.sleepAfterMs = raw.sleepAfterMs;
+    }
+    const bindings = {};
+    for (const key of poseKeys) {
+      const target = raw?.bindings?.[key];
+      if (target !== key && poseKeys.includes(target)) bindings[key] = target;
+    }
+    if (Object.keys(bindings).length) motion.bindings = bindings;
+    const sequences = {};
+    for (const key of poseKeys) {
+      const source = raw?.sequences?.[key];
+      if (!source || typeof source !== "object") continue;
+      const seq = { fps: Number.isInteger(source.fps) && source.fps >= 1 && source.fps <= 12 ? source.fps : 4 };
+      for (const phase of ["start", "loop", "end", "variants", "repeat"]) {
+        const list = source[phase];
+        if (Array.isArray(list)) seq[phase] = list.filter((k) => poseKeys.includes(k)).slice(0, 24);
+      }
+      if (Object.values(seq).some((list) => list.length)) sequences[key] = seq;
+    }
+    if (Object.keys(sequences).length) motion.sequences = sequences;
+    const durations = {};
+    for (const key of poseKeys) {
+      const ms = raw?.durations?.[key];
+      if (actions[key].duration && Number.isInteger(ms) && ms >= 500 && ms <= 1e4) durations[key] = ms;
+    }
+    if (Object.keys(durations).length) motion.durations = durations;
+    if (["playful", "focused", "quiet"].includes(raw?.personality)) motion.personality = raw.personality;
+    if (Array.isArray(raw?.pastimes)) {
+      const choices = raw.pastimes.filter((key) => ["peek", "stretch", "idle-full", "reading", "working-calm"].includes(key));
+      if (choices.length) motion.pastimes = [...new Set(choices)];
+    }
+    const strips = {};
+    for (const pose of poseKeys) {
+      const clip = raw?.strips?.[pose];
+      if (!clip || !["body", "fxL", "fxR", "tail"].includes(clip.layer)) continue;
+      if (!Number.isInteger(clip.frames) || clip.frames < 2 || clip.frames > 32 || !Number.isInteger(clip.fps) || clip.fps < 1 || clip.fps > 24) continue;
+      strips[pose] = { layer: clip.layer, frames: clip.frames, fps: clip.fps };
+    }
+    if (Object.keys(strips).length) motion.strips = strips;
+    return motion;
+  }
+  var spriteLayers = [
+    ["tail", "tail", 0],
+    ["ahoge", "ahoge", 1],
+    ["body", "sprite", 2],
+    ["earL", "ear-l", 3],
+    ["earR", "ear-r", 3],
+    ["blink", "blink", 3],
+    ["fxL", "fx-l", 4],
+    ["fxR", "fx-r", 4]
+  ];
+  var speechEvents = ["hello", "petted", "waiting", "celebrating", "error", "idle-full", "reading", "working-calm", "peek", "stretch"];
+  function normalizeSpeech(raw) {
+    const speech = {};
+    for (const lang of ["zh", "en"]) {
+      const entries = {};
+      for (const key of speechEvents) {
+        const value = raw?.[lang]?.[key];
+        const lines = [...new Set((Array.isArray(value) ? value : [value]).filter((line) => typeof line === "string" && line.trim() && line.length <= 32 && !/[\p{Cc}\p{Cs}\p{Zl}\p{Zp}]/u.test(line)).map((line) => line.trim()))].slice(0, 5);
+        if (lines.length) entries[key] = Array.isArray(value) ? lines : lines[0];
+      }
+      if (Object.keys(entries).length) speech[lang] = entries;
+    }
+    return speech;
+  }
+  function resolvePose(meta, key, defaults = false) {
+    const target = !defaults && meta?.motion?.bindings?.[key];
+    return [target, key, actions[key]?.fallback, "idle-calm"].find((k) => k && meta?.poses?.[k]?.body);
+  }
+  function chooseLine(value, last, random = Math.random) {
+    if (!Array.isArray(value)) return value;
+    const pool = value.filter((line) => line !== last);
+    return pool.length ? pool[Math.floor(random() * pool.length)] : value[0];
+  }
+
   // src/client/state.js
   var STORAGE_KEY = "dsh-desk-pet.settings";
   var SIZE_MIN = 32;
@@ -240,6 +344,14 @@ var deskPet = (() => {
     animations: true,
     chatter: false
   };
+  function limitLines(text) {
+    return text.split(/\r?\n/).slice(0, 5).map((line) => line.slice(0, 32).replace(/[\uD800-\uDBFF]$/, "")).join("\n");
+  }
+  function localPose(settings, skin, event) {
+    if (!skin || settings.defaultActions[skin.id]) return null;
+    const pose = settings.poseOverrides[skin.id]?.[event];
+    return pose && (skin.kind === "slime" || skin.poses?.[pose]?.body) ? pose : null;
+  }
   function behavior(settings, key) {
     return !settings.basicMode && !(settings.focusMode && ["autonomous", "chatter", "pointerReaction"].includes(key)) && settings[key];
   }
@@ -257,6 +369,7 @@ var deskPet = (() => {
       lines: {},
       personalities: {},
       defaultActions: {},
+      poseOverrides: {},
       favorites: [],
       contributor: "",
       snapToSurface: true,
@@ -279,13 +392,18 @@ var deskPet = (() => {
       for (const [id, value] of Object.entries(parsed.defaultActions || {})) {
         if (SKIN_ID_RE.test(id) && value === true) next.defaultActions[id] = true;
       }
+      for (const [id, map] of Object.entries(parsed.poseOverrides || {})) {
+        if (!SKIN_ID_RE.test(id)) continue;
+        const valid = poseKeys.filter((key) => poseKeys.includes(map?.[key]));
+        if (valid.length) next.poseOverrides[id] = Object.fromEntries(valid.map((key) => [key, map[key]]));
+      }
       for (const [id, value] of Object.entries(parsed.personalities || {})) {
         if (SKIN_ID_RE.test(id) && ["playful", "focused", "quiet"].includes(value)) next.personalities[id] = value;
       }
       if (parsed.lines && typeof parsed.lines === "object") {
         for (const [key, text] of Object.entries(parsed.lines)) {
-          if (/^[a-z0-9][a-z0-9_-]{0,47}:(en|zh):[a-z-]+$/.test(key) && typeof text === "string" && text.trim()) {
-            next.lines[key] = text.slice(0, 32);
+          if (/^[a-z0-9][a-z0-9_-]{0,47}:(en|zh):[a-z-]+$/.test(key) && speechEvents.includes(key.split(":")[2]) && typeof text === "string" && text.trim()) {
+            next.lines[key] = limitLines(text);
           }
         }
       }
@@ -406,110 +524,6 @@ var deskPet = (() => {
     if (percent >= t.anxious) return "anxious";
     if (percent >= t.full) return "full";
     return "calm";
-  }
-
-  // actions.js
-  var actions = {
-    "idle-calm": { zh: "悠闲", en: "Calm", priority: 0, level: "calm" },
-    "idle-full": { zh: "饱饱", en: "Full", priority: 0, level: "full" },
-    "idle-anxious": { zh: "焦虑", en: "Anxious", priority: 0, level: "anxious" },
-    "idle-critical": { zh: "过载", en: "Critical", priority: 0, level: "critical" },
-    thinking: { zh: "思考", en: "Thinking", priority: 10, hold: 1e3 },
-    "working-calm": { zh: "轻松输出", en: "Working", priority: 10, level: "calm", hold: 1e3 },
-    "working-stressed": { zh: "高压输出", en: "Stressed", priority: 10, level: "anxious", hold: 1e3 },
-    waiting: { zh: "等待确认", en: "Waiting", priority: 90 },
-    grabbed: { zh: "拎起", en: "Grabbed", priority: 100 },
-    sleeping: { zh: "打盹", en: "Nap", priority: 5, fallback: "idle-calm", delay: 3e5 },
-    reading: { zh: "查阅", en: "Read", priority: 20, fallback: "thinking", duration: 1500 },
-    executing: { zh: "执行", en: "Run", priority: 30, fallback: "working-calm", duration: 1500 },
-    compacting: { zh: "整理记忆", en: "Compact", priority: 60, fallback: "thinking" },
-    celebrating: { zh: "完成", en: "Done", priority: 70, fallback: "idle-full", duration: 3e3, outcome: "completed" },
-    error: { zh: "出错", en: "Error", priority: 80, fallback: "idle-anxious", duration: 5e3, outcome: "error" },
-    petted: { zh: "摸头", en: "Pat", priority: 50, fallback: "idle-calm", duration: 1500 },
-    rising: { zh: "上升", en: "Rising", priority: 99, fallback: "grabbed" },
-    falling: { zh: "下落", en: "Falling", priority: 99, fallback: "grabbed" },
-    landing: { zh: "着陆", en: "Landing", priority: 99, fallback: "idle-calm" }
-  };
-  var poseKeys = Object.keys(actions);
-  var required = poseKeys.filter((key) => !actions[key].fallback);
-  var optionalPoses = poseKeys.filter((key) => actions[key].fallback);
-  var outcomes = Object.fromEntries(poseKeys.filter((key) => actions[key].outcome).map((key) => [actions[key].outcome, key]));
-  function normalizeMotion(raw) {
-    const motion = {};
-    if (Number.isInteger(raw?.sleepAfterMs) && raw.sleepAfterMs >= 1e4 && raw.sleepAfterMs <= 36e5) {
-      motion.sleepAfterMs = raw.sleepAfterMs;
-    }
-    const bindings = {};
-    for (const key of poseKeys) {
-      const target = raw?.bindings?.[key];
-      if (target !== key && poseKeys.includes(target)) bindings[key] = target;
-    }
-    if (Object.keys(bindings).length) motion.bindings = bindings;
-    const sequences = {};
-    for (const key of poseKeys) {
-      const source = raw?.sequences?.[key];
-      if (!source || typeof source !== "object") continue;
-      const seq = { fps: Number.isInteger(source.fps) && source.fps >= 1 && source.fps <= 12 ? source.fps : 4 };
-      for (const phase of ["start", "loop", "end", "variants", "repeat"]) {
-        const list = source[phase];
-        if (Array.isArray(list)) seq[phase] = list.filter((k) => poseKeys.includes(k)).slice(0, 24);
-      }
-      if (Object.values(seq).some((list) => list.length)) sequences[key] = seq;
-    }
-    if (Object.keys(sequences).length) motion.sequences = sequences;
-    const durations = {};
-    for (const key of poseKeys) {
-      const ms = raw?.durations?.[key];
-      if (actions[key].duration && Number.isInteger(ms) && ms >= 500 && ms <= 1e4) durations[key] = ms;
-    }
-    if (Object.keys(durations).length) motion.durations = durations;
-    if (["playful", "focused", "quiet"].includes(raw?.personality)) motion.personality = raw.personality;
-    if (Array.isArray(raw?.pastimes)) {
-      const choices = raw.pastimes.filter((key) => ["peek", "stretch", "idle-full", "reading", "working-calm"].includes(key));
-      if (choices.length) motion.pastimes = [...new Set(choices)];
-    }
-    const strips = {};
-    for (const pose of poseKeys) {
-      const clip = raw?.strips?.[pose];
-      if (!clip || !["body", "fxL", "fxR", "tail"].includes(clip.layer)) continue;
-      if (!Number.isInteger(clip.frames) || clip.frames < 2 || clip.frames > 32 || !Number.isInteger(clip.fps) || clip.fps < 1 || clip.fps > 24) continue;
-      strips[pose] = { layer: clip.layer, frames: clip.frames, fps: clip.fps };
-    }
-    if (Object.keys(strips).length) motion.strips = strips;
-    return motion;
-  }
-  var spriteLayers = [
-    ["tail", "tail", 0],
-    ["ahoge", "ahoge", 1],
-    ["body", "sprite", 2],
-    ["earL", "ear-l", 3],
-    ["earR", "ear-r", 3],
-    ["blink", "blink", 3],
-    ["fxL", "fx-l", 4],
-    ["fxR", "fx-r", 4]
-  ];
-  var speechEvents = ["hello", "petted", "waiting", "celebrating", "error", "idle-full", "reading", "working-calm", "peek", "stretch"];
-  function normalizeSpeech(raw) {
-    const speech = {};
-    for (const lang of ["zh", "en"]) {
-      const entries = {};
-      for (const key of speechEvents) {
-        const value = raw?.[lang]?.[key];
-        const lines = [...new Set((Array.isArray(value) ? value : [value]).filter((line) => typeof line === "string" && line.trim() && line.length <= 32 && !/[\p{Cc}\p{Cs}\p{Zl}\p{Zp}]/u.test(line)).map((line) => line.trim()))].slice(0, 5);
-        if (lines.length) entries[key] = Array.isArray(value) ? lines : lines[0];
-      }
-      if (Object.keys(entries).length) speech[lang] = entries;
-    }
-    return speech;
-  }
-  function resolvePose(meta, key, defaults = false) {
-    const target = !defaults && meta?.motion?.bindings?.[key];
-    return [target, key, actions[key]?.fallback, "idle-calm"].find((k) => k && meta?.poses?.[k]?.body);
-  }
-  function chooseLine(value, last, random = Math.random) {
-    if (!Array.isArray(value)) return value;
-    const pool = value.filter((line) => line !== last);
-    return pool.length ? pool[Math.floor(random() * pool.length)] : value[0];
   }
 
   // src/client/skins.js
@@ -911,10 +925,17 @@ var deskPet = (() => {
     focused: { hello: "Ready to work!", petted: "Thanks for the boost!", celebrating: "All done!", waiting: "Ready for review." },
     quiet: { hello: "I’m here.", petted: "Mm…", celebrating: "There we go.", waiting: "Still there?", "idle-full": "Tea time." }
   };
+  function skinProfile(skin) {
+    return skin?.motion?.personality ?? (skin?.id === "sakiko" ? "quiet" : "playful");
+  }
   function profileName(skin) {
     const choices = store.get().settings.personalities;
     if (skin && Object.hasOwn(choices, skin.id)) return choices[skin.id];
-    return skin?.motion?.personality ?? (skin?.id === "sakiko" ? "quiet" : "playful");
+    return skinProfile(skin);
+  }
+  function idleRange(skin) {
+    const seconds = personality(skin).interval / 1e3;
+    return seconds + "–" + Math.round(seconds * 1.6);
   }
   function personality(skin) {
     return profiles[profileName(skin)];
@@ -971,14 +992,17 @@ var deskPet = (() => {
     return personality(skin).phrases[event] || common[event];
   }
   var recent = /* @__PURE__ */ new Map();
-  function phrase(skin, event) {
-    const lang = services.language();
+  function customLines(text) {
+    return [...new Set((text || "").split("\n").map((line) => line.trim()).filter(Boolean))];
+  }
+  function phrase(skin, event, lang = services.language()) {
     const settings = store.get().settings;
     const key = settings.skin + ":" + lang + ":" + event;
     const hour = (/* @__PURE__ */ new Date()).getHours();
     const slot = hour < 6 || hour >= 22 ? 0 : hour < 11 ? 1 : hour < 14 ? 2 : hour < 18 ? 3 : 4;
     const timed = settings.dayCycle && event === "hello" ? (lang === "zh" ? ["夜深了，早点休息。", "早安！", "午安，记得吃饭。", "下午好！", "晚上好！"] : ["Rest well tonight.", "Good morning!", "Time for lunch!", "Good afternoon!", "Good evening!"])[slot] : "";
-    const line = settings.lines[key]?.trim() || timed !== recent.get(key) && timed || chooseLine(skin?.speech?.[lang]?.[event], recent.get(key)) || preset(skin, event, lang);
+    const last = recent.get(key);
+    const line = chooseLine(customLines(settings.lines[key]), last) || timed !== last && timed || chooseLine(skin?.speech?.[lang]?.[event], last) || preset(skin, event, lang);
     if (recent.size > 256) recent.clear();
     recent.set(key, line);
     return line;
@@ -1008,14 +1032,14 @@ var deskPet = (() => {
     const seen = React.useRef(null);
     React.useEffect(() => {
       if (document.hidden || !window.setTimeout) return;
-      const testing = sample && sample !== seen.current && sample.until > Date.now();
+      const testing = sample && sample.skin === store.get().settings.skin && sample !== seen.current && sample.until > Date.now();
       seen.current = sample;
       if (!testing && !event) {
         setLine((previous) => running || previous?.idle || previous?.event === "waiting" ? null : previous);
         return;
       }
       if (!testing && idle && Date.now() - lastIdle.current < 45e3) return;
-      const text = phrase(skin, testing ? "hello" : event);
+      const text = testing ? sample.text : phrase(skin, event);
       if (!text) return;
       if (!testing && idle) lastIdle.current = Date.now();
       setLine({ text, event: testing ? null : event, idle: !testing && idle });
@@ -1551,7 +1575,8 @@ var deskPet = (() => {
     const last = React.useRef({});
     const { settings, sessionId } = snapshot;
     const pat = pose === "petted" ? snapshot.reaction : null;
-    const active = enabled && settings.routines && !settings.defaultActions[skin?.id];
+    const selected = localPose(settings, skin, pose);
+    const active = !selected && enabled && settings.routines && !settings.defaultActions[skin?.id];
     React.useEffect(() => {
       const old = prior.current;
       prior.current = null;
@@ -1583,6 +1608,7 @@ var deskPet = (() => {
       step();
       return () => window.clearTimeout(timer);
     }, [skin, sessionId, active, pose, pat]);
+    if (selected) return selected;
     return active && frame?.pose === pose && frame.skin === skin && frame.sessionId === sessionId ? frame.key : null;
   }
   function Timeline({ meta, setMeta, art, t }) {
@@ -1895,10 +1921,11 @@ var deskPet = (() => {
 .dpet-settings .dp-lines .dp-head {margin-top:12px}
 .dpet-settings .dp-line {display:grid;grid-template-columns:minmax(54px,20%) 1fr auto;gap:6px;align-items:center;margin:6px 0}
 .dpet-settings .dp-line :is(input,textarea),.dpet-settings .dp-lines select {min-width:0;padding:6px 8px;border-radius:7px;color:inherit;background:var(--surface);border:1px solid var(--rule);font:inherit}
-.dpet-settings .dp-line input::placeholder {color:var(--muted);opacity:1}
+.dpet-settings .dp-line textarea {resize:vertical;line-height:1.4}
+.dpet-settings .dp-line textarea::placeholder {color:var(--muted);opacity:1}
 .dpet-settings .dp-line button {padding:3px 7px}
 .dpet-settings .dp-line label {font-size:12px;overflow-wrap:anywhere}
-.dpet-settings .dp-example {display:flex;justify-content:center;align-items:center;background:var(--soft);border-radius:10px;padding:10px;margin:6px 0}
+.dpet-settings .dp-example {display:flex;flex-wrap:wrap;gap:6px;justify-content:center;align-items:center;background:var(--soft);border-radius:10px;padding:10px;margin:6px 0}
 .dpet-settings,.dpet-settings * {box-sizing:border-box}
 .dpet-settings :is(button,input,select,a):focus-visible {outline:2px solid var(--accent);outline-offset:2px}
 .dpet-settings button,.dpet-settings a[download] {
@@ -3328,8 +3355,8 @@ var deskPet = (() => {
     for (const lang of ["zh", "en"]) {
       out[lang] = { ...skin.speech?.[lang] };
       for (const event of speechEvents) {
-        const custom = lines[skin.id + ":" + lang + ":" + event]?.trim();
-        if (custom) out[lang][event] = custom;
+        const custom = customLines(lines[skin.id + ":" + lang + ":" + event]);
+        if (custom.length) out[lang][event] = custom.length === 1 ? custom[0] : custom;
       }
     }
     return normalizeSpeech(out);
@@ -3347,9 +3374,9 @@ var deskPet = (() => {
       writeSettings({ lines: Object.fromEntries(Object.entries(settings.lines).filter(([key]) => !key.startsWith(prefix))) });
     }
     function change(key, value) {
-      if (draft) return onEdit({ ...draft, [lang]: { ...draft[lang], [key]: value.split("\n").slice(0, 5).map((line) => line.slice(0, 32)) } });
+      if (draft) return onEdit({ ...draft, [lang]: { ...draft[lang], [key]: limitLines(value).split("\n") } });
       const lines = { ...settings.lines };
-      if (value.trim()) lines[prefix + key] = value.slice(0, 32);
+      if (value) lines[prefix + key] = limitLines(value);
       else delete lines[prefix + key];
       writeSettings({ lines });
     }
@@ -3363,12 +3390,11 @@ var deskPet = (() => {
           "div",
           { className: "dp-line" },
           h("label", { htmlFor: id }, title),
-          h(draft ? "textarea" : "input", {
+          h("textarea", {
             id,
-            type: draft ? void 0 : "text",
-            rows: draft ? 2 : void 0,
+            rows: draft ? 2 : custom(key).split("\n").length,
             lang,
-            maxLength: draft ? 164 : 32,
+            maxLength: 164,
             "data-line": key,
             placeholder: preset(skin, key, lang),
             value: custom(key),
@@ -3382,11 +3408,10 @@ var deskPet = (() => {
             onClick: () => setExample(example === key ? "" : key)
           }, t("lines.preview"))
         ),
-        !draft && Array.isArray(skin.speech?.[lang]?.[key]) && h("small", { className: "dp-note" }, skin.speech[lang][key].join(" · ")),
         example === key && h(
           "div",
           { className: "dp-example", role: "status", lang },
-          h(Bubble, { text: custom(key).trim().split("\n")[0] || preset(skin, key, lang) })
+          (custom(key).trim() ? customLines(custom(key)) : [].concat(skin.speech?.[lang]?.[key] || preset(skin, key, lang))).map((text, index) => h(Bubble, { key: index, text }))
         )
       );
     }
@@ -3395,7 +3420,7 @@ var deskPet = (() => {
       { className: "dp-lines" },
       h("summary", null, t("lines.title") + " · " + name),
       h("span", { className: "dp-note" }, t(draft ? "lines.packHint" : "lines.hint")),
-      tools,
+      tools && tools(lang),
       h(
         "div",
         { className: "dp-head" },
@@ -4165,9 +4190,12 @@ var deskPet = (() => {
     const [pose, setPose] = React.useState("idle-calm");
     const skin = skins.find((item) => item.id === selection) || skins.find((item) => item.id === current) || skins[0];
     const [step, setStep] = React.useState(-1);
-    const sequence = skin?.motion?.sequences?.[pose];
+    const settings = store.get().settings;
+    const standard = !!settings.defaultActions[skin?.id];
+    const selected = localPose(settings, skin, pose);
+    const sequence = !standard && !selected && settings.routines && skin?.motion?.sequences?.[pose];
     const timeline = sequence ? ["start", "loop", "variants", "repeat", "end"].flatMap((k) => sequence[k] || []).filter((k) => skin.poses?.[k]) : [];
-    React.useEffect(() => setStep(-1), [skin?.id, pose, opened]);
+    React.useEffect(() => setStep(-1), [skin?.id, pose, opened, standard, selected]);
     React.useEffect(() => {
       if (step < 0 || !sequence || !opened || paused || !window.setTimeout) return;
       const timer = window.setTimeout(() => setStep(step + 1 < timeline.length ? step + 1 : -1), 1e3 / sequence.fps);
@@ -4182,7 +4210,19 @@ var deskPet = (() => {
       if (alternative && defined(alternative)) return t("pose." + alternative);
       return defined("idle-calm") ? t("pose.idle-calm") : t("skin.slime");
     };
-    const actual = resolvePose(skin, pose, store.get().settings.defaultActions?.[skin.id]);
+    const actual = selected || resolvePose(skin, pose, standard);
+    const saved = settings.poseOverrides[skin.id] || {};
+    const custom = standard || skin.motion?.bindings || skin.motion?.pastimes || skin.motion?.sequences || Object.keys(saved).length;
+    function assign(target) {
+      const map = { ...saved };
+      if (target) map[pose] = target;
+      else delete map[pose];
+      const poseOverrides = { ...settings.poseOverrides };
+      if (Object.keys(map).length) poseOverrides[skin.id] = map;
+      else delete poseOverrides[skin.id];
+      selectPose(pose);
+      writeSettings({ poseOverrides });
+    }
     const clip = skin.motion?.strips?.[actual];
     const frameIndex = frame?.skin === skin.id && frame.pose === pose && clip && frame.index < clip.frames ? frame.index : null;
     function scrub(index) {
@@ -4191,7 +4231,7 @@ var deskPet = (() => {
       setPaused(true);
     }
     function picture(key, size) {
-      const literal = size === 128 && timeline[step];
+      const literal = size === 128 && timeline[step] || localPose(settings, skin, key);
       const level = actions[key].level || "calm";
       return h(
         "div",
@@ -4242,7 +4282,7 @@ var deskPet = (() => {
         picture(pose, 128),
         h(
           "div",
-          { style: { display: "grid", gap: 8, flex: "1 1 160px", minWidth: 0 } },
+          { style: { display: "grid", gap: 8, flex: "1 1 234px", minWidth: 0 } },
           h(
             "select",
             {
@@ -4260,11 +4300,12 @@ var deskPet = (() => {
           h(
             "div",
             { style: { display: "flex", alignItems: "center", gap: 6 } },
+            h("span", { style: { flexShrink: 0 } }, t("bind.event")),
             h("button", { type: "button", style: button2, "aria-label": t("preview.prev"), onClick: () => move(-1) }, "‹"),
             h(
               "select",
               {
-                "aria-label": t("preview.open"),
+                "aria-label": t("bind.event"),
                 "data-action": "preview-pose",
                 value: pose,
                 style: { ...control, flex: 1 },
@@ -4280,7 +4321,42 @@ var deskPet = (() => {
             h("span", { style: { color: "var(--accent)", marginRight: 8 } }, poseKeys.indexOf(pose) + 1 + " / " + poseKeys.length),
             h("span", { "data-action": "trigger-hint" }, t("trigger." + pose))
           ),
-          actual && actual !== pose && actual === skin.motion?.bindings?.[pose] && h("span", null, t("bind.show") + " · " + t("pose." + actual)),
+          skin.id !== current ? h("span", { className: "dp-note" }, t("bind.readOnly")) : h(
+            "div",
+            { style: { display: "grid", gap: 6 } },
+            !!custom && h(
+              "label",
+              { className: "dp-toggle" },
+              t("bind.useDefault"),
+              h("input", {
+                type: "checkbox",
+                role: "switch",
+                "data-action": "default-actions",
+                checked: standard,
+                onChange: (e) => {
+                  selectPose(pose);
+                  writeSettings({ defaultActions: { ...settings.defaultActions, [skin.id]: e.target.checked } });
+                }
+              })
+            ),
+            !standard && poseKeys.some(defined) && h(
+              "label",
+              { className: "dp-head" },
+              t("bind.show"),
+              h(
+                "select",
+                {
+                  style: control,
+                  "data-action": "pose-override",
+                  value: selected || "",
+                  onChange: (e) => assign(e.target.value)
+                },
+                h("option", { value: "" }, t("bind.auto") + (actual && !selected && !sequence ? " · " + t("pose." + actual) : "")),
+                poseKeys.filter(defined).map((k) => h("option", { key: k, value: k }, t("pose." + k)))
+              )
+            ),
+            h("span", { className: "dp-note" }, t(standard ? "bind.paused" : "bind.local"))
+          ),
           timeline.length > 0 && h("button", { type: "button", "data-action": "preview-sequence", onClick: () => {
             setPaused(false);
             setFrame(null);
@@ -4327,7 +4403,7 @@ var deskPet = (() => {
               onClick: () => setCompare(!compare)
             }, t("preview.all"))
           ),
-          layerSkin && !skin.poses?.[pose]?.body && actual !== skin.motion?.bindings?.[pose] && h("span", null, t("preview.fallback") + " " + fallbackName(pose))
+          layerSkin && !selected && !sequence && !defined(pose) && actual !== skin.motion?.bindings?.[pose] && h("span", null, t("preview.fallback") + " " + fallbackName(pose))
         ),
         compare && h(
           "div",
@@ -4337,6 +4413,7 @@ var deskPet = (() => {
             "div",
             { style: { display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(103px,1fr))", gap: 6 } },
             poseKeys.map((key) => {
+              const assigned = localPose(settings, skin, key) || !standard && skin.motion?.bindings?.[key];
               const body = skin.poses?.[key]?.body;
               const shared = body && poseKeys.some((other) => other !== key && skin.poses?.[other]?.body === body);
               return h(
@@ -4359,7 +4436,7 @@ var deskPet = (() => {
                 },
                 picture(key, 88),
                 t("pose." + key),
-                !defined(key) ? h("small", null, t("preview.fallback") + " " + fallbackName(key)) : shared ? h("small", null, t("preview.reused")) : null
+                assigned && defined(assigned) ? h("small", null, t("bind.show") + " · " + t("pose." + assigned)) : !defined(key) ? h("small", null, t("preview.fallback") + " " + fallbackName(key)) : shared ? h("small", null, t("preview.reused")) : null
               );
             })
           )
@@ -4935,21 +5012,30 @@ var deskPet = (() => {
           ),
           h("span", { className: "dp-note" }, skinText(skin.description)),
           skin.minPluginVersion && h("span", { className: "dp-note" }, "DSH Desk Pet ≥ " + skin.minPluginVersion),
-          skin.motion && (skin.motion.bindings || skin.motion.pastimes || skin.motion.sequences) && h(
+          h(
             "label",
-            { className: "dp-toggle" },
-            t("bind.useDefault"),
-            h("input", {
-              type: "checkbox",
-              role: "switch",
-              "data-action": "default-actions",
-              checked: !!settings.defaultActions[skin.id],
-              onChange: (e) => writeSettings({ defaultActions: { ...settings.defaultActions, [skin.id]: e.target.checked } })
-            })
+            { className: "dp-head" },
+            h("span", { className: "dp-caption" }, t("profile.title")),
+            h("select", {
+              "data-action": "personality",
+              style: { ...NUM_INPUT, width: "auto", minHeight: 30 },
+              value: Object.hasOwn(settings.personalities, skin.id) ? settings.personalities[skin.id] : "auto",
+              onChange: (event) => {
+                const personalities = { ...settings.personalities };
+                if (event.target.value === "auto") delete personalities[skin.id];
+                else personalities[skin.id] = event.target.value;
+                writeSettings({ personalities });
+              }
+            }, ["auto", "playful", "focused", "quiet"].map((value) => h("option", { key: value, value }, t("profile." + value) + (value === "auto" ? " · " + t("profile." + skinProfile(skin)) : "")))),
+            h(
+              "span",
+              { className: "dp-note", style: { width: "100%" } },
+              t("profile.hint", { range: idleRange(skin) })
+            )
           ),
           h(PosePreview, { key: "preview-" + props.current, current: props.current, t, skins: installed.map((skin2) => ({ ...skin2, label: skinText(skin2.name) })) }),
+          h(LineEditor, { key: skin.id, skin, name: skinText(skin.name) || skin.id, settings, t, tools: props.tools }),
           h(Manager, { key: "manage-" + skin.id, skin, t, busy, run }),
-          skin && h(LineEditor, { key: skin.id, skin, name: skinText(skin.name) || skin.id, settings, t, tools: props.tools }),
           local && h(PersonalExport, { key: "export-" + skin.id, skin, t, settings }),
           local && h(
             "details",
@@ -5229,8 +5315,9 @@ var deskPet = (() => {
     return function PetSettings() {
       var snapshot = useSnapshot();
       const tab = React.useState("installed");
-      function testSpeech() {
-        store.put({ speechTest: { until: Date.now() + 3400 } });
+      function testSpeech(lang) {
+        const skin = store.get().settings.skin;
+        store.put({ speechTest: { skin, text: phrase(skinMeta(skin), "hello", lang), until: Date.now() + 3400 } });
       }
       var sizePair = React.useState(snapshot.settings.size);
       var size = sizePair[0];
@@ -5318,12 +5405,12 @@ var deskPet = (() => {
         );
       }
       const currentSkin = skinMeta(settings.skin);
-      const tools = behavior(settings, "chatter") && h(
+      const tools = behavior(settings, "chatter") && ((lang) => h(
         "div",
         { className: "dp-actions", role: "status" },
-        button2("test-speech", "chatter.test", testSpeech),
+        button2("test-speech", "chatter.test", () => testSpeech(lang)),
         h(Speech, { inline: true, skin: currentSkin, sample: snapshot.speechTest })
-      );
+      ));
       const { full, anxious, critical } = thresholds;
       return h(
         "div",
@@ -5410,27 +5497,6 @@ var deskPet = (() => {
             "behavior",
             null,
             toggle("basicMode"),
-            !settings.basicMode && h(
-              "label",
-              { className: "dp-item dp-head" },
-              h("span", { className: "dp-caption" }, t("profile.title")),
-              h("select", {
-                "data-action": "personality",
-                style: { ...NUM_INPUT, width: "auto", minHeight: 30 },
-                value: Object.hasOwn(settings.personalities, settings.skin) ? settings.personalities[settings.skin] : "auto",
-                onChange: (event) => {
-                  const personalities = { ...settings.personalities };
-                  if (event.target.value === "auto") delete personalities[settings.skin];
-                  else personalities[settings.skin] = event.target.value;
-                  writeSettings({ personalities });
-                }
-              }, ["auto", "playful", "focused", "quiet"].map((value) => h("option", { key: value, value }, t("profile." + value)))),
-              h(
-                "span",
-                { className: "dp-note", style: { width: "100%" } },
-                t("profile.hint", { name: skinText(currentSkin?.name) || settings.skin })
-              )
-            ),
             ...Object.keys(behaviorDefaults).filter((key) => key !== "basicMode" && !settings.basicMode).map((key) => toggle(key))
           ),
           group(
@@ -5447,15 +5513,15 @@ var deskPet = (() => {
               { className: "dp-item", role: "status" },
               [snapshot.notifyOffline && t("notify.offline"), snapshot.notifyError, notifyMsg].map((text, i) => text && h("span", { className: "dp-note", key: i }, text))
             )
-          )
-        ),
-        h(
-          "details",
-          { className: "dp-maker" },
-          h("summary", null, t("v.advanced")),
-          ...["focusMode", "routines", "dayCycle", "quickMenu", "updateAlerts"].map((key) => toggle(key))
-        ),
-        h(Maintenance, { t })
+          ),
+          h(
+            "details",
+            { className: "dp-maker" },
+            h("summary", null, t("v.advanced")),
+            ...["focusMode", "routines", "dayCycle", "quickMenu", "updateAlerts"].map((key) => toggle(key))
+          ),
+          h(Maintenance, { t })
+        )
       );
     };
   }
@@ -5463,6 +5529,11 @@ var deskPet = (() => {
   // src/client/locale.js
   var NS = "dsh-desk-pet";
   var EN = {
+    "bind.event": "Event",
+    "bind.auto": "Skin default",
+    "bind.paused": "Skin routines and custom actions are paused. Your choices are saved.",
+    "bind.local": "Saved for this pet only. Picking a pose replaces the sequence for this event.",
+    "bind.readOnly": "Preview only. Select this pet under Installed to customize it.",
     "physicsMotion.label": "Throw and landing effects",
     "physicsMotion.hint": "Flick up to throw, or release to drop. Turn off to settle immediately.",
     "trigger.rising": "Flick upward and release.",
@@ -5634,11 +5705,11 @@ var deskPet = (() => {
     "profile.playful": "Playful",
     "profile.focused": "Focused",
     "profile.quiet": "Quiet",
-    "profile.hint": "Changes idle timing and preset lines for {name}. Custom phrases take priority.",
+    "profile.hint": "Idle activities start after about {range} seconds of inactivity. Personality also supplies missing phrases.",
     "skin.preferences": "Settings",
     "lines.title": "View and edit phrases",
-    "lines.hint": "Saved locally for this pet and language. Clear a field to use the preset. Up to 32 characters.",
-    "lines.reset": "Restore presets",
+    "lines.hint": "Auto-saved per pet and language. Add up to 5 lines per event, 32 characters each. Clear to restore the preset.",
+    "lines.reset": "Reset this language",
     "lines.hello": "Greeting",
     "lines.peek": "Peek",
     "lines.stretch": "Stretch",
@@ -5697,7 +5768,7 @@ var deskPet = (() => {
     "chatter.label": "Speech bubbles",
     "chatter.test": "Test bubble",
     "chatter.hint": "Edit lines under Installed. Idle chat is limited to once every 45 seconds. No history or model required.",
-    "preview.open": "Preview poses",
+    "preview.open": "Preview and customize actions",
     "preview.close": "Close preview",
     "preview.prev": "Previous pose",
     "preview.next": "Next pose",
@@ -5781,6 +5852,11 @@ var deskPet = (() => {
     "section.title": "Desk Pet"
   };
   var ZH = {
+    "bind.event": "触发场景",
+    "bind.auto": "跟随皮肤",
+    "bind.paused": "已暂停皮肤编排和个人动作，关闭此开关即可恢复。",
+    "bind.local": "仅对当前角色生效。指定动作会替代这个场景的动作序列。",
+    "bind.readOnly": "仅预览。要修改这个角色，请先在「已安装」选中它。",
     "physicsMotion.label": "抛落动效",
     "physicsMotion.hint": "向上甩动可抛起，松手后自然落下。关闭后直接归位。",
     "trigger.rising": "向上甩动并松手。",
@@ -5952,11 +6028,11 @@ var deskPet = (() => {
     "profile.playful": "活泼",
     "profile.focused": "专注",
     "profile.quiet": "安静",
-    "profile.hint": "调整{name}的空闲节奏和预设台词，自定义台词优先。",
+    "profile.hint": "开启自主活动后，空闲约 {range} 秒会做小动作。没有个人或皮肤台词时使用性格预设。",
     "skin.preferences": "桌宠设置",
     "lines.title": "查看和编辑台词",
-    "lines.hint": "按角色和语言自动保存在本机。每句最多 32 个字符，清空可恢复预设。",
-    "lines.reset": "恢复预设",
+    "lines.hint": "按角色和语言自动保存在本机。每行一句，每个场景最多 5 句，每句限 32 字。清空恢复预设。",
+    "lines.reset": "重置当前语言",
     "lines.hello": "问候",
     "lines.peek": "探头",
     "lines.stretch": "伸懒腰",
@@ -6015,7 +6091,7 @@ var deskPet = (() => {
     "chatter.label": "角色气泡",
     "chatter.test": "测试气泡",
     "chatter.hint": "台词随角色切换，在「已安装」里编辑。空闲时每 45 秒最多一次。",
-    "preview.open": "动作预览",
+    "preview.open": "预览和设置动作",
     "preview.close": "收起预览",
     "preview.prev": "上一个动作",
     "preview.next": "下一个动作",
