@@ -85,6 +85,12 @@ Events in order are hello, petted, waiting, celebrating, error, idle-full, readi
 
 Map an event to a pose in the same skin. The player resolves one mapping, then tries the event’s own pose, its fallback and Calm. Default mode ignores bindings and custom pastimes. The event itself and its priority stay unchanged. An example with all 19 poses is in [my-pet.zip](assets/my-pet.zip).
 
+### 个人设置与皮肤默认值 / Personal overrides
+
+在「已安装 → 预览和设置动作」为场景指定姿态后，该场景直接播放选中的姿态，暂停它的皮肤序列。选择「跟随皮肤」即可恢复。若皮肤更新后缺少选中的姿态，插件临时使用皮肤默认行为。点击「清除此设置」可移除失效选择。开启「使用默认动作和空闲活动」会暂时跳过所有个人动作、皮肤序列、映射及自定义空闲列表。
+
+An explicit pose under **Installed → Preview and customize actions** takes priority over that event’s sequence and mapping. **Skin default** clears the override. If a skin update removes a selected pose, the skin default runs until the pose returns or the user clears the choice. The default actions switch suspends overrides, sequences, mappings and custom pastimes.
+
 ## 2.0 动画时间轴 / Timelines
 
 ```json

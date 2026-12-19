@@ -3,6 +3,11 @@ import { actions } from '../../actions.js'
 var NS = 'dsh-desk-pet'
 
 var EN = {
+  'prefs.retry': "Retry saving",
+  'lines.undo': "Undo reset",
+  'lines.limited': "Some text was omitted. Use up to 5 lines of 32 characters each. Emoji may count as two.",
+  'bind.missing': "The saved pose “{pose}” is unavailable. Using the skin default.",
+  'bind.forget': "Clear saved choice",
   'bind.event': "Event",
   'bind.auto': "Skin default",
   'bind.paused': "Skin routines and custom actions are paused. Your choices are saved.",
@@ -315,6 +320,11 @@ var EN = {
 }
 
 var ZH = {
+  'prefs.retry': "重试保存",
+  'lines.undo': "撤销重置",
+  'lines.limited': "已截去超出限制的内容。最多 5 行，每行 32 字，部分表情占两字。",
+  'bind.missing': "已设置的「{pose}」当前不可用，已临时跟随皮肤。",
+  'bind.forget': "清除此设置",
   'bind.event': "触发场景",
   'bind.auto': "跟随皮肤",
   'bind.paused': "已暂停皮肤编排和个人动作，关闭此开关即可恢复。",

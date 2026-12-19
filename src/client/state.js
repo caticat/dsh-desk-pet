@@ -45,7 +45,9 @@ export const behaviorDefaults = {
 }
 
 export function limitLines(text) {
-  return text.split(/\r?\n/).slice(0, 5).map(line => line.slice(0, 32).replace(/[\uD800-\uDBFF]$/, '')).join('\n')
+  return text.replace(/\r\n?/g, '\n').split('\n', 5)
+    .map(line => line.replace(/[\p{Cc}\p{Cs}\p{Zl}\p{Zp}]/gu, '').slice(0, 32).replace(/[\uD800-\uDBFF]$/, ''))
+    .join('\n')
 }
 
 // An explicit selection is a literal drawing, never another event or binding.
@@ -219,7 +221,8 @@ export function writeSettings(patch) {
     persisted=false
     /* Storage is best effort; the in-memory value still applies. */
   }
-  var nextPatch = { settings: settings }
+  var nextPatch = { settings, unsaved: !persisted }
+  if (settings.skin !== current.settings.skin || !behavior(settings, 'chatter')) nextPatch.speechTest = null
   if (patch && patch.thresholds !== undefined) {
     nextPatch.level = levelOf(current.pressure, settings.thresholds)
   }
@@ -231,9 +234,11 @@ export function useSnapshot() {
   var pair = React.useState(store.get())
   var setSnapshot = pair[1]
   React.useEffect(function () {
-    return store.subscribe(function () {
-      setSnapshot(store.get())
-    })
+    const update = () => setSnapshot(store.get())
+    const unsubscribe = store.subscribe(update)
+    // The overlay can change the active skin before this effect subscribes.
+    if (pair[0] !== store.get()) update()
+    return unsubscribe
   }, [])
   return pair[0]
 }

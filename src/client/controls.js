@@ -68,7 +68,7 @@ export function Maintenance({t}) {
     h('div',{className:'dp-actions'},button(t('v.backup'),save),
       h('label',null,t('v.restore'),h('input',{type:'file',accept:'.json','data-action':'settings-file',onChange:load}))),
     restore && h('div',{className:'dp-actions'},t('v.restore')+' · '+restore.skin+' · '+restore.size+'px',
-      button(t('v.confirm'),()=>{const ok=writeSettings(restore);setRestore(null);setMsg(ok?'v.done':'v.temporary')},{'data-action':'restore-settings'}),
+      button(t('v.confirm'),()=>{const ok=writeSettings(restore);setRestore(null);setMsg(ok?'v.done':'')},{'data-action':'restore-settings'}),
       button(t('skin.cancel'),()=>setRestore(null))),
     msg && h('p',{role:'status'},t(msg)),
     h('h4',null,t('v.diagnostics')),

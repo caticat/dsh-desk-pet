@@ -58,7 +58,7 @@ export default {
           delete visible.lines
           delete visible.contributor
           delete visible.favorites
-          return visible
+          return JSON.parse(JSON.stringify(visible))
         },
       }
       try {

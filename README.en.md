@@ -1,20 +1,16 @@
 # Desk Pet for DSH 2.1.0
 
-Flick up to throw the pet, hold still and release to drop it, or catch it in mid-air. Impact speed controls the rebound. Disable **Throw and landing effects** under **Position and controls** to settle immediately. Turn off **Rest on the composer** to leave the pet where you release it. Basic mode and reduced motion also skip the throw.
-
-Right-click the pet to switch, resize, pause interactions, hide for 10 or 30 minutes, hide until the session changes or open the plugin panel. Hold Ctrl if mouse-through is enabled. Restore the pet early from DSH settings.
-
-Under **More interactions and updates**, Focus mode suppresses idle activities, speech and pointer reactions. Time of day adjusts greetings and idle choices. Optional skin checks refresh GitHub on startup and every six hours while visible. Downloads remain manual. The store supports author filtering, cancellation, retry and same-version repair.
-
-**Manage versions and copies** creates a local copy of a layered skin or replaces a local skin from a matching ZIP. Upgrades retain one previous version. Removing the skin deletes that backup. **Settings backup and diagnostics** exports personal preferences and private lines. Save artwork and drafts separately. The maker timeline supports ordered poses, variants, repeat reactions and alignment warnings. See [the author guide](SKINS.md).
-
-Under **Installed**, select the pet to activate it. **Personality** sets idle timing and supplies missing phrases. **Preview and customize actions** lets you pick an event and the pose it plays. This replaces only the visual sequence for that event. Choose **Skin default** to restore it. **Use default actions and idle routine** temporarily bypasses personal mappings, skin sequences, mappings and custom idle activities. These preferences are stored per skin on this device and included in settings backups. Set published defaults in the maker.
-
-[Create and submit community skins](COMMUNITY.md) with bilingual lines, track draft PRs and submit updates. Search the store by author or tag, filter by category and save favorites.
-
 [中文说明](./README.md) · [Acceptance checks](#acceptance-checks)
 
 Desk Pet sits above the composer and follows the selected conversation. Pixel Whale Maid is the default. Hoodie Whale and Gel Slime are bundled. Open **Plugins** in DSH, add the plugin directory or install the package through the plugin manager, then enable **Desk Pet**. Requires Node.js 20 or later and DSH matching `^0.3.0-rc.2`.
+
+## Customize a pet
+
+Under **Installed**, select the pet to activate it. **Personality** sets idle timing and supplies missing phrases. **Preview and customize actions** lets you pick an event and the pose it plays. This replaces only the visual sequence for that event. Choose **Skin default** to restore it. **Use default actions and idle routine** temporarily bypasses personal mappings, skin sequences, mappings and custom idle activities. These preferences are stored per skin on this device and included in settings backups. Set published defaults in the maker.
+
+Example: set **Event** to **Pat** and **Plays** to **Read**. Clicking the pet will show the reading pose with a pat phrase. Select **Skin default** to restore the original behavior. When an update removes a saved pose, the pet temporarily uses its skin default. Choose another pose or use **Clear saved choice**.
+
+[Create and submit community skins](COMMUNITY.md) with bilingual lines, track draft PRs and submit updates. Search the store by author or tag, filter by category and save favorites.
 
 ## Settings
 
@@ -28,6 +24,22 @@ Open **Settings → Desk Pet** and choose the **Settings** tab for display, beha
 - **Completion notifications** are independent of speech. A system notification may include the conversation title and reply summary. Use the test button to check system permissions.
 
 **Personality** lets each pet follow its skin or use Playful, Focused or Quiet behavior. Your saved phrases take priority.
+
+Flick up to throw the pet, hold still and release to drop it, or catch it in mid-air. Impact speed controls the rebound. Disable **Throw and landing effects** under **Position and controls** to settle immediately. Turn off **Rest on the composer** to leave the pet where you release it. Basic mode and reduced motion also skip the throw.
+
+Right-click the pet to switch, resize, pause interactions, hide for 10 or 30 minutes, hide until the session changes or open the plugin panel. Hold Ctrl if mouse-through is enabled. Restore the pet early from DSH settings.
+
+Under **More interactions and updates**, Focus mode suppresses idle activities, speech and pointer reactions. Time of day adjusts greetings and idle choices. Optional skin checks refresh GitHub on startup and every six hours while visible. Downloads remain manual. The store supports author filtering, cancellation, retry and same-version repair.
+
+**Manage versions and copies** creates a local copy of a layered skin or replaces a local skin from a matching ZIP. Upgrades retain one previous version. Removing the skin deletes that backup. **Settings backup and diagnostics** exports personal preferences and private lines. Save artwork and drafts separately. The maker timeline supports ordered poses, variants, repeat reactions and alignment warnings. See [the author guide](SKINS.md).
+
+## Troubleshooting
+
+- If the action selector is missing, select the active pet under **Installed** and turn off **Use default actions and idle routine**.
+- For missing bubbles, turn off Basic mode and Focus mode, then enable Speech bubbles. Test in the phrase editor. This needs no conversation history.
+- After resetting a language, choose **Undo reset** before editing again or leaving the pet. Each phrase allows 32 UTF-16 units. Some emoji use two.
+- If browser storage is unavailable, keep the page open. Allow site storage and choose **Retry saving**, or export your preferences from Settings.
+- Restarting DSH does not update downloaded skins. Refresh **Skin store** and select **Update**.
 
 ## Skins and animation
 
@@ -49,7 +61,7 @@ Each pose can animate one layer (body, fxL, fxR or tail) with 2–32 square PNG 
 
 1. Switch DSH to English. Check the settings, skin names, pose descriptions and import guide. Enable **Speech bubbles** with Pixel Whale Maid selected. Under Installed, open the phrase editor. **Test bubble** should show a greeting for about 3.4 seconds. Repeat immediately, then turn bubbles off to dismiss the text.
 2. Re-enable bubbles. Click the pet directly. If mouse-through is enabled, hold Ctrl until you move away. Expect one of the pat lines without waiting for the idle cooldown.
-3. Ask the assistant to read README.md and run git status in a test conversation. Watch the actual tool calls, reply and completion. Look for the reading pose, execution pose and “Nailed it!” at completion. Loading an old conversation should not replay it.
+3. Ask the assistant to read README.md and run git status in a test conversation. Watch the actual tool calls, reply and completion. Look for the reading pose, execution pose and a completion phrase. Loading an old conversation should not replay it.
 4. Enable **Basic mode** and reload DSH. Check that the mode persists, task poses still change, and the notification setting is unchanged. Disable it to restore previous preferences.
 5. Preview both bundled whale skins. Each should define 19 poses. Check the blinking eyes and pause the reading animation. The live pet should be unaffected.
 6. Search for Sakiko and 小祥, try the update filter and clear it. Check that no skin was installed. The sample ZIP should report 19/19 poses and five animation strips.

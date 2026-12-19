@@ -345,7 +345,7 @@ var deskPet = (() => {
     chatter: false
   };
   function limitLines(text) {
-    return text.split(/\r?\n/).slice(0, 5).map((line) => line.slice(0, 32).replace(/[\uD800-\uDBFF]$/, "")).join("\n");
+    return text.replace(/\r\n?/g, "\n").split("\n", 5).map((line) => line.replace(/[\p{Cc}\p{Cs}\p{Zl}\p{Zp}]/gu, "").slice(0, 32).replace(/[\uD800-\uDBFF]$/, "")).join("\n");
   }
   function localPose(settings, skin, event) {
     if (!skin || settings.defaultActions[skin.id]) return null;
@@ -500,7 +500,8 @@ var deskPet = (() => {
     } catch (error) {
       persisted = false;
     }
-    var nextPatch = { settings };
+    var nextPatch = { settings, unsaved: !persisted };
+    if (settings.skin !== current.settings.skin || !behavior(settings, "chatter")) nextPatch.speechTest = null;
     if (patch && patch.thresholds !== void 0) {
       nextPatch.level = levelOf(current.pressure, settings.thresholds);
     }
@@ -511,9 +512,10 @@ var deskPet = (() => {
     var pair = React.useState(store.get());
     var setSnapshot = pair[1];
     React.useEffect(function() {
-      return store.subscribe(function() {
-        setSnapshot(store.get());
-      });
+      const update = () => setSnapshot(store.get());
+      const unsubscribe = store.subscribe(update);
+      if (pair[0] !== store.get()) update();
+      return unsubscribe;
     }, []);
     return pair[0];
   }
@@ -1792,7 +1794,7 @@ var deskPet = (() => {
         button(t("v.confirm"), () => {
           const ok = writeSettings(restore);
           setRestore(null);
-          setMsg(ok ? "v.done" : "v.temporary");
+          setMsg(ok ? "v.done" : "");
         }, { "data-action": "restore-settings" }),
         button(t("skin.cancel"), () => setRestore(null))
       ),
@@ -1915,6 +1917,7 @@ var deskPet = (() => {
 .dpet-settings .dp-maker-grid>div {position:relative}
 .dpet-settings .dp-maker-grid button:first-child {width:100%;flex-direction:column;padding:6px 2px}
 .dpet-settings .dp-maker-grid button:last-child {position:absolute;right:2px;top:2px;padding:0;width:23px;min-height:23px;background:var(--surface)}
+.dpet-settings .dp-unsaved {position:sticky;top:0;z-index:2;padding:9px 12px;background:var(--surface);border:1px solid #e9ae50;border-radius:10px;font-size:13px}
 .dpet-settings .dp-settings-body {display:grid;gap:18px;grid-template-columns:minmax(0,1fr)}
 .dpet-settings .dp-lines {margin-top:10px;font-size:13px}
 .dpet-settings .dp-lines summary {cursor:pointer;color:var(--accent);font-weight:500}
@@ -2569,7 +2572,7 @@ var deskPet = (() => {
   function PetArt(props) {
     var level = props.level;
     var size = props.size;
-    var gradient = props.preview ? "dsh-desk-pet-preview-" + props.size + "-" + (props.pose || "thumbnail") + "-" : "dsh-desk-pet-";
+    var gradient = props.preview ? "dsh-desk-pet-preview-" + props.size + "-" + (typeof props.preview === "string" ? props.preview : props.pose || "thumbnail") + "-" : "dsh-desk-pet-";
     var tone = PALETTE[level] || PALETTE.calm;
     var bubbles = level === "critical" ? 4 : level === "anxious" ? 2 : 0;
     var dots = [];
@@ -3364,19 +3367,31 @@ var deskPet = (() => {
   function LineEditor({ skin, name, settings, t, draft, onEdit, tools }) {
     const [language, setLanguage] = React.useState("");
     const [example, setExample] = React.useState("");
+    const [limited, setLimited] = React.useState("");
+    const [undo, setUndo] = React.useState(null);
     const lang = language || services.language();
     const prefix = skin.id + ":" + lang + ":";
     const custom = (key) => draft ? [].concat(draft[lang]?.[key] || "").join("\n") : settings.lines[prefix + key] || "";
     const idle = speechEvents.slice(5);
     const modified = speechEvents.some((key) => custom(key).trim());
     function reset() {
+      setLimited("");
+      setUndo({ prefix, values: draft ? draft[lang] : Object.fromEntries(Object.entries(settings.lines).filter(([key]) => key.startsWith(prefix))) });
       if (draft) return onEdit({ ...draft, [lang]: {} });
       writeSettings({ lines: Object.fromEntries(Object.entries(settings.lines).filter(([key]) => !key.startsWith(prefix))) });
     }
-    function change(key, value) {
-      if (draft) return onEdit({ ...draft, [lang]: { ...draft[lang], [key]: limitLines(value).split("\n") } });
+    function restore() {
+      if (draft) onEdit({ ...draft, [lang]: undo.values });
+      else writeSettings({ lines: { ...settings.lines, ...undo.values } });
+      setUndo(null);
+    }
+    function change(key, input) {
+      setUndo(null);
+      const value = limitLines(input);
+      setLimited(input === value ? "" : prefix + key);
+      if (draft) return onEdit({ ...draft, [lang]: { ...draft[lang], [key]: value.split("\n") } });
       const lines = { ...settings.lines };
-      if (value) lines[prefix + key] = limitLines(value);
+      if (value) lines[prefix + key] = value;
       else delete lines[prefix + key];
       writeSettings({ lines });
     }
@@ -3394,7 +3409,6 @@ var deskPet = (() => {
             id,
             rows: draft ? 2 : custom(key).split("\n").length,
             lang,
-            maxLength: 164,
             "data-line": key,
             placeholder: preset(skin, key, lang),
             value: custom(key),
@@ -3408,6 +3422,7 @@ var deskPet = (() => {
             onClick: () => setExample(example === key ? "" : key)
           }, t("lines.preview"))
         ),
+        limited === prefix + key && h("small", { role: "status", className: "dp-note", "data-limit": key }, t("lines.limited")),
         example === key && h(
           "div",
           { className: "dp-example", role: "status", lang },
@@ -3435,7 +3450,7 @@ var deskPet = (() => {
           h("option", { value: "zh" }, "中文"),
           h("option", { value: "en" }, "English")
         ),
-        h("button", {
+        undo?.prefix === prefix && !modified ? h("button", { type: "button", "data-action": "undo-lines", onClick: restore }, t("lines.undo")) : h("button", {
           type: "button",
           "data-action": "reset-lines",
           disabled: !modified,
@@ -4212,6 +4227,7 @@ var deskPet = (() => {
     };
     const actual = selected || resolvePose(skin, pose, standard);
     const saved = settings.poseOverrides[skin.id] || {};
+    const missing = !standard && saved[pose] && !selected;
     const custom = standard || skin.motion?.bindings || skin.motion?.pastimes || skin.motion?.sequences || Object.keys(saved).length;
     function assign(target) {
       const map = { ...saved };
@@ -4245,7 +4261,7 @@ var deskPet = (() => {
           "data-pet": level,
           style: { width: size, height: size, position: "relative", flexShrink: 0 }
         },
-        h(layerSkin ? WhaleArt : PetArt, { level, pose: literal || key, literal: !!literal, size, skin: skin.id, preview: true, frame: size === 128 ? frameIndex : null })
+        h(layerSkin ? WhaleArt : PetArt, { level, pose: literal || key, literal: !!literal, size, skin: skin.id, preview: key, frame: size === 128 ? frameIndex : null })
       );
     }
     const control = {
@@ -4274,7 +4290,10 @@ var deskPet = (() => {
         style: button2,
         "data-action": "preview-toggle",
         "aria-expanded": opened,
-        onClick: () => setOpened(!opened)
+        onClick: () => {
+          selectPose(pose);
+          setOpened(!opened);
+        }
       }, t(opened ? "preview.close" : "preview.open")),
       opened && h(
         "div",
@@ -4338,6 +4357,12 @@ var deskPet = (() => {
                   writeSettings({ defaultActions: { ...settings.defaultActions, [skin.id]: e.target.checked } });
                 }
               })
+            ),
+            missing && h(
+              "div",
+              { className: "dp-head", role: "status" },
+              h("span", { className: "dp-note" }, t("bind.missing", { pose: t("pose." + saved[pose]) })),
+              h("button", { type: "button", "data-action": "forget-pose", onClick: () => assign("") }, t("bind.forget"))
             ),
             !standard && poseKeys.some(defined) && h(
               "label",
@@ -5389,7 +5414,6 @@ var deskPet = (() => {
                 writeSettings(key === "snapToSurface" && checked ? { snapToSurface: true, x: null, y: null } : { [key]: checked });
                 if (key === "notifyOnComplete" && checked) requestNotificationPermission();
                 if (key === "chatter" && checked) testSpeech();
-                if (key === "chatter" && !checked || key === "basicMode" && checked) store.put({ speechTest: null });
               }
             })
           ),
@@ -5416,6 +5440,12 @@ var deskPet = (() => {
         "div",
         { className: "dpet-settings" },
         h("style", null, settingsCSS),
+        snapshot.unsaved && h(
+          "div",
+          { className: "dp-head dp-unsaved", role: "alert" },
+          h("span", null, t("v.temporary")),
+          button2("retry-settings", "prefs.retry", () => writeSettings({}))
+        ),
         snapshot.hide && button2("show-pet", "v.show", () => store.put({ hide: null })),
         h(SkinPicker, { t, tab, tools, current: normalizeSkin(settings.skin) }),
         tab[0] === "preferences" && h(
@@ -5529,6 +5559,11 @@ var deskPet = (() => {
   // src/client/locale.js
   var NS = "dsh-desk-pet";
   var EN = {
+    "prefs.retry": "Retry saving",
+    "lines.undo": "Undo reset",
+    "lines.limited": "Some text was omitted. Use up to 5 lines of 32 characters each. Emoji may count as two.",
+    "bind.missing": "The saved pose “{pose}” is unavailable. Using the skin default.",
+    "bind.forget": "Clear saved choice",
     "bind.event": "Event",
     "bind.auto": "Skin default",
     "bind.paused": "Skin routines and custom actions are paused. Your choices are saved.",
@@ -5852,6 +5887,11 @@ var deskPet = (() => {
     "section.title": "Desk Pet"
   };
   var ZH = {
+    "prefs.retry": "重试保存",
+    "lines.undo": "撤销重置",
+    "lines.limited": "已截去超出限制的内容。最多 5 行，每行 32 字，部分表情占两字。",
+    "bind.missing": "已设置的「{pose}」当前不可用，已临时跟随皮肤。",
+    "bind.forget": "清除此设置",
     "bind.event": "触发场景",
     "bind.auto": "跟随皮肤",
     "bind.paused": "已暂停皮肤编排和个人动作，关闭此开关即可恢复。",
@@ -6340,7 +6380,7 @@ var deskPet = (() => {
             delete visible.lines;
             delete visible.contributor;
             delete visible.favorites;
-            return visible;
+            return JSON.parse(JSON.stringify(visible));
           }
         };
         try {

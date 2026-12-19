@@ -21,6 +21,7 @@ export const settingsCSS = `
 .dpet-settings .dp-maker-grid>div {position:relative}
 .dpet-settings .dp-maker-grid button:first-child {width:100%;flex-direction:column;padding:6px 2px}
 .dpet-settings .dp-maker-grid button:last-child {position:absolute;right:2px;top:2px;padding:0;width:23px;min-height:23px;background:var(--surface)}
+.dpet-settings .dp-unsaved {position:sticky;top:0;z-index:2;padding:9px 12px;background:var(--surface);border:1px solid #e9ae50;border-radius:10px;font-size:13px}
 .dpet-settings .dp-settings-body {display:grid;gap:18px;grid-template-columns:minmax(0,1fr)}
 .dpet-settings .dp-lines {margin-top:10px;font-size:13px}
 .dpet-settings .dp-lines summary {cursor:pointer;color:var(--accent);font-weight:500}

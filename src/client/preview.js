@@ -35,6 +35,7 @@ export function PosePreview({ skins, current, t }) {
   }
   const actual = selected || resolvePose(skin, pose, standard)
   const saved = settings.poseOverrides[skin.id] || {}
+  const missing = !standard && saved[pose] && !selected
   const custom = standard || skin.motion?.bindings || skin.motion?.pastimes || skin.motion?.sequences || Object.keys(saved).length
   function assign(target) {
     const map = { ...saved }
@@ -60,7 +61,7 @@ export function PosePreview({ skins, current, t }) {
       'data-pet-animated': size < 128 ? 'false' : 'true',
       'data-flight-preview': size === 128 ? key : undefined, 'data-pet-paused': paused ? 'true' : 'false', 'data-pet': level,
       style: { width: size, height: size, position: 'relative', flexShrink: 0 } },
-      h(layerSkin ? WhaleArt : PetArt, { level, pose: literal || key, literal:!!literal, size, skin: skin.id, preview: true, frame: size === 128 ? frameIndex : null }))
+      h(layerSkin ? WhaleArt : PetArt, { level, pose: literal || key, literal:!!literal, size, skin: skin.id, preview: key, frame: size === 128 ? frameIndex : null }))
   }
   const control = { minWidth: 0, maxWidth: '100%', border: '1px solid var(--dsw-alias-border-l1)', borderRadius: 6,
     padding: '5px 8px', font: 'inherit', background: 'var(--dsw-alias-bg-layer-1)', color: 'inherit' }
@@ -74,7 +75,7 @@ export function PosePreview({ skins, current, t }) {
   const move = step => selectPose(poseKeys[(poseKeys.indexOf(pose) + step + poseKeys.length) % poseKeys.length])
   return h('div', { style: { fontSize: '13px' } },
     h('button', { type: 'button', style: button, 'data-action': 'preview-toggle', 'aria-expanded': opened,
-      onClick: () => setOpened(!opened) }, t(opened ? 'preview.close' : 'preview.open')),
+      onClick: () => { selectPose(pose); setOpened(!opened) } }, t(opened ? 'preview.close' : 'preview.open')),
     opened && h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 14, justifyContent: 'center', alignItems: 'center', padding: '12px 0' } },
       picture(pose, 128),
       h('div', { style: { display: 'grid', gap: 8, flex: '1 1 234px', minWidth: 0 } },
@@ -99,6 +100,9 @@ export function PosePreview({ skins, current, t }) {
                   selectPose(pose)
                   writeSettings({defaultActions:{...settings.defaultActions,[skin.id]:e.target.checked}})
                 } })),
+            missing && h('div', { className:'dp-head', role:'status' },
+              h('span', { className:'dp-note' }, t('bind.missing',{pose:t('pose.'+saved[pose])})),
+              h('button', { type:'button', 'data-action':'forget-pose', onClick:()=>assign('') }, t('bind.forget'))),
             !standard && poseKeys.some(defined) && h('label', { className:'dp-head' },
               t('bind.show'),
               h('select', { style:control, 'data-action':'pose-override', value:selected || '',

@@ -421,7 +421,6 @@ export function makeSettingsSection(t, subscribeLocale) {
               writeSettings(key === 'snapToSurface' && checked ? { snapToSurface: true, x: null, y: null } : { [key]: checked })
               if (key === 'notifyOnComplete' && checked) requestNotificationPermission()
               if (key === 'chatter' && checked) testSpeech()
-              if ((key === 'chatter' && !checked) || (key === 'basicMode' && checked)) store.put({ speechTest: null })
             } })),
         extra)
     }
@@ -437,6 +436,9 @@ export function makeSettingsSection(t, subscribeLocale) {
     const { full, anxious, critical } = thresholds
     return h('div', { className: 'dpet-settings' },
       h('style', null, settingsCSS),
+      snapshot.unsaved && h('div', { className: 'dp-head dp-unsaved', role: 'alert' },
+        h('span', null, t('v.temporary')),
+        button('retry-settings', 'prefs.retry', () => writeSettings({}))),
       snapshot.hide && button('show-pet','v.show',()=>store.put({hide:null})),
       h(SkinPicker, { t, tab, tools, current: normalizeSkin(settings.skin) }),
       tab[0] === 'preferences' && h('div', { className: 'dp-settings-body' },
