@@ -1728,6 +1728,7 @@ var deskPet = (() => {
   var storageKey = "dsh-desk-pet.chats.v2";
   var volatileLinks = null;
   var pending = /* @__PURE__ */ new Map();
+  var drafts = /* @__PURE__ */ new Map();
   var tail = Promise.resolve();
   function serialized(task) {
     const result = tail.then(() => window.navigator?.locks?.request ? window.navigator.locks.request(storageKey, task) : task());
@@ -1757,6 +1758,7 @@ var deskPet = (() => {
     pending.delete(skin);
     return serialized(async () => {
       await remove(skin, clear);
+      drafts.delete(skin);
       forgetChat(skin);
       if (!clear) return;
       window.localStorage.removeItem(roleKey(skin));
@@ -1828,9 +1830,31 @@ var deskPet = (() => {
     }
     throw Error("role.error");
   }
-  function Persona({ skin, t, manage }) {
-    const [draft, setDraft] = React.useState(() => readRole(skin, t));
-    const [status2, setStatus] = React.useState("");
+  function markSync(skin, id, failed) {
+    const links = readLinks();
+    const chat = links.get(skin);
+    if (chat?.id !== id || !!chat.needsSync === failed && !chat.keepHost) return;
+    const updated = { ...chat };
+    delete updated.keepHost;
+    if (failed) updated.needsSync = true;
+    else delete updated.needsSync;
+    links.set(skin, updated);
+    save(links);
+  }
+  async function syncLinked(skin, chat, role) {
+    try {
+      await syncRole(skin, chat, role);
+      markSync(skin, chat.id, false);
+    } catch (error) {
+      markSync(skin, chat.id, true);
+      throw error;
+    }
+  }
+  function Persona({ skin, t, manage, link: link2 }) {
+    const [draft, setDraft] = React.useState(() => drafts.get(skin) || readRole(skin, t));
+    const [message, setStatus] = React.useState(() => drafts.has(skin) ? "role.dirty" : "");
+    const status2 = link2?.needsSync && !["role.dirty", "role.saveBusy", "role.saveFailed"].includes(message) ? "role.syncFailed" : message;
+    const invalid = !draft.name.trim();
     const [undo, setUndo] = React.useState(null);
     const [large, setLarge] = React.useState(false);
     const busy = status2 === "role.saveBusy";
@@ -1839,8 +1863,10 @@ var deskPet = (() => {
     const defaults = preset2(skin, t);
     const source = approved && draft.prompt === author ? "role.applied" : draft.prompt === defaults.prompt ? "role.base" : "role.custom";
     function edit(key, value) {
+      const next = { ...draft, [key]: value };
+      drafts.set(skin, next);
       setStatus("role.dirty");
-      setDraft({ ...draft, [key]: value });
+      setDraft(next);
     }
     const field = (key) => h(
       "label",
@@ -1850,6 +1876,7 @@ var deskPet = (() => {
         "data-role-field": key,
         value: draft[key],
         disabled: busy,
+        "aria-invalid": key === "name" && invalid,
         placeholder: key === "address" ? t("role.auto") : void 0,
         onChange: (e) => edit(key, e.target.value)
       })
@@ -1865,6 +1892,7 @@ var deskPet = (() => {
           } catch {
             return "role.saveFailed";
           }
+          if (drafts.get(skin) === draft) drafts.delete(skin);
           if (restore) setUndo(null);
           else if (JSON.stringify(previous) !== JSON.stringify(role)) setUndo(previous);
           setDraft(role);
@@ -1872,24 +1900,29 @@ var deskPet = (() => {
           const chat = links.get(skin);
           if (!chat?.id) return "role.local";
           const list = services.sessions?.list?.getSnapshot?.();
-          if (list?.phase && list.phase !== "ready" || !list?.byId?.[chat.id]) return "role.syncFailed";
-          await syncRole(skin, chat, role);
-          if (chat.keepHost) {
-            links.set(skin, { id: chat.id, workspaceId: chat.workspaceId });
-            save(links);
+          if (list?.phase && list.phase !== "ready" || !list?.byId?.[chat.id]) {
+            markSync(skin, chat.id, true);
+            return "";
           }
+          await syncLinked(skin, chat, role);
           return "role.saved";
         });
         setStatus(result);
       } catch {
-        setStatus("role.syncFailed");
+        setStatus(readLinks().get(skin)?.needsSync ? "" : "role.syncFailed");
       }
     }
     const changed = author && draft.approved && !approved;
+    const badge = invalid ? "role.required" : status2 === "role.dirty" || status2 === "role.saveFailed" ? "role.dirty" : status2 === "role.syncFailed" ? "role.pending" : "";
     return h(
       "details",
-      { className: "dp-lines dp-persona" },
-      h("summary", null, t("role.title")),
+      { className: "dp-lines dp-persona", onKeyDown: (event) => {
+        if (event.key === "Enter" && (event.ctrlKey || event.metaKey) && !event.isComposing && event.target?.hasAttribute("data-role-field")) {
+          event.preventDefault();
+          if (!busy && !invalid && !event.repeat) saveRole(draft);
+        }
+      } },
+      h("summary", null, t("role.title"), badge && h("span", { className: "dp-version" }, t(badge))),
       manage,
       h("p", { className: "dp-note" }, t("role.hint")),
       author && h(
@@ -1902,11 +1935,12 @@ var deskPet = (() => {
         h("button", {
           type: "button",
           "data-action": "use-persona",
-          disabled: busy || !draft.name.trim(),
+          disabled: busy || invalid,
           onClick: () => saveRole({ ...draft, prompt: author, approved: author })
         }, t("role.accept"))
       ),
       field("name"),
+      invalid && h("span", { className: "dp-note", role: "status" }, t("role.required")),
       field("address"),
       h(
         "div",
@@ -1934,7 +1968,9 @@ var deskPet = (() => {
         h("button", {
           type: "button",
           "data-action": "save-role",
-          disabled: busy || !draft.name.trim(),
+          disabled: busy || invalid,
+          "aria-keyshortcuts": "Control+Enter Meta+Enter",
+          title: t("role.shortcut"),
           onClick: () => saveRole(draft)
         }, t(status2 === "role.syncFailed" ? "role.retry" : "role.save")),
         h("button", {
@@ -1943,14 +1979,15 @@ var deskPet = (() => {
           disabled: busy,
           onClick: () => saveRole(approved ? { ...defaults, prompt: author, approved: author } : defaults)
         }, t("role.reset")),
-        (undo || status2 === "role.dirty") && h("button", { type: "button", "data-action": "undo-role", disabled: busy, onClick: () => {
-          if (status2 === "role.dirty") {
+        (undo || drafts.has(skin)) && h("button", { type: "button", "data-action": "undo-role", disabled: busy, onClick: () => {
+          if (drafts.has(skin)) {
+            drafts.delete(skin);
             setDraft(readRole(skin, t));
             setStatus("");
           } else return saveRole(undo, true);
-        } }, t("role.undo"))
+        } }, t(drafts.has(skin) ? "role.discard" : "role.undo"))
       ),
-      status2 && h("span", { className: "dp-note", role: "status" }, t(status2))
+      status2 && h("span", { className: "dp-note", role: "status" }, t(status2 === "role.dirty" ? "role.draftHint" : status2))
     );
   }
   async function openChat(skin, token, origin, mode, target) {
@@ -2018,7 +2055,7 @@ var deskPet = (() => {
       save(current);
     }
     if (!active()) return false;
-    if (!chat.keepHost) await syncRole(skin, chat, readRole(skin, services.t));
+    if (!chat.keepHost) await syncLinked(skin, chat, readRole(skin, services.t));
     if (!active()) return false;
     if (store.get().sessionId !== chat.id) await workspace.openSession(chat.id);
     return true;
@@ -2093,26 +2130,27 @@ var deskPet = (() => {
         h(
           "select",
           { "aria-label": t("chat.list"), value: choice, onChange: (e) => setChoice(e.target.value) },
-          history.map(({ id, title }) => h("option", { key: id, value: id }, title + " · " + id.slice(-6)))
+          history.map(({ id, title }) => h("option", { key: id, value: id }, title))
         ),
         btn("attach", "attach", !choice)
       ) : h("span", { className: "dp-note" }, t("chat.empty")))
     );
     const label = busy ? "chat.opening" : here ? "chat.here" : link2?.id ? "chat.resume" : link2?.detached ? "chat.create" : "chat.open";
+    const hint = other ? "chat.other" : volatileLinks ? "chat.temporary" : link2?.needsSync ? "chat.pending" : link2?.keepHost ? "chat.restored" : here ? "chat.activeHint" : link2?.id ? "chat.resumeHint" : "chat.hint";
     return h(
       "div",
       { className: "dp-chat-area" },
       h(
         "div",
         { className: "dp-chat" },
-        h("button", { type: "button", "data-action": "pet-chat", disabled: !!here || busy, onClick: () => enter(), title: t("chat.hint") }, t(label)),
-        (!close || error || other || volatileLinks) && h(
+        h("button", { type: "button", "data-action": "pet-chat", disabled: !!here || busy, onClick: () => enter(), title: t(hint) }, t(label)),
+        (!close || error || other || volatileLinks || link2?.needsSync) && h(
           "span",
           { className: "dp-note", role: "status" },
-          t(error || (other ? "chat.other" : volatileLinks ? "chat.temporary" : link2?.keepHost ? "chat.restored" : "chat.hint"))
+          t(error || hint)
         )
       ),
-      !close && h(Persona, { key: "role-" + skin, skin, t, manage })
+      !close && h(Persona, { key: "role-" + skin, skin, t, manage, link: link2 })
     );
   }
 
@@ -2354,6 +2392,8 @@ var deskPet = (() => {
 .dpet-settings .dp-line {display:grid;grid-template-columns:minmax(54px,20%) 1fr auto;gap:6px;align-items:center;margin:6px 0}
 .dpet-settings .dp-line :is(input,textarea),.dpet-settings .dp-lines select {min-width:0;padding:6px 8px;border-radius:7px;color:inherit;background:var(--surface);border:1px solid var(--rule);font:inherit}
 .dpet-settings .dp-prompt {box-sizing:border-box;width:100%;max-height:18rem;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;resize:vertical;font:inherit;line-height:1.55;background:var(--surface);color:inherit;padding:9px;border:1px solid var(--rule);border-radius:7px}
+.dpet-settings .dp-persona>summary .dp-version {margin-left:auto}
+.dpet-settings .dp-persona button[data-action=save-role]:not(:disabled) {background:var(--accent);border-color:var(--accent);color:white}
 .dpet-settings .dp-persona .dp-prompt-field {display:grid;gap:6px;margin-top:10px}
 .dpet-settings .dp-persona .dp-review {padding:8px 0;border-bottom:1px solid var(--rule)}
 .dpet-settings .dp-persona .dp-line {grid-template-columns:minmax(68px,22%) minmax(0,1fr);align-items:start}
@@ -6323,6 +6363,14 @@ var deskPet = (() => {
   // src/client/locale.js
   var NS = "dsh-desk-pet";
   var EN = {
+    "chat.pending": "Persona sync pending. Retry in Chat and persona.",
+    "role.required": "Enter a character name",
+    "role.pending": "Sync pending",
+    "role.discard": "Discard edits",
+    "role.shortcut": "Save with Ctrl/⌘ + Enter",
+    "role.draftHint": "Draft kept while switching pets. Save before reloading or chatting.",
+    "chat.activeHint": "Send a message in the DSH input.",
+    "chat.resumeHint": "Continue from the last message.",
     "chat.new": "New chat",
     "chat.create": "Create chat",
     "chat.resume": "Continue chat",
@@ -6734,6 +6782,14 @@ var deskPet = (() => {
     "section.title": "Desk Pet"
   };
   var ZH = {
+    "chat.pending": "人设待同步，请到「对话与人设」重试。",
+    "role.required": "请填写角色名",
+    "role.pending": "待同步",
+    "role.discard": "放弃修改",
+    "role.shortcut": "按 Ctrl/⌘ + Enter 保存",
+    "role.draftHint": "切换皮肤会保留草稿，刷新或聊天前请先保存。",
+    "chat.activeHint": "直接在 DSH 输入框发消息即可。",
+    "chat.resumeHint": "回到这个角色上次的对话。",
     "chat.new": "新建对话",
     "chat.create": "创建对话",
     "chat.resume": "继续对话",

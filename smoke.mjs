@@ -2481,11 +2481,28 @@ console.log('dedicated pet chats')
   await runChat('save-role')
   check('missing session offers retry instead of claiming sync success',roles.length===count &&
     JSON.stringify(updated.find(p=>p['data-action']==='save-role').children).includes('Retry sync'))
+  const retryView=mount()
+  await new Promise(resolve=>setTimeout(resolve,0))
+  check('sync warning survives a settings reload without leaking prompt text',
+    JSON.stringify(retryView.find(p=>p['data-action']==='save-role').children).includes('Retry sync') &&
+    !local.storage.get('dsh-desk-pet.chats.v2').includes('Retry me'))
   sessions.summary.byId['pet-1']=row
   await runChat('save-role')
   check('retry works inside the active conversation',roles.at(-1).role.prompt==='Retry me')
   await runChat('undo-role')
   check('retry preserves undo',roles.at(-1).role.prompt==='Latest')
+  const field=key=>updated.find(p=>p['data-role-field']===key).props
+  field('name').onChange({target:{value:'   '}})
+  check('empty name explains disabled save',field('name')['aria-invalid'] && updated.find(p=>p['data-action']==='save-role').props.disabled)
+  await runChat('undo-role')
+  change('Private unsaved draft')
+  updated.select('slime')
+  check('another skin cannot see unsaved text',field('prompt').value!=='Private unsaved draft')
+  updated.select('whale')
+  check('draft survives a skin switch without changing the saved prompt',field('prompt').value==='Private unsaved draft' &&
+    JSON.parse(local.storage.get('dsh-desk-pet.role.whale')).prompt==='Latest')
+  await runChat('undo-role')
+  check('discard restores the last save',field('prompt').value==='Latest')
   updated.switchTab('work')
   history=['pet-1']
   local.storage.delete('dsh-desk-pet.chats.v2')
@@ -2495,7 +2512,13 @@ console.log('dedicated pet chats')
   await runChat('chat-new')
   check('new chat retains the previous session',requests.length===previousCount+1 && opens.at(-1)!=='pet-1' && sessions.summary.byId['pet-1'])
   await runChat('chat-detach')
+  const latest=opens.at(-1)
+  history=['pet-1',latest]
+  sessions.summary.byId[latest].title=row.title='Same name'
   await runChat('chat-list')
+  const options=updated.find(p=>p['aria-label'] && p.value==='pet-1')?.children.flat() || []
+  check('duplicate chat names show a single identifying suffix',options.length===2 &&
+    options[0].children[0]==='Same name · pet-1' && options[1].children[0]==='Same name · '+latest)
   await runChat('chat-attach')
   check('relinking never creates another session',requests.length===previousCount+1 && opens.at(-1)==='pet-1')
   restored.select('slime')

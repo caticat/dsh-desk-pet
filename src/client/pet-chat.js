@@ -7,6 +7,8 @@ import { store, useSnapshot, writeSettings } from './state.js'
 const storageKey = 'dsh-desk-pet.chats.v2'
 let volatileLinks = null
 const pending = new Map()
+// Unsaved edits stay in this window, outside exports and model requests.
+const drafts = new Map()
 // Opening, retrying, saving and deleting must agree on the last write.
 // Web Locks also orders independent windows. The queue covers older hosts.
 let tail=Promise.resolve()
@@ -41,6 +43,7 @@ export function deletePet(skin,clear,remove) {
   pending.delete(skin)
   return serialized(async()=>{
     await remove(skin,clear)
+    drafts.delete(skin)
     forgetChat(skin)
     if (!clear) return
     window.localStorage.removeItem(roleKey(skin))
@@ -113,9 +116,34 @@ async function syncRole(skin,chat,role) {
   throw Error('role.error')
 }
 
-function Persona({skin,t,manage}) {
-  const [draft,setDraft]=React.useState(()=>readRole(skin,t))
-  const [status,setStatus]=React.useState('')
+function markSync(skin,id,failed) {
+  const links=readLinks()
+  const chat=links.get(skin)
+  if (chat?.id!==id || (!!chat.needsSync===failed && !chat.keepHost)) return
+  const updated={...chat}
+  delete updated.keepHost
+  if (failed) updated.needsSync=true
+  else delete updated.needsSync
+  links.set(skin,updated)
+  save(links)
+}
+
+async function syncLinked(skin,chat,role) {
+  try {
+    await syncRole(skin,chat,role)
+    markSync(skin,chat.id,false)
+  } catch (error) {
+    markSync(skin,chat.id,true)
+    throw error
+  }
+}
+
+function Persona({skin,t,manage,link}) {
+  const [draft,setDraft]=React.useState(()=>drafts.get(skin) || readRole(skin,t))
+  const [message,setStatus]=React.useState(()=>drafts.has(skin)?'role.dirty':'')
+  const status=link?.needsSync && !['role.dirty','role.saveBusy','role.saveFailed'].includes(message)
+    ? 'role.syncFailed' : message
+  const invalid=!draft.name.trim()
   const [undo,setUndo]=React.useState(null)
   const [large,setLarge]=React.useState(false)
   const busy=status==='role.saveBusy'
@@ -125,12 +153,14 @@ function Persona({skin,t,manage}) {
   const source=approved && draft.prompt===author ? 'role.applied' :
     draft.prompt===defaults.prompt ? 'role.base' : 'role.custom'
   function edit(key,value) {
+    const next={...draft,[key]:value}
+    drafts.set(skin,next)
     setStatus('role.dirty')
-    setDraft({...draft,[key]:value})
+    setDraft(next)
   }
   const field=key=>h('label',{className:'dp-line',key},
     h('span',null,t('role.'+key)),
-    h('input',{'data-role-field':key,value:draft[key],disabled:busy,
+    h('input',{'data-role-field':key,value:draft[key],disabled:busy,'aria-invalid':key==='name' && invalid,
       placeholder:key==='address'?t('role.auto'):undefined,onChange:e=>edit(key,e.target.value)}))
 
   async function saveRole(role,restore=false) {
@@ -141,6 +171,7 @@ function Persona({skin,t,manage}) {
         const previous=readRole(skin,t)
         try { window.localStorage.setItem(roleKey(skin),JSON.stringify(role)) }
         catch { return 'role.saveFailed' }
+        if (drafts.get(skin)===draft) drafts.delete(skin)
         if (restore) setUndo(null)
         else if (JSON.stringify(previous)!==JSON.stringify(role)) setUndo(previous)
         setDraft(role)
@@ -148,20 +179,27 @@ function Persona({skin,t,manage}) {
         const chat=links.get(skin)
         if (!chat?.id) return 'role.local'
         const list=services.sessions?.list?.getSnapshot?.()
-        if ((list?.phase && list.phase!=='ready') || !list?.byId?.[chat.id]) return 'role.syncFailed'
-        await syncRole(skin,chat,role)
-        if (chat.keepHost) {
-          links.set(skin,{id:chat.id,workspaceId:chat.workspaceId})
-          save(links)
+        if ((list?.phase && list.phase!=='ready') || !list?.byId?.[chat.id]) {
+          markSync(skin,chat.id,true)
+          return ''
         }
+        await syncLinked(skin,chat,role)
         return 'role.saved'
       })
       setStatus(result)
-    } catch { setStatus('role.syncFailed') }
+    } catch { setStatus(readLinks().get(skin)?.needsSync ? '' : 'role.syncFailed') }
   }
   const changed=author && draft.approved && !approved
-  return h('details',{className:'dp-lines dp-persona'},
-    h('summary',null,t('role.title')),
+  const badge=invalid?'role.required':status==='role.dirty' || status==='role.saveFailed'?'role.dirty':
+    status==='role.syncFailed'?'role.pending':''
+  return h('details',{className:'dp-lines dp-persona',onKeyDown:event=>{
+    if (event.key==='Enter' && (event.ctrlKey || event.metaKey) && !event.isComposing &&
+        event.target?.hasAttribute('data-role-field')) {
+      event.preventDefault()
+      if (!busy && !invalid && !event.repeat) saveRole(draft)
+    }
+  }},
+    h('summary',null,t('role.title'),badge && h('span',{className:'dp-version'},t(badge))),
     manage,
     h('p',{className:'dp-note'},t('role.hint')),
     author && h('details',{key:author,className:'dp-review'},
@@ -169,9 +207,9 @@ function Persona({skin,t,manage}) {
       h('p',{className:'dp-note'},t('role.reviewNote')),
       changed && h('details',null,h('summary',null,t('role.previous')),h('pre',{className:'dp-prompt',dir:'auto'},draft.approved)),
       h('pre',{className:'dp-prompt',dir:'auto'},author),
-      h('button',{type:'button','data-action':'use-persona',disabled:busy || !draft.name.trim(),
+      h('button',{type:'button','data-action':'use-persona',disabled:busy || invalid,
         onClick:()=>saveRole({...draft,prompt:author,approved:author})},t('role.accept'))),
-    field('name'),field('address'),
+    field('name'),invalid && h('span',{className:'dp-note',role:'status'},t('role.required')),field('address'),
     h('div',{className:'dp-prompt-field'},
       h('div',{className:'dp-head'},t('role.prompt'),h('small',{className:'dp-note'},t(source))),
       h('textarea',{className:'dp-prompt','aria-label':t('role.prompt'),'data-role-field':'prompt',rows:large?16:5,disabled:busy,
@@ -180,15 +218,15 @@ function Persona({skin,t,manage}) {
         h('small',{className:'dp-note'},t('role.count',{count:[...draft.prompt].length})),
         h('button',{type:'button','aria-expanded':large,onClick:()=>setLarge(!large)},t(large?'role.small':'role.large')))),
     h('div',{className:'dp-actions'},
-      h('button',{type:'button','data-action':'save-role',disabled:busy || !draft.name.trim(),
-        onClick:()=>saveRole(draft)},t(status==='role.syncFailed'?'role.retry':'role.save')),
+      h('button',{type:'button','data-action':'save-role',disabled:busy || invalid,
+        'aria-keyshortcuts':'Control+Enter Meta+Enter',title:t('role.shortcut'),onClick:()=>saveRole(draft)},t(status==='role.syncFailed'?'role.retry':'role.save')),
       h('button',{type:'button','data-action':'reset-role',disabled:busy,
         onClick:()=>saveRole(approved ? {...defaults,prompt:author,approved:author} : defaults)},t('role.reset')),
-      (undo || status==='role.dirty') && h('button',{type:'button','data-action':'undo-role',disabled:busy,onClick:()=>{
-        if (status==='role.dirty') { setDraft(readRole(skin,t));setStatus('') }
+      (undo || drafts.has(skin)) && h('button',{type:'button','data-action':'undo-role',disabled:busy,onClick:()=>{
+        if (drafts.has(skin)) { drafts.delete(skin);setDraft(readRole(skin,t));setStatus('') }
         else return saveRole(undo,true)
-      }},t('role.undo'))),
-    status && h('span',{className:'dp-note',role:'status'},t(status)))
+      }},t(drafts.has(skin)?'role.discard':'role.undo'))),
+    status && h('span',{className:'dp-note',role:'status'},t(status==='role.dirty'?'role.draftHint':status)))
 }
 
 async function openChat(skin, token, origin,mode,target) {
@@ -253,7 +291,7 @@ async function openChat(skin, token, origin,mode,target) {
     save(current)
   }
   if (!active()) return false
-  if (!chat.keepHost) await syncRole(skin,chat,readRole(skin,services.t))
+  if (!chat.keepHost) await syncLinked(skin,chat,readRole(skin,services.t))
   if (!active()) return false
   if (store.get().sessionId!==chat.id) await workspace.openSession(chat.id)
   return true
@@ -319,13 +357,15 @@ export function PetChat({skin,t,close}) {
     h('div',{className:'dp-actions'},btn('new','new'),btn('list','list'),link?.id && btn('detach','detach')),
     history && (history.length ? h('div',{className:'dp-actions'},
       h('select',{'aria-label':t('chat.list'),value:choice,onChange:e=>setChoice(e.target.value)},
-        history.map(({id,title})=>h('option',{key:id,value:id},title+' · '+id.slice(-6)))),
+        history.map(({id,title})=>h('option',{key:id,value:id},title))),
       btn('attach','attach',!choice)) : h('span',{className:'dp-note'},t('chat.empty'))))
   const label=busy?'chat.opening':here?'chat.here':link?.id?'chat.resume':link?.detached?'chat.create':'chat.open'
+  const hint=other ? 'chat.other' : volatileLinks ? 'chat.temporary' : link?.needsSync ? 'chat.pending' :
+    link?.keepHost ? 'chat.restored' : here ? 'chat.activeHint' : link?.id ? 'chat.resumeHint' : 'chat.hint'
   return h('div',{className:'dp-chat-area'},
     h('div', {className:'dp-chat'},
-      h('button',{type:'button','data-action':'pet-chat',disabled:!!here || busy,onClick:()=>enter(),title:t('chat.hint')},t(label)),
-      (!close || error || other || volatileLinks) && h('span',{className:'dp-note',role:'status'},
-        t(error || (other ? 'chat.other' : volatileLinks ? 'chat.temporary' : link?.keepHost ? 'chat.restored' : 'chat.hint')))),
-    !close && h(Persona,{key:'role-'+skin,skin,t,manage}))
+      h('button',{type:'button','data-action':'pet-chat',disabled:!!here || busy,onClick:()=>enter(),title:t(hint)},t(label)),
+      (!close || error || other || volatileLinks || link?.needsSync) && h('span',{className:'dp-note',role:'status'},
+        t(error || hint))),
+    !close && h(Persona,{key:'role-'+skin,skin,t,manage,link}))
 }

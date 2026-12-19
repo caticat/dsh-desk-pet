@@ -3,6 +3,14 @@ import { actions } from '../../actions.js'
 var NS = 'dsh-desk-pet'
 
 var EN = {
+  'chat.pending': "Persona sync pending. Retry in Chat and persona.",
+  'role.required': "Enter a character name",
+  'role.pending': "Sync pending",
+  'role.discard': "Discard edits",
+  'role.shortcut': "Save with Ctrl/⌘ + Enter",
+  'role.draftHint': "Draft kept while switching pets. Save before reloading or chatting.",
+  'chat.activeHint': "Send a message in the DSH input.",
+  'chat.resumeHint': "Continue from the last message.",
   'chat.new': "New chat",
   'chat.create': "Create chat",
   'chat.resume': "Continue chat",
@@ -403,6 +411,14 @@ var EN = {
 }
 
 var ZH = {
+  'chat.pending': "人设待同步，请到「对话与人设」重试。",
+  'role.required': "请填写角色名",
+  'role.pending': "待同步",
+  'role.discard': "放弃修改",
+  'role.shortcut': "按 Ctrl/⌘ + Enter 保存",
+  'role.draftHint': "切换皮肤会保留草稿，刷新或聊天前请先保存。",
+  'chat.activeHint': "直接在 DSH 输入框发消息即可。",
+  'chat.resumeHint': "回到这个角色上次的对话。",
   'chat.new': "新建对话",
   'chat.create': "创建对话",
   'chat.resume': "继续对话",
