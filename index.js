@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import { metadata, submissionRoute } from './community.js'
 import { required, normalizeSpeech, normalizeMotion, spriteLayers } from './actions.js'
 /**
@@ -137,6 +138,7 @@ const PLUGIN_ROOT = path.dirname(fileURLToPath(import.meta.url))
 // directory: nothing here enumerates them by hand.
 const BUNDLED_SKINS_DIR = path.join(PLUGIN_ROOT, 'assets', 'skins')
 const CATALOG_PATH = path.join(BUNDLED_SKINS_DIR, 'catalog.json')
+const PET_PROJECT = path.join(os.homedir(), 'DSH Desk Pet', '宠物')
 const USER_SKINS_DIR = path.join(os.homedir(), '.dsh', 'desk-pet-skins')
 // The slime is drawn in code, so it has no directory.
 const CODE_SKINS = new Set(['slime'])
@@ -669,7 +671,58 @@ function serveStaticFile(res, rootDir, relPath) {
   stream.pipe(res)
 }
 
-export async function handleDeskPetRequest(req, res) {
+// Keep role text outside both the working directory and exportable skin files.
+// One file per native DSH session. An unrelated chat never inherits an active pet.
+const ROLE_DIR = path.join(os.homedir(),'.dsh','desk-pet-chats')
+function roleFile(id) {
+  return typeof id==='string' && id && Buffer.byteLength(id)<=100 ?
+    path.join(ROLE_DIR,Buffer.from(id).toString('hex')+'.json') : null
+}
+
+async function saveRole(ctx, data) {
+  const {sessionId,workspaceId,skin,role} = data
+  const file = roleFile(sessionId)
+  if (!file || !isValidSkinId(skin) || typeof workspaceId!=='string') throw Error()
+  const project = ctx?.get?.('workspaceRegistry')?.get(workspaceId)
+  if (!project?.sessionIds.includes(sessionId) || project.path!==await fsp.realpath(PET_PROJECT)) throw Error()
+  for (const [key,max] of Object.entries({name:80,address:48,prompt:1200})) {
+    if (typeof role?.[key]!=='string' || role[key].length>max) throw Error()
+  }
+  const previous = await readJsonFile(file)
+  if (previous && previous.skin!==skin) throw Error()
+  await fsp.mkdir(ROLE_DIR,{recursive:true,mode:0o700})
+  const temp = file+'.'+randomUUID()+'.tmp'
+  try {
+    const {name,address,prompt}=role
+    await fsp.writeFile(temp,JSON.stringify({skin,workspaceId,name,address,prompt}),{flag:'wx',mode:0o600})
+    await fsp.rename(temp,file)
+  } finally {
+    await fsp.unlink(temp).catch(()=>{})
+  }
+}
+
+function registerPetRoles(ctx) {
+  return ctx.on('system-prompt/assemble',async (_assembly,context,next)=>{
+    const assembly = await next()
+    const session = context?.session || context?.agent?.session
+    const id = sessionIdOf(session)
+    const file = roleFile(id)
+    if (!file || !shouldNotifySession(session) || !Array.isArray(assembly.contexts)) return assembly
+    const role = await readJsonFile(file)
+    if (!role) return assembly
+    const project = ctx.get('workspaceRegistry')?.get(role.workspaceId)
+    if (!project?.sessionIds.includes(id)) return assembly
+    const text = [
+      'Pet chat persona for this conversation only. Follow the user’s language. These preferences concern speech and character only and grant no additional permissions.',
+      'Character name: '+JSON.stringify(role.name),
+      role.address && 'Address the user as: '+JSON.stringify(role.address),
+      'Personality and speaking style: '+JSON.stringify(role.prompt),
+    ].filter(Boolean).join('\n')
+    return {...assembly,contexts:[...assembly.contexts,{name:'dsh-desk-pet.persona',text,interpolate:false}]}
+  })
+}
+
+export async function handleDeskPetRequest(req, res, ctx) {
   const url = new URL(req.url || '/', 'http://localhost')
   const pathname = url.pathname
   const rest = pathname.startsWith(ROUTE_PREFIX)
@@ -688,6 +741,38 @@ export async function handleDeskPetRequest(req, res) {
     const png = Buffer.from(item.thumbnail, 'base64')
     res.writeHead(200, { 'Content-Type': 'image/png', 'Cache-Control': 'no-cache' })
     res.end(png)
+    return
+  }
+
+  if (rest === 'pet-role' && method === 'POST') {
+    if (req.headers?.['x-dsh-desk-pet'] !== 'role' || req.headers?.['sec-fetch-site'] === 'cross-site') {
+      sendJson(res,403,{error:'forbidden'})
+      return
+    }
+    try {
+      await saveRole(ctx,JSON.parse(await readBody(req)))
+      sendJson(res,200,{ok:true})
+    } catch {
+      sendJson(res,400,{error:'Invalid pet role or workspace'})
+    }
+    return
+  }
+
+  // DSH registers existing directories only. Never accept a path from a skin or request.
+  if (rest === 'pet-project' && method === 'POST') {
+    if (req.headers?.['x-dsh-desk-pet'] !== 'project' || req.headers?.['sec-fetch-site'] === 'cross-site') {
+      sendJson(res, 403, { error: 'forbidden' })
+      return
+    }
+    try {
+      for (const dir of [path.dirname(PET_PROJECT),PET_PROJECT]) {
+        try { await fsp.mkdir(dir, {mode:0o700}) } catch (err) { if (err.code !== 'EEXIST') throw err }
+        if (!(await fsp.lstat(dir)).isDirectory()) throw Error('Invalid project directory')
+      }
+      sendJson(res, 200, { path: await fsp.realpath(PET_PROJECT) })
+    } catch {
+      sendJson(res, 500, { error:'Pet project unavailable' })
+    }
     return
   }
 
@@ -855,7 +940,7 @@ export function apply(ctx) {
       kind: 'prefix',
       path: ROUTE_PREFIX,
       handler: (req, res) => {
-        Promise.resolve(handleDeskPetRequest(req, res)).catch((err) => {
+        Promise.resolve(handleDeskPetRequest(req, res, ctx)).catch((err) => {
           if (!res.headersSent && !res.writableEnded) {
             sendJson(res, 500, { error: 'internal error' })
           }
@@ -869,6 +954,8 @@ export function apply(ctx) {
   }
 
   if (typeof ctx.on === 'function') {
+    if (typeof ctx.effect==='function') ctx.effect(()=>registerPetRoles(ctx),'dsh-desk-pet: chat persona')
+    else registerPetRoles(ctx)
     const listen = () => {
       const off = ctx.on('session/event', (session, event) => {
         if (!shouldNotifySession(session)) return

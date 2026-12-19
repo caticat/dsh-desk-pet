@@ -1,4 +1,4 @@
-import { PetChat } from './pet-chat.js'
+import { PetChat, Persona, forgetChat } from './pet-chat.js'
 import { Manager, Maintenance } from './controls.js'
 import { Submission, Contributions, PersonalExport, categories, selector, link } from './community.js'
 import { SkinMaker } from './maker.js'
@@ -199,7 +199,7 @@ function SkinPicker(props) {
             action(t('skin.confirmRemove'), 'confirm-remove', () => {
               if (store.get().settings.skin !== skin.id || busy) return
               setRemoving(null)
-              run(removeSkin(skin.id), 'skin.removed')
+              run(removeSkin(skin.id).then(()=>forgetChat(skin.id)), 'skin.removed')
             }, skin.id))
         }
         const status = skin.needsRepair ? 'skin.damaged' : active ? 'skin.active' : skin.builtin ? 'skin.builtin' :
@@ -253,6 +253,7 @@ function SkinPicker(props) {
             h('option', { key: value, value }, t('profile.' + value) + (value === 'auto' ? ' · ' + t('profile.' + skinProfile(skin)) : '')))),
         h('span', { className: 'dp-note', style: { width: '100%' } },
           t('profile.hint', { range: idleRange(skin) }))),
+      h(Persona,{key:'role-'+skin.id,skin:skin.id,t}),
       h(PosePreview, { key:'preview-'+props.current, current: props.current, t, skins: installed.map(skin => ({ ...skin, label: skinText(skin.name) })) }),
       h(LineEditor,{key:skin.id,skin,name:skinText(skin.name)||skin.id,settings,t,tools:props.tools}),
       h(Manager,{key:'manage-'+skin.id,skin,t,busy,run}),

@@ -8,7 +8,7 @@ Desk Pet sits above the composer and follows the selected conversation. Pixel Wh
 
 Open **Skins** for **Installed**, **Skin store**, **Import** and **My submissions**. Returning from **Settings** restores the last section.
 
-Under **Installed**, select the pet to activate it. **Personality** sets idle timing and supplies missing phrases. **Preview and customize actions** lets you pick an event and the pose it plays. This replaces only the visual sequence for that event. Choose **Skin default** to restore it. **Use default actions and idle routine** temporarily bypasses personal mappings, skin sequences, mappings and custom idle activities. These preferences are stored per skin on this device and included in settings backups. Set published defaults in the maker.
+Under **Installed**, select the pet to activate it. **Idle personality** sets idle timing and supplies missing phrases. **Preview and customize actions** lets you pick an event and the pose it plays. This replaces only the visual sequence for that event. Choose **Skin default** to restore it. **Use default actions and idle routine** temporarily bypasses personal mappings, skin sequences, mappings and custom idle activities. These preferences are stored per skin on this device and included in settings backups. Set published defaults in the maker.
 
 Example: set **Event** to **Pat** and **Plays** to **Read**. Clicking the pet will show the reading pose with a pat phrase. Select **Skin default** to restore the original behavior. When an update removes a saved pose, the pet temporarily uses its skin default. Choose another pose or use **Clear saved choice**.
 
@@ -25,13 +25,15 @@ Open **Settings → Desk Pet** and choose the **Settings** tab for display, beha
 - **Context thresholds** default to 15%, 60% and 85%. Above each threshold the pet changes its resting expression. The working pose changes at 60%.
 - **Completion notifications** are independent of speech. A system notification may include the conversation title and reply summary. Use the test button to check system permissions.
 
-**Open pet chat** from the right-click menu or the selected skin under **Installed**. Each skin ID gets a separate native DSH session. Reopening it resumes that conversation. Changing skins alone leaves the current chat open. Open the selected pet’s chat before sending a message through DSH. The plugin never sends a prompt or copies the previous conversation. Bubbles and personality do not set model instructions.
+**Open pet chat** from the right-click menu or the selected skin under **Installed**. The first click creates or reuses the **宠物** project at `~/DSH Desk Pet/宠物` on the host. Each skin ID gets a separate native DSH session named after the pet. Manual title edits are preserved. Older chats outside the project remain in DSH history. Reopening it resumes that conversation. Changing skins alone leaves the current chat open. Open the selected pet’s chat before sending a message through DSH. The plugin does not send messages automatically or copy the previous conversation.
 
-DSH manages chat history. Only local links are stored in `dsh-desk-pet.chats.v1`, outside settings backups and skin packs. Removing a skin unlinks its chat without deleting the DSH history. If you delete the chat in DSH, opening it again creates a fresh session.
+**Chat persona** lets you set a name, how the pet addresses you, and a personality prompt. Save to apply it on the next message in the bound session. Idle behavior and bubble presets remain independent. The sessions share the DSH model configuration, tool permissions and project directory. Persona preferences are stored in the browser and under `~/.dsh/desk-pet-chats/` on the host. They are sent to the selected model in pet chats and excluded from settings backups and skin submissions. Keep secrets out of these fields. Removing a skin retains its old conversation and persona.
+
+DSH manages chat history. Only local links are stored in `dsh-desk-pet.chats.v2`, outside settings backups and skin packs. Removing a skin unlinks its chat without deleting the DSH history. If you delete the chat in DSH, opening it again creates a fresh session.
 
 **Pet animations** defaults to Gentle. Choose Still for pose changes only or Lively for bouncier movement. Turning off **Decorative effects** hides generated sparkles, steam and separate confetti while keeping page turns and typing. Embedded artwork and animated image files remain unchanged. Use **Replay** in the action preview to simulate an event. **Repeat pat** tests a separate reaction when supported.
 
-**Personality** lets each pet follow its skin or use Playful, Focused or Quiet behavior. Your saved phrases take priority.
+**Idle personality** lets each pet follow its skin or use Playful, Focused or Quiet behavior. Your saved phrases take priority.
 
 Flick up to throw the pet, hold still and release to drop it, or catch it in mid-air. Impact speed controls the rebound. Disable **Throw and landing effects** under **Position and controls** to settle immediately. Turn off **Rest on the composer** to leave the pet where you release it. Basic mode and reduced motion also skip the throw.
 

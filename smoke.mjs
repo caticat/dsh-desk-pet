@@ -244,7 +244,7 @@ function loadPlugin(env, stored) {
 }
 
 // Applies the plugin to a fake Context and returns what it registered.
-function applyPlugin(plugin, env, sessions, uiWorkspace) {
+function applyPlugin(plugin, env, sessions, uiWorkspace, workspaces) {
   const result = { registrations: [], slots: [], effects: [], injections: [] }
   const context = {
     get: () => undefined,
@@ -270,7 +270,7 @@ function applyPlugin(plugin, env, sessions, uiWorkspace) {
     },
     inject(deps, callback) {
       result.injections.push(deps)
-      return callback({ sessions, uiWorkspace })
+      return callback({ sessions, uiWorkspace, workspaces })
     },
   }
   plugin.apply(context)
@@ -2330,7 +2330,19 @@ console.log('dedicated pet chats')
   const sessions = makeSessions()
   sessions.summary.phase='ready'
   sessions.summary.byId.work={id:'work',running:false}
-  const opens=[], requests=[]
+  const opens=[], requests=[], names=[], paths=new Set(), roles=[]
+  local.storage.set('dsh-desk-pet.chats.v1',JSON.stringify([['whale','work']]))
+  const workspaces={create:async ({path})=>{paths.add(path);return {workspaceId:'pets',sessionIds:Object.keys(sessions.summary.byId).filter(id=>id!=='work')}}}
+  local.window.fetch = async (url,opts) => {
+    if (url.endsWith('/pet-role')) {roles.push(JSON.parse(opts.body));return {ok:true,json:async()=>({ok:true})}}
+    if (!url.endsWith('/pet-project') || opts?.headers?.['x-dsh-desk-pet']!=='project') throw Error('no route')
+    return {ok:true,json:async()=>({path:'/home/u/DSH Desk Pet/宠物'})}
+  }
+  let failTitle=false
+  sessions.using=async(id,opts,callback)=>callback({binding:{session:{
+    rename:async title=>{if(failTitle)return {ok:false};names.push([id,title]);return {ok:true}}
+  }}})
+
   sessions.create = async options => {
     requests.push(options)
     const id='pet-'+requests.length
@@ -2340,14 +2352,14 @@ console.log('dedicated pet chats')
   const workspace={openSession:id=>opens.push(id)}
   function mount() {
     local.React=makeReact()
-    const app=applyPlugin(loadPlugin(local),local,sessions,workspace)
+    const app=applyPlugin(loadPlugin(local),local,sessions,workspace,workspaces)
     const slot=name=>prepare(app.registrations.find(r=>r.slot===name).component)
     const prefs=slot('settings.section')
     const probe=slot('conversation.composer.dock')
     probe.render({sessionId:'work'})
     const find=fn=>findAll(expand(prefs.render({})),n=>fn(n.props||{}))[0]
     return {
-      enter:()=>find(p=>p['data-action']==='pet-chat').props.onClick(),
+      find, enter:()=>find(p=>p['data-action']==='pet-chat').props.onClick(),
       select:id=>find(p=>p['data-skin']===id && p.className==='dp-card').props.onClick(),
       here:()=>find(p=>p['data-action']==='pet-chat').props.disabled,
       switchTab:sessionId=>probe.render({sessionId})
@@ -2360,13 +2372,21 @@ console.log('dedicated pet chats')
   sessions.summary.phase='ready'
   await Promise.all([view.enter(),view.enter()])
   check('double click creates one fresh chat without a source session',
-    requests.length===1 && Object.keys(requests[0]).length===0 && opens.join()==='pet-1')
+    requests.length===1 && Object.keys(requests[0]).length===1 && requests[0].workspaceId==='pets' && opens.join()==='pet-1')
   view.switchTab('pet-1')
   check('pet chat recognizes its own active conversation',view.here())
   view.select('slime')
   check('changing appearance alone never creates a chat',!view.here() && requests.length===1)
   await view.enter()
   check('different skins open distinct native DSH sessions',opens.join()==='pet-1,pet-2')
+  check('both sessions use one project and are named after the active skin',paths.size===1 &&
+    requests[1].workspaceId==='pets' && names[0]?.[1]==='Pixel Whale Maid' && names[1]?.[1]==='Gel Slime (Classic)', JSON.stringify(names))
+  check('model personas follow the bound chat and skin',roles[0]?.role.prompt!==roles[1]?.role.prompt &&
+    roles[0].sessionId==='pet-1' && roles[1].sessionId==='pet-2')
+  view.find(p=>p['data-role-field']==='address').props.onChange({target:{value:'Sky'}})
+  await view.find(p=>p['data-action']==='save-role').props.onClick()
+  check('personal address syncs only to this pet outside settings backups',roles.at(-1)?.sessionId==='pet-2' &&
+    roles.at(-1).role.address==='Sky' && !local.storage.get('dsh-desk-pet.settings').includes('Sky'))
   view.switchTab('pet-2')
   view.select('whale')
   await view.enter()
@@ -2385,6 +2405,7 @@ console.log('dedicated pet chats')
   let finish
   sessions.create=()=>new Promise(resolve=>{finish=resolve})
   const slow=restored.enter()
+  await new Promise(resolve=>setTimeout(resolve,0))
   restored.select('whale')
   finish('replacement')
   sessions.summary.byId.replacement={id:'replacement'}
@@ -2394,6 +2415,17 @@ console.log('dedicated pet chats')
   sessions.create=create
   await restored.enter()
   check('a deleted pet chat gets an independent replacement',opens.at(-1)==='replacement')
+  check('resuming does not overwrite user titles',names.length===3)
+  delete sessions.summary.byId.replacement
+  failTitle=true
+  await restored.enter()
+  failTitle=false
+  await restored.enter()
+  check('a failed title retries on the original session',requests.length===3 && opens.at(-1)==='pet-3' && names.at(-1)[0]==='pet-3')
+  delete sessions.summary.byId['pet-3']
+  workspaces.create=async()=>{throw Error('no project')}
+  await restored.enter()
+  check('project failures cannot create a loose chat',requests.length===3)
   globalThis.window=env.window
   globalThis.document=env.document
 }

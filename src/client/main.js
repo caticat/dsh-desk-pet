@@ -136,6 +136,10 @@ export default {
           detachSessions()
         }
       })
+      ctx.inject(['workspaces'], function (scope) {
+        services.projects = scope?.workspaces
+        return () => { services.projects = null }
+      })
       ctx.inject(['uiWorkspace'], function (scope) {
         if (scope && scope.uiWorkspace) {
           services.workspace = scope.uiWorkspace

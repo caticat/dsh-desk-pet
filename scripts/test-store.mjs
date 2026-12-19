@@ -11,7 +11,7 @@ const home = fs.mkdtempSync(path.join(os.tmpdir(), 'desk-pet-store-'))
 const originalHome = os.homedir
 const originalFetch = globalThis.fetch
 os.homedir = () => home
-const { handleDeskPetRequest } = await import('../index.js')
+const { handleDeskPetRequest, apply } = await import('../index.js')
 os.homedir = originalHome
 const image = fs.readFileSync(fileURLToPath(new URL('../assets/skins/catalog-previews/sakiko.png', import.meta.url)))
 const poses = Object.fromEntries('idle-calm idle-full idle-anxious idle-critical thinking working-calm working-stressed waiting grabbed'.split(' ').map(key => [key, { body: 'art/body.png' }]))
@@ -53,6 +53,63 @@ function folder(manifest, status = 200) {
 }
 
 try {
+  async function project(headers,expected) {
+    let status, data
+    await handleDeskPetRequest({url:'/dsh-desk-pet/pet-project',method:'POST',headers},
+      { writeHead(s){status=s},end(body){data=JSON.parse(body)} })
+    assert.equal(status,expected)
+    return data.path
+  }
+  const marker = {'x-dsh-desk-pet':'project'}
+  const root = path.join(home,'DSH Desk Pet','宠物')
+  await project({},403)
+  await project({...marker,'sec-fetch-site':'cross-site'},403)
+  assert.equal(fs.existsSync(root),false)
+  const directory=await project(marker,200)
+  assert.equal(directory,fs.realpathSync.native(root))
+  assert.equal(await project(marker,200),directory)
+  assert.deepEqual(fs.readdirSync(root),[])
+  // Test the actual HTTP handler and DSH prompt hook with isolated workspace membership.
+  const petProject={path:directory,sessionIds:['whale-chat','slime-chat','ordinary']}
+  const hooks = new Map()
+  const ctx={
+    get:name=>name==='workspaceRegistry'?{get:key=>key==='pets'?petProject:null}:null,
+    webServer:{register(){}},on(name,fn){hooks.set(name,fn);return ()=>hooks.delete(name)}
+  }
+  apply(ctx)
+  async function bind(sessionId,skin,address,expected=200) {
+    const req=Readable.from([Buffer.from(JSON.stringify({
+      workspaceId:'pets',sessionId,skin,role:{name:skin,address,prompt:'gentle {{notAVariable}}'}
+    }))])
+    Object.assign(req,{url:'/dsh-desk-pet/pet-role',method:'POST',headers:{'x-dsh-desk-pet':'role'}})
+    let status
+    await handleDeskPetRequest(req,{writeHead(n){status=n},end(){}},ctx)
+    assert.equal(status,expected)
+  }
+  const assemble=async (id,origin='user')=>{
+    const base={contexts:[{name:'cwd',text:'work'}]}
+    const output=await hooks.get('system-prompt/assemble')(base,{session:{id,header:{origin}}},async()=>base)
+    assert.equal(output.contexts[0].name,'cwd')
+    return output.contexts[1]
+  }
+  await bind('work','whale','Never',400)
+  await bind('whale-chat','whale','June')
+  await bind('slime-chat','slime','Alex')
+  await bind('whale-chat','slime','Wrong',400)
+  const [one,two]=await Promise.all([assemble('whale-chat'),assemble('slime-chat')])
+  assert.equal(one.interpolate,false)
+  assert.match(one.text,/June/)
+  assert.doesNotMatch(one.text,/Alex/)
+  assert.match(two.text,/Alex/)
+  assert.equal(await assemble('ordinary'),undefined)
+  assert.equal(await assemble('work'),undefined)
+  assert.equal(await assemble('whale-chat','subagent'),undefined)
+  await bind('whale-chat','whale','New address')
+  apply(ctx)
+  assert.match((await assemble('whale-chat')).text,/New address/)
+  petProject.sessionIds=[]
+  assert.equal(await assemble('whale-chat'),undefined)
+  console.log('Pet project, role persistence and model context isolation passed')
   const file = new File([image], 'original.png')
   const draft = { id: 'my-creation', speech:{zh:{hello:'你好'},en:{reading:'Page two!'}}, zh: '示例', en: 'Demo', personality: 'quiet', files: { 'idle-calm': file, reading: file } }
   const pack = await makeSkinPack({...draft,bindings:{waiting:'reading',executing:'reading',error:'thinking'}})
