@@ -24,9 +24,12 @@ function nextVersion(current) {
 
 export function Submission({ skin, pack, preview, t, catalog, target, account = '' }) {
   const settings = useSnapshot().settings
-  const [include,setInclude] = React.useState(false)
-  const custom = !pack && Object.keys(settings.lines).some(k=>k.startsWith(skin.id+':'))
-  const speech = custom && include ? localSpeech(skin,settings.lines) : skin.speech || {}
+  const [approvedLines,setApprovedLines] = React.useState(null)
+  const custom = !pack && Object.entries(settings.lines).some(([key,line])=>key.startsWith(skin.id+':') && line.trim())
+  const personal = custom ? localSpeech(skin,settings.lines) : null
+  const content = JSON.stringify([skin.id,skin.version,skin.speech,personal])
+  const include = custom && approvedLines === content
+  const speech = include ? personal : skin.speech || {}
   const previous = target
   const original = previous || skin
   const [fields,setFields] = React.useState(() => ({
@@ -37,7 +40,12 @@ export function Submission({ skin, pack, preview, t, catalog, target, account = 
     version:previous ? nextVersion(previous.version) : skin.version || '1.0.0', rightsConfirmed:false,
   }))
   const [review,setReview] = React.useState(false)
-  const [confirm,setConfirm] = React.useState(false)
+  const [confirmedContent,setConfirm] = React.useState(null)
+  const confirm = confirmedContent === content
+  React.useEffect(() => {
+    setApprovedLines(null)
+    setConfirm(null)
+  }, [content])
   const [busy,setBusy] = React.useState(false)
   const [message,setMessage] = React.useState('')
   const [url,setUrl] = React.useState('')
@@ -45,7 +53,7 @@ export function Submission({ skin, pack, preview, t, catalog, target, account = 
   const valid = login.test(name)
   function change(key,value) {
     setFields({ ...fields,[key]:value })
-    setConfirm(false)
+    setConfirm(null)
     setMessage('')
     setUrl('')
   }
@@ -61,9 +69,9 @@ export function Submission({ skin, pack, preview, t, catalog, target, account = 
     if (previous && fields.version.trim().localeCompare(previous.version,'en',{numeric:true})<=0) return setMessage('sub.badVersion')
     if (!valid || !fields.rightsConfirmed || ['author','zh','en','descZh','descEn','license'].some(k=>!fields[k].trim()))
       return setMessage('sub.invalid')
-    if (publish && !confirm) { setConfirm(true); return }
+    if (publish && !confirm) { setConfirm(content); return }
     setBusy(true)
-    setConfirm(false)
+    setConfirm(null)
     setMessage('')
     try {
       const form = new FormData()
@@ -112,7 +120,7 @@ export function Submission({ skin, pack, preview, t, catalog, target, account = 
       h('button',{type:'button',onClick:()=>{setReview(false);change('rightsConfirmed',false)}},t('sub.edit'))),
     h('div',{hidden:!review},
     custom && h('label',{className:'dp-consent'},h('input',{type:'checkbox','data-action':'include-lines',checked:include,
-      onChange:e=>{setInclude(e.target.checked);setConfirm(false);setUrl('');setMessage('')}}),t('sub.include')),
+      onChange:e=>{setApprovedLines(e.target.checked ? content : null);setConfirm(null);setUrl('');setMessage('')}}),t('sub.include')),
     h('details',{open:include},h('summary',null,t('sub.lines')),
       Object.keys(speech).length ? Object.entries(speech).map(([lang,lines])=>h('div',{key:lang,lang},
         Object.entries(lines).map(([key,line])=>h('div',{key},lang+' · '+key+' — '+[].concat(line).join(' · '))))) : t('sub.noLines')),
@@ -122,7 +130,7 @@ export function Submission({ skin, pack, preview, t, catalog, target, account = 
     h('div',{className:'dp-actions'},
       !url && h('button',{ type:'button','data-action':'submit-pr',disabled:!fields.rightsConfirmed,onClick:()=>send(true) },
         t(busy ? 'sub.wait' : confirm ? 'sub.confirm' : 'sub.cliButton')),
-      confirm ? h('button',{type:'button',onClick:()=>setConfirm(false)},t('sub.cancel')) :
+      confirm ? h('button',{type:'button',onClick:()=>setConfirm(null)},t('sub.cancel')) :
         h('button',{type:'button','data-action':'submit-zip',disabled:!fields.rightsConfirmed,onClick:()=>send(false)},t('sub.export')),
       url && link(url,t('sub.done'))),
     message && h('span',{role:'status',className:'dp-note'},t(message)),
@@ -173,6 +181,8 @@ export function Contributions({t, catalog, installed, label,create}) {
   const [target,setTarget] = React.useState(null)
   const local = installed.filter(s=>!s.builtin && !s.fromStore && !s.needsRepair)
   const skin = local.find(s=>s.id===source)
+  const owned = catalog.filter(s=>account && s.github?.toLowerCase()===account.toLowerCase())
+  const stale = target && !owned.some(s=>s.id===target.id && s.version===target.version && s.revision===target.revision)
   const query = encodeURIComponent('repo:'+repo+' is:pr author:'+account)
   async function refresh() {
     setBusy(true)
@@ -187,23 +197,28 @@ export function Contributions({t, catalog, installed, label,create}) {
     } catch { setHistory(false) }
     finally { setBusy(false) }
   }
-  return h('div',{className:'dp-community'},
+  return h('div',{className:'dp-community dp-contributions'},
+    h('section',{className:'dp-detail'},
+    h('strong',null,t('sub.activity')),
     h('span',{className:'dp-note'},t('sub.history')),
     h('div',{className:'dp-actions'},
-      h('input',{type:'text',disabled:busy,maxLength:39,placeholder:t('sub.github'),'aria-label':t('sub.github'),value:account,
+      h('input',{type:'text','data-action':'submission-login',disabled:busy,maxLength:39,placeholder:t('sub.github'),'aria-label':t('sub.github'),value:account,
         onChange:e=>{setAccount(e.target.value.trim());setHistory(null);setTarget(null)}}),
       h('button',{type:'button','data-action':'lookup-pr',disabled:busy || !login.test(account),onClick:refresh},t(busy?'sub.wait':'sub.lookup')),
-      h('button',{type:'button',onClick:()=>loadSkins('?refresh=1')},t('sub.refresh')),
+      h('button',{type:'button','data-action':'refresh-submissions',onClick:()=>loadSkins('?refresh=1')},t('sub.refresh')),
       login.test(account) && link(home+'/pulls?q='+query,t('sub.link'))),
     history === false && h('p',{role:'status'},t('sub.failed')),
     history?.length === 0 && h('p',null,t('sub.none')),
     Array.isArray(history) && history.map(pr=>h('div',{key:pr.number,className:'dp-item dp-head'},
-      link(home+'/pull/'+pr.number,'#'+pr.number+' '+pr.title),t('sub.'+status(pr,catalog)))),
-    h('p',null,t('sub.choose')),
+      link(home+'/pull/'+pr.number,'#'+pr.number+' '+pr.title),t('sub.'+status(pr,catalog))))),
+    h('section',{className:'dp-detail'},
+    h('strong',null,t('sub.prepare')),
+    h('span',{className:'dp-note'},t('sub.choose')),
     !local.length && h('button',{type:'button',onClick:create},t('sub.start')),
     local.length>0 && h('div',{className:'dp-actions'},
       selector(t('sub.source'),['',...local.map(s=>s.id)],source,setSource,k=>k? label(local.find(s=>s.id===k).name)||k : t('sub.source'),'local-source'),
-      selector(t('sub.update'),['',...catalog.filter(s=>account && s.github?.toLowerCase()===account.toLowerCase()).map(s=>s.id)],
-        target?.id || '',v=>setTarget(catalog.find(s=>s.id===v)),k=>k||t('sub.new'),'update-id')),
-    skin && h(Submission,{key:skin.id+':'+target?.id+':'+account,skin,preview:skin.thumbUrl,t,catalog,target,account}))
+      selector(t('sub.update'),['',...(stale ? ['!'] : []),...owned.map(s=>s.id)],
+        stale ? '!' : target?.id || '',v=>{if(v!=='!')setTarget(owned.find(s=>s.id===v))},k=>k==='!' ? t('sub.update') : k||t('sub.new'),'update-id')),
+    stale && h('span',{role:'status'},t('sub.stale'))),
+    skin && !stale && h(Submission,{key:[skin.id,skin.version,target?.id,target?.version,target?.revision,account].join(':'),skin,preview:skin.thumbUrl,t,catalog,target,account}))
 }

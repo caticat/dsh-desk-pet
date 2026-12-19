@@ -76,9 +76,22 @@ export const settingsCSS = `
 .dpet-settings input[role="switch"]:checked {background:var(--blue)}
 .dpet-settings input[role="switch"]:checked::before {transform:translateX(16px)}
 .dpet-settings .dp-toggle:hover input {box-shadow:0 0 0 4px var(--tint)}
-.dpet-settings .dp-tabs {display:flex;gap:3px;background:var(--soft);padding:3px;border-radius:10px;flex-wrap:wrap}
-.dpet-settings .dp-tabs button {flex:auto;border:none;color:var(--muted);min-height:29px;padding:4px 9px;border-radius:7px}
-.dpet-settings .dp-tabs button[aria-pressed="true"] {color:var(--accent);background:var(--surface);font-weight:600;box-shadow:0 1px 4px #101c3c1a}
+.dpet-settings .dp-tabs {display:grid;grid-template-columns:1fr 1fr;gap:4px;padding:4px;background:var(--soft);border-radius:12px}
+.dpet-settings .dp-tabs button {border:none;color:var(--muted);min-height:34px;font-size:13px;gap:8px}
+.dpet-settings .dp-tabs button[aria-pressed=true] {color:var(--accent);background:var(--surface);font-weight:600;box-shadow:0 1px 4px #101c3c1a,inset 0 0 0 1px var(--tint)}
+.dpet-settings .dp-sections {display:flex;align-items:stretch;border-bottom:1px solid var(--rule);gap:6px}
+.dpet-settings .dp-sections button {position:relative;min-width:0;border:none;border-radius:6px 6px 0 0;margin-bottom:-1px;color:var(--muted);padding:6px 10px 10px;font-size:13px}
+.dpet-settings .dp-sections button[aria-pressed=true] {color:var(--accent);font-weight:600}
+.dpet-settings .dp-sections button[aria-pressed=true]::after {content:"";position:absolute;bottom:0;left:6px;right:6px;height:2px;background:var(--accent);border-radius:3px}
+.dpet-settings .dp-sections [data-action=refresh-skins] {margin-left:auto;flex:none;padding:4px 7px;margin-bottom:4px;border-radius:7px}
+.dpet-settings .dp-count,.dpet-settings .dp-version {padding:1px 7px;border-radius:9px;background:var(--tint);color:var(--accent);font-size:11px;font-variant-numeric:tabular-nums}
+.dpet-settings .dp-feedback {background:var(--tint);padding:9px 12px;border-radius:8px;overflow-wrap:anywhere;font-size:13px}
+.dpet-settings .dp-contributions {display:grid;gap:12px;grid-template-columns:minmax(0,1fr)}
+.dpet-settings .dp-contributions .dp-actions {flex-wrap:wrap}
+.dpet-settings .dp-contributions input[type=text] {flex:1 1 135px}
+.dpet-settings .dp-contributions .dp-detail>strong {font-size:14px}
+.dpet-settings .dp-search {display:flex;gap:8px;flex-wrap:wrap}
+.dpet-settings .dp-search :is(input,select) {min-height:34px;max-width:100%}
 .dpet-settings .dp-cards {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(111px,100%),1fr));gap:10px}
 .dpet-settings .dp-card {position:relative;display:flex;flex-direction:column;align-items:center;justify-content:space-between;
   gap:4px;min-width:0;border:1px solid var(--rule);border-radius:12px;padding:10px 5px 9px;text-align:center}
@@ -102,13 +115,38 @@ export const settingsCSS = `
 .dpet-settings .dp-link,.dpet-settings .dp-tags {font-size:12px;color:var(--accent);overflow-wrap:anywhere}
 .dpet-settings button.dp-fav {position:absolute;right:4px;top:4px;background:var(--surface);padding:3px 7px;font-size:16px}
 .dpet-settings button.dp-fav[aria-pressed=true] {color:var(--accent);background:var(--tint)}
-.dpet-settings [data-catalog-skin] {padding-inline:10px;overflow-wrap:anywhere}
-.dpet-settings .dp-cards:has([data-catalog-skin]) {grid-template-columns:repeat(auto-fill,minmax(min(155px,100%),1fr))}
+.dpet-settings .dp-listing {position:relative;display:grid;grid-template-columns:104px minmax(0,1fr);gap:10px 14px;border:1px solid var(--rule);border-radius:14px;padding:14px;overflow-wrap:anywhere}
+.dpet-settings .dp-cover {grid-row:1 / 3;display:grid;place-items:center;border-radius:12px;background:var(--soft);min-height:104px;align-self:start}
+.dpet-settings .dp-description {padding-right:24px;min-width:0}
+.dpet-settings button[data-action=view-author] {color:var(--accent);min-height:22px;border:none;padding:0;background:none}
+.dpet-settings button[data-action=view-author]:hover {text-decoration:underline;background:none}
+.dpet-settings .dp-listing-actions {display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+.dpet-settings .dp-listing .dp-fav {top:10px;right:10px;background:transparent;border:none}
+.dpet-settings .dp-listing .dp-store-info {grid-column:1/-1;border-top:1px solid var(--rule);padding-top:8px;font-size:12px;color:var(--muted)}
+.dpet-settings .dp-sheet {grid-column:1/-1;display:grid;gap:10px}
+.dpet-settings .dp-sheet img {width:100%;border-radius:9px}
+.dpet-settings .dp-filters {font-size:13px;color:var(--muted)}
 .dpet-settings summary {cursor:pointer}
 .dpet-settings [hidden] {display:none!important}
 .dpet-settings textarea {font:inherit;resize:vertical;max-width:100%;min-width:0}
 .dpet-settings input[type=file] {max-width:100%;font:inherit}
 .dpet-settings .dp-detail {display:grid;grid-template-columns:minmax(0,1fr);overflow-wrap:anywhere;gap:10px;min-width:0;padding:14px;border:1px solid var(--rule);border-radius:12px;font-size:13px}
+.dpet-settings .dp-current {gap:0;padding:0 16px}
+.dpet-settings .dp-current>div,.dpet-settings .dp-current>details,.dpet-settings .dp-current>.dp-profile {border-top:1px solid var(--rule);margin:0}
+.dpet-settings .dp-current>.dp-identity {border:none;padding:14px 0}
+.dpet-settings .dp-name {display:flex;align-items:center;gap:8px;font-size:15px;flex-wrap:wrap;min-width:0}
+.dpet-settings .dp-current>.dp-profile {padding:12px 0;gap:3px}
+.dpet-settings .dp-current>details>summary,.dpet-settings .dp-current button[data-action=preview-toggle] {
+  display:flex;align-items:center;gap:8px;font-size:13px;font-weight:500;color:inherit;min-height:42px;
+  padding:8px 0;list-style:none;width:100%;border:0;border-radius:0;justify-content:space-between;text-align:left}
+.dpet-settings .dp-current>details>summary::-webkit-details-marker {display:none}
+.dpet-settings .dp-current>details>summary::after,.dpet-settings .dp-current button[data-action=preview-toggle]::after {
+  content:"";flex:none;width:6px;height:6px;margin-right:6px;border-right:1.5px solid currentColor;border-bottom:1.5px solid currentColor;transform:rotate(-45deg);color:var(--muted)}
+.dpet-settings .dp-current>details[open]>summary::after,.dpet-settings .dp-current button[data-action=preview-toggle][aria-expanded=true]::after {transform:rotate(45deg)}
+.dpet-settings .dp-current>details[open] {padding-bottom:10px}
+.dpet-settings .dp-current>details>summary:hover,.dpet-settings .dp-current>details[open]>summary,
+.dpet-settings .dp-current button[data-action=preview-toggle]:is(:hover,[aria-expanded=true]) {color:var(--accent);background:none}
+.dpet-settings .dp-current .dp-actions {padding-block:6px}
 .dpet-settings .dp-detail>.dp-lines {margin:0}
 .dpet-settings .dp-detail>.dp-actions {margin:0}
 .dpet-settings .dp-bindings {margin:14px 0}
@@ -123,6 +161,9 @@ export const settingsCSS = `
 @container (max-width:410px){
   .dpet-settings .dp-maker-grid {grid-template-columns:repeat(2,minmax(0,1fr))}
 }
+@container (min-width:305px) and (max-width:473px) {
+  .dpet-settings .dp-cards:has(>.dp-choice:nth-child(3):last-child) {grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+}
 @container (max-width:473px) {
   .dpet-settings .dp-cards {grid-template-columns:repeat(2,minmax(0,1fr))}
   .dpet-settings .dp-panel {padding:0 11px}
@@ -131,9 +172,18 @@ export const settingsCSS = `
   .dpet-settings .dp-field span {width:100%}
   .dpet-settings .dp-field input {text-align:left}
   .dpet-settings .dp-tabs button {padding:4px 6px}
+  .dpet-settings .dp-sections {gap:2px}
+  .dpet-settings .dp-sections button {flex:auto;padding:5px 3px 9px;font-size:12px;line-height:1.3;gap:3px}
+  .dpet-settings .dp-sections [data-action=refresh-skins] {padding:4px}
+  .dpet-settings .dp-current {padding-inline:12px}
 }
 @container (max-width:380px) {
-  .dpet-settings .dp-tabs button {flex:1 1 28%}
+  .dpet-settings .dp-sections button {padding-inline:2px}
+  .dpet-settings .dp-search :is(input,select) {width:100%!important;flex-basis:100%!important}
+  .dpet-settings .dp-listing {grid-template-columns:76px minmax(0,1fr);padding:11px;gap:10px}
+  .dpet-settings .dp-cover {grid-row:1;min-height:76px}
+  .dpet-settings .dp-listing-actions {grid-column:1/-1}
+  .dpet-settings .dp-listing .dp-fav {top:5px;right:5px}
 }
 @media (prefers-reduced-motion:reduce) {.dpet-settings *,.dpet-settings *::before{transition:none!important}}
 @media (forced-colors:active) {.dpet-settings input[role="switch"]{appearance:auto;padding:0}.dpet-settings input[role="switch"]::before{display:none}}

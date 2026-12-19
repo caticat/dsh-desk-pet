@@ -6,6 +6,8 @@ Desk Pet sits above the composer and follows the selected conversation. Pixel Wh
 
 ## Customize a pet
 
+Open **Skins** for **Installed**, **Skin store**, **Import** and **My submissions**. Returning from **Settings** restores the last section.
+
 Under **Installed**, select the pet to activate it. **Personality** sets idle timing and supplies missing phrases. **Preview and customize actions** lets you pick an event and the pose it plays. This replaces only the visual sequence for that event. Choose **Skin default** to restore it. **Use default actions and idle routine** temporarily bypasses personal mappings, skin sequences, mappings and custom idle activities. These preferences are stored per skin on this device and included in settings backups. Set published defaults in the maker.
 
 Example: set **Event** to **Pat** and **Plays** to **Read**. Clicking the pet will show the reading pose with a pat phrase. Select **Skin default** to restore the original behavior. When an update removes a saved pose, the pet temporarily uses its skin default. Choose another pose or use **Clear saved choice**.
@@ -29,9 +31,9 @@ Flick up to throw the pet, hold still and release to drop it, or catch it in mid
 
 Right-click the pet to switch, resize, pause interactions, hide for 10 or 30 minutes, hide until the session changes or open the plugin panel. Hold Ctrl if mouse-through is enabled. Restore the pet early from DSH settings.
 
-Under **More interactions and updates**, Focus mode suppresses idle activities, speech and pointer reactions. Time of day adjusts greetings and idle choices. Optional skin checks refresh GitHub on startup and every six hours while visible. Downloads remain manual. The store supports author filtering, cancellation, retry and same-version repair.
+Under **More interactions**, Focus mode suppresses idle activities, speech and pointer reactions. Time of day adjusts greetings and idle choices. Under **Skins → Skin store**, optional skin checks refresh GitHub on startup and every six hours while visible. Downloads remain manual. The store supports author filtering, cancellation, retry and same-version repair.
 
-**Manage versions and copies** creates a local copy of a layered skin or replaces a local skin from a matching ZIP. Upgrades retain one previous version. Removing the skin deletes that backup. **Settings backup and diagnostics** exports personal preferences and private lines. Save artwork and drafts separately. The maker timeline supports ordered poses, variants, repeat reactions and alignment warnings. See [the author guide](SKINS.md).
+**Manage versions and copies** creates a local copy of a layered skin or replaces a local skin from a matching ZIP. Upgrades retain one previous version. Removing the skin deletes that backup. **Settings backup and diagnostics** exports personal preferences and private lines. Save artwork and drafts separately. If a draft fails to load or times out, the maker pauses autosave to protect the original. Export a ZIP before leaving. The maker timeline supports ordered poses, variants, repeat reactions and alignment warnings. See [the author guide](SKINS.md).
 
 ## Troubleshooting
 
@@ -49,7 +51,7 @@ Drag the frame slider to inspect an animated layer. Use **Import → Create a sk
 
 Only the selected downloaded or imported skin shows a trash icon. Check the name before confirming removal. The pet switches back to Pixel Whale Maid.
 
-**Skin store** supports searches by name or ID and filters for missing skins and updates. Sakiko Togawa is an optional fan-made skin. Browsing the store can fetch catalog data. Full artwork is downloaded only through the dedicated download, update or repair button.
+**Skin store** supports searches by name or ID and filters for missing skins and updates. Sakiko Togawa is an optional fan-made skin. Browsing the store can fetch catalog data. Use **View update** on the active pet to find its listing. Only the download, update or repair buttons fetch full artwork. **Clear filters** also resets the author, sorting and search.
 
 **Import** accepts a single PNG, GIF or WebP for all poses, a folder containing manifest.json, or a ZIP with one skin. Artwork is copied to the DSH host. Existing IDs are protected. Allow up to 4 MiB per image and 32 MiB in total. Use the sample ZIP to start a pack. Set a unique lowercase ID and provide both name.en and name.zh. The import panel lists the nine required poses and ten optional ones.
 

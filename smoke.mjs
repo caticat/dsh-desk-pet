@@ -550,24 +550,23 @@ function svgOf(tree) {
 // artwork owns no hooks) before searching inside them.
 // Rendered function components (skin picker, artwork) can own hooks. Give each
 // one a runtime so expanding a tree never reads a null runtime; a WeakMap keeps
-// repeated expansions of the same component on the same slots.
+// repeated expansions stable while isolating components with different React keys.
 const componentRuntimes = new WeakMap()
-function mountOf(type) {
-  let prepared = componentRuntimes.get(type)
-  if (!prepared) {
-    prepared = (props) => type(props)
-    prepared.__runtime = createRuntime()
-    prepared.render = (props) => renderComponent(prepared, props)
-    componentRuntimes.set(type, prepared)
+function mountOf(type, key) {
+  let instances = componentRuntimes.get(type)
+  if (!instances) {
+    instances = new Map()
+    componentRuntimes.set(type, instances)
   }
-  return prepared
+  if (!instances.has(key)) instances.set(key, prepare(type))
+  return instances.get(key)
 }
 
 function expand(node) {
   if (!node || typeof node !== 'object') return node
   if (Array.isArray(node)) return node.map(expand)
   if (typeof node.type === 'function') {
-    return expand(mountOf(node.type).render(node.props || {}))
+    return expand(mountOf(node.type, node.props?.key).render(node.props || {}))
   }
   if (!node.children || !node.children.length) return node
   return Object.assign({}, node, { children: node.children.map(expand) })
@@ -1472,7 +1471,11 @@ console.log('')
 console.log('settings surface')
 
 function chooseTab(panel, key) {
-  const tree = expand(panel.render({}))
+  let tree = expand(panel.render({}))
+  if (key !== 'preferences' && !findAll(tree,n=>n.props?.['data-action']==='tab-'+key).length) {
+    findAll(tree,n=>n.props?.['data-action']==='tab-skins')[0].props.onClick()
+    tree = expand(panel.render({}))
+  }
   findAll(tree, n => n.props?.['data-action'] === 'tab-' + key)[0].props.onClick()
 }
 chooseTab(Settings, 'preferences')
@@ -1486,7 +1489,7 @@ const resetPosition = findAll(settingsTree, (n) => n.props && n.props['data-acti
 check('size slider is present and bounded up to 256', !!slider && slider.props.min === 32 && slider.props.max === 256,
   slider && JSON.stringify(slider.props))
 check('three custom threshold inputs are present', thresholdInputs.length === 3, String(thresholdInputs.length))
-check('all sixteen preferences are labelled keyboard switches', toggles.length === 16 &&
+check('all fifteen global preferences are labelled keyboard switches', toggles.length === 15 &&
   toggles.every(n => n.props.role === 'switch' && n.props['aria-label'] && !n.props.disabled))
 check('display, behavior, placement and notifications have separate groups',
   findAll(settingsTree, n => n.props?.className === 'dp-group').length === 4)
@@ -1712,10 +1715,11 @@ console.log('optional skin download')
   local.React = makeReact()
   local.document.baseURI = 'http://host/app/x/'
   const item = JSON.parse(fs.readFileSync(path.join(here, 'assets/skins/catalog.json'), 'utf8')).skins.find(s => s.id === 'sakiko')
-  let installed = false, offline = true, downloads = 0, imported = false, single = null
+  let installed = false, offline = true, downloads = 0, imported = false, single = null, requests = 0
   const tick = () => new Promise(resolve => setTimeout(resolve, 0))
   local.window.fetch = async (url, options) => {
     if (!url.startsWith('/app/x/dsh-desk-pet/')) throw Error('unexpected request ' + url)
+    if (url.endsWith('/skins')) requests++
     if (url.endsWith('/skins/import')) {
       if (options.body.has('pet.png')) {
         single = JSON.parse(await options.body.get('manifest.json').text())
@@ -1737,7 +1741,7 @@ console.log('optional skin download')
     if (single) skins.push(single)
     if (imported) skins.push({ id: 'local-test', source: 'user', name: { en: 'Local' }, speech:{en:{hello:'From pack'},zh:{hello:'皮肤预设'}} })
     if (installed) skins.push({ id: item.id, source: 'user', name: item.name, poses: { 'idle-calm': { body: '/dsh-desk-pet/skins/sakiko/files/idle-calm.png' } } })
-    return { ok: true, json: async () => ({ skins, catalog: [{ ...item, installed }] }) }
+    return { ok: true, json: async () => ({ skins, catalog: [{ ...item, installed, update:installed }] }) }
   }
   globalThis.window = local.window
   globalThis.document = local.document
@@ -1748,9 +1752,14 @@ console.log('optional skin download')
   const current = () => local.window.__DSH_DESK_PET__.settings().skin
   render()
   await tick()
+  check('opening the skin hub reuses the initial host request',requests===1, String(requests))
+  check('skin hub groups all four skin sections',action('tab-skins').props['aria-pressed'] &&
+    ['installed','store','import','mine'].every(k=>action('tab-'+k)))
   check('skin selection has no general preferences', !action('reset-position') && !action('settings-file') && !findAll(render(),n=>n.props?.['data-setting']).length)
   action('tab-preferences').props.onClick()
-  check('settings tab isolates general controls', !!action('reset-position') && !action('preview-toggle'))
+  check('settings tab isolates general controls', !!action('reset-position') && !action('preview-toggle') &&
+    !action('tab-store') && !action('tab-import') && !action('refresh-skins') &&
+    !findAll(render(),n=>n.props?.['data-setting']==='updateAlerts').length)
   const line = key => findAll(render(), n => n.props?.['data-line'] === key)[0]
   check('mouse-through defaults off', !findAll(render(), n => n.props?.['data-setting'] === 'passThrough')[0].props.checked)
   check('global preferences hide the line editor', !line('hello'))
@@ -1773,7 +1782,7 @@ console.log('optional skin download')
   local.window.__DSH_DESK_PET__.settings().poseOverrides.whale.error = 'thinking'
   check('nested diagnostics cannot mutate live action choices', local.window.__DSH_DESK_PET__.settings().poseOverrides.whale.error==='reading')
   check('global settings omit skin personality', !action('personality'))
-  action('tab-installed').props.onClick()
+  action('tab-skins').props.onClick()
   const storageWrite = local.window.localStorage.setItem
   local.window.localStorage.setItem = () => { throw Error('storage unavailable') }
   action('personality').props.onChange({ target: { value: 'quiet' } })
@@ -1879,6 +1888,13 @@ console.log('optional skin download')
   action('tab-store').props.onClick()
   await tick()
   const filterStore = (key, value) => action('store-' + key).props.onChange({ target: { value } })
+  const alerts = findAll(render(), n=>n.props?.['data-setting']==='updateAlerts')[0]
+  check('skin reminders are an opt-in store control',alerts?.props.role==='switch' && !alerts.props.checked)
+  alerts.props.onChange({target:{checked:true}})
+  action('view-author').props.onClick()
+  filterStore('search','not-present')
+  action('store-reset').props.onClick()
+  check('reset clears author and search together',!findAll(render(),n=>n.props?.href==='https://github.com/caticat').length && !!action('download-skin'))
   filterStore('filter', 'updates')
   check('updates filter hides uninstalled skins', !action('download-skin') && !!action('store-reset'))
   action('store-reset').props.onClick()
@@ -1901,7 +1917,15 @@ console.log('optional skin download')
   action('view-sheet').props.onClick()
   check('on-demand store pose sheet leaves installation unchanged', !downloads && current()==='whale' &&
     findAll(render(), n=>n.props?.src?.endsWith('previews/sakiko-16.png')).length===1)
-  action('view-sheet').props.onClick()
+  findAll(render(), n=>n.props?.src?.endsWith('previews/sakiko-16.png'))[0].props.onError()
+  check('failed sheet has an explicit retry',!!action('retry-sheet'))
+  action('retry-sheet').props.onClick()
+  check('retrying sheet never installs', !action('retry-sheet') && !downloads)
+  action('tab-preferences').props.onClick()
+  action('tab-skins').props.onClick()
+  await tick()
+  check('returning from preferences retains search but closes remote sheets',action('tab-store').props['aria-pressed'] &&
+    action('store-search').props.value==='SAKIKO' && !findAll(render(),n=>n.props?.src?.endsWith('-16.png')).length)
   check('legacy bundled skin never offers removal', !action('remove-skin'))
   button.props.onClick()
   await tick()
@@ -1913,6 +1937,17 @@ console.log('optional skin download')
   const selected = findAll(render(), n => n.props?.['data-skin'] === 'sakiko' && !n.props['data-action'])
   check('installed skin has only one selected card', selected.length === 1 && selected[0].props['aria-pressed'] === true && !action('download-skin'))
   const pick = id => findAll(render(), n => n.props?.['data-skin'] === id && n.props['aria-pressed'] !== undefined)[0].props.onClick()
+  action('review-update').props.onClick()
+  await tick()
+  check('current pet update shortcut only opens its store listing', action('store-search').props.value==='sakiko' &&
+    !!action('download-skin') && downloads===2)
+  filterStore('search','unrelated')
+  action('tab-installed').props.onClick()
+  action('show-updates').props.onClick()
+  await tick()
+  check('update reminders ignore stale filters',action('store-search').props.value==='' &&
+    action('store-filter').props.value==='updates' && !!action('download-skin') && downloads===2)
+  action('tab-installed').props.onClick()
   check('active user skin owns its remove action', action('remove-skin').props['data-skin'] === 'sakiko')
   action('remove-skin').props.onClick()
   check('remove requires separate confirmation', installed && !!action('confirm-remove'))
@@ -1947,6 +1982,8 @@ console.log('optional skin download')
   check('submission preview contains skin lines only',publicPreview().includes('皮肤预设') && !publicPreview().includes('私有问候'))
   action('include-lines').props.onChange({target:{checked:true}})
   check('explicit opt-in includes all alternatives',publicPreview().includes('私有问候') && publicPreview().includes('另一句'))
+  line('hello').props.onChange({target:{value:'新问候'}})
+  check('editing private phrases revokes previous submission opt-in', !action('include-lines').props.checked && !publicPreview().includes('新问候'))
   pick('whale')
   check('skin personality stays local',action('personality').props.value==='auto')
   check('local speech does not leak to another skin',!line('hello').props.value && !action('personal-export'))
@@ -1958,6 +1995,18 @@ console.log('optional skin download')
   pick('whale')
   action('tab-mine').props.onClick()
   check('history lookup requires a login', action('lookup-pr').props.disabled)
+  await tick()
+  action('submission-login').props.onChange({target:{value:item.github}})
+  action('local-source').props.onChange({target:{value:'local-test'}})
+  action('update-id').props.onChange({target:{value:item.id}})
+  check('a selected community update offers review', !!action('review-submission'))
+  item.version = '2.3.4'
+  action('refresh-submissions').props.onClick()
+  await tick()
+  check('refreshed catalog blocks outdated update targets',!action('review-submission'))
+  action('update-id').props.onChange({target:{value:item.id}})
+  check('reselecting a changed release uses its new version',
+    findAll(render(), n=>n.props?.['data-submission']==='version')[0]?.props.value==='2.3.5')
   action('tab-import').props.onClick()
   const imagePicker = findAll(render(), n => n.props?.type === 'file' && n.props.accept?.includes('.png'))[0]
   imagePicker.props.onChange({ target: { files: [file('鱼.png', 'asset')] } })
@@ -1965,6 +2014,46 @@ console.log('optional skin download')
   check('single image gets a unique manifest with nine shared poses', single?.name.zh === '鱼' &&
     single.id.startsWith('pet-') && Object.keys(single.poses).length === 9 &&
     Object.values(single.poses).every(p => p.body === 'pet.png') && current() === 'whale')
+  globalThis.window = env.window
+  globalThis.document = env.document
+}
+
+for (const mode of ['abort', 'timeout', 'empty']) {
+  const local = makeEnv()
+  local.React = makeReact()
+  let expire, complete, writes = 0
+  local.window.setTimeout = (fn, ms) => { if (ms === 8000) expire = fn; return 1 }
+  local.window.clearTimeout = () => {}
+  const db = {
+    transaction(_, access) {
+      if (access === 'readwrite') writes++
+      const tx = { objectStore: () => ({ get:()=>({}), delete:()=>({}), put:()=>({}) }) }
+      if (mode === 'timeout') complete = () => tx.oncomplete()
+      else queueMicrotask(() => mode === 'abort' ? tx.onabort() : tx.oncomplete())
+      return tx
+    }
+  }
+  local.window.indexedDB = { open() {
+    const request = {result: db}
+    queueMicrotask(() => request.onsuccess())
+    return request
+  } }
+  const app = applyPlugin(loadPlugin(local), local)
+  const panel = prepare(app.registrations.find(r=>r.slot==='settings.section').component)
+  chooseTab(panel,'import')
+  const render = () => expand(panel.render({}))
+  const locked = () => findAll(render(), n=>n.props?.['data-action']==='maker-export')[0].props.disabled
+  check('maker waits for storage · '+mode, locked())
+  const settle = () => new Promise(resolve => setTimeout(resolve,0))
+  await settle()
+  if (mode === 'timeout') { expire(); complete(); await settle() }
+  check('maker unlocks after storage result · '+mode, !locked())
+  await settle()
+  check('opening maker preserves existing data · '+mode, writes===0)
+  findAll(render(), n=>n.props?.type==='text' && n.props.maxLength===48)[0].props.onChange({target:{value:'test'}})
+  render()
+  await settle()
+  check('maker writes only after successful load and edit · '+mode, writes===(mode==='empty' ? 1 : 0))
   globalThis.window = env.window
   globalThis.document = env.document
 }

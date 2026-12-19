@@ -249,6 +249,7 @@ export function downloadSkin(id, activate) {
 }
 
 export async function manageSkin(action,id,copyId) {
+  const previous = store.get().settings.skin
   putSkins({busy:id})
   try {
     const response = await window.fetch(routeBase()+'/skins/manage',{method:'POST',
@@ -257,7 +258,7 @@ export async function manageSkin(action,id,copyId) {
     if (!response.ok) throw Error(data.error)
     await loadSkins()
     if (skinState.error || !skinMeta(data.skin.id)) throw Error('Missing skin')
-    if (action==='copy') writeSettings({skin:data.skin.id})
+    if (action==='copy' && previous === store.get().settings.skin) writeSettings({skin:data.skin.id})
   } finally {putSkins({busy:null})}
 }
 

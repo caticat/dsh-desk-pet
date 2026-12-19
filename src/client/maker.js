@@ -28,7 +28,9 @@ function bounds(img) {
 
 export function SkinMaker({ t, busy, install, catalog }) {
   const available = storageAvailable()
-  const [ready,setReady] = React.useState(!available)
+  const [storage,setStorage] = React.useState(available ? 'loading' : 'temporary')
+  const ready = storage !== 'loading'
+  const baseline = React.useRef(null)
   const [status,setStatus] = React.useState(available ? 'draft.loading' : 'draft.error')
   const [reset,setReset] = React.useState(false)
   const [draft,setDraft] = React.useState({})
@@ -44,9 +46,18 @@ export function SkinMaker({ t, busy, install, catalog }) {
     urls.current.clear()
   }, [])
   React.useEffect(()=>{
+    if (!available) return
     let alive = true
-    if (available) draftStore().then(saved=>{
+    function temporary() {
       if (!alive) return
+      alive = false
+      setStorage('temporary')
+      setStatus('draft.error')
+    }
+    const timeout = window.setTimeout(temporary, 8000)
+    draftStore().then(saved=>{
+      if (!alive) return
+      window.clearTimeout(timeout)
       if (saved) {
         const restored = {}
         for (const [key,{file,size,box}] of Object.entries(saved.art)) {
@@ -54,26 +65,32 @@ export function SkinMaker({ t, busy, install, catalog }) {
           urls.current.add(url)
           restored[key] = {file,size,url,box}
         }
+        baseline.current = { meta:saved.meta, draft:saved.draft, art:restored }
         setMeta(saved.meta)
         setArt(restored)
         setDraft(saved.draft)
-      }
+      } else baseline.current = { meta, draft, art }
       setStatus(saved ? 'draft.saved' : '')
-      setReady(true)
-    }).catch(()=>{if(alive){setReady(true);setStatus('draft.error')}})
-    return ()=>{alive=false}
+      setStorage('ready')
+    }).catch(()=>{window.clearTimeout(timeout);temporary()})
+    return ()=>{alive=false;window.clearTimeout(timeout)}
   },[])
   React.useEffect(()=>{
-    if (!ready || !available) return
+    // Only a successful read followed by an edit may replace the existing draft.
+    if (storage !== 'ready') return
+    const initial = baseline.current
+    if (initial && initial.meta === meta && initial.art === art && initial.draft === draft) return
+    baseline.current = null
     const items = Object.fromEntries(Object.entries(art).map(([key,{file,size,box}])=>[key,{file,size,box}]))
     const empty = !Object.keys(items).length && !meta.id && !meta.en && !meta.zh &&
       !Object.keys(draft).length && !meta.bindings && !meta.sequences && meta.personality==='playful'
     let active = true
+    setStatus('draft.saving')
     draftStore(empty ? null : {meta,draft,art:items}).then(()=>{
       if (active) setStatus(empty ? '' : 'draft.saved')
     }).catch(()=>{if(active)setStatus('draft.error')})
     return ()=>{active=false}
-  },[ready,art,meta,draft])
+  },[storage,art,meta,draft])
   function clearDraft() {
     for (const url of urls.current) URL.revokeObjectURL(url)
     urls.current.clear()

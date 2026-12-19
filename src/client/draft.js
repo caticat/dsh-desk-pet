@@ -4,8 +4,21 @@ function open() {
   if (!connection) connection = new Promise((resolve,reject)=>{
     const request = window.indexedDB.open('dsh-desk-pet-maker',1)
     request.onupgradeneeded = () => request.result.createObjectStore('draft')
-    request.onsuccess = () => resolve(request.result)
-    request.onerror = request.onblocked = () => reject(Error('storage'))
+    let blocked = false
+    request.onsuccess = () => {
+      const db = request.result
+      if (blocked) return db.close()
+      db.onversionchange = () => { db.close(); connection = null }
+      db.onclose = () => { connection = null }
+      resolve(db)
+    }
+    request.onerror = request.onblocked = () => {
+      blocked = true
+      reject(Error('storage'))
+    }
+  }).catch(error => {
+    connection = null
+    throw error
   })
   return connection
 }

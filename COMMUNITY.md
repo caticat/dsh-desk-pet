@@ -11,11 +11,11 @@
 
 ## 气泡
 
-「桌宠设置」控制气泡是否出现。「已安装」按当前角色编辑、预览或恢复台词。优先使用本机同角色同语言的修改，其次使用皮肤的 speech，最后使用性格和通用预设。旧皮肤可继续使用。本地皮肤的个人 ZIP 包含本机台词。投稿默认排除个人台词，明确勾选后才会附带。个人性格和动作设置只随设置备份保存，不随个人 ZIP 或投稿分发。制作器里的台词属于皮肤原稿，始终随包分发。详见 [格式规范](SKINS.md)。
+「桌宠设置」控制气泡是否出现。「皮肤中心 → 我的投稿」集中显示投稿记录与版本更新入口。「已安装」按当前角色编辑、预览或恢复台词。优先使用本机同角色同语言的修改，其次使用皮肤的 speech，最后使用性格和通用预设。旧皮肤可继续使用。本地皮肤的个人 ZIP 包含本机台词。投稿默认排除个人台词，明确勾选后才会附带。修改个人台词后请重新核对并勾选。个人性格和动作设置只随设置备份保存，不随个人 ZIP 或投稿分发。制作器里的台词属于皮肤原稿，始终随包分发。详见 [格式规范](SKINS.md)。
 
 ## English
 
-Create a skin under Import or select an imported pet under Installed. The maker stores one draft in this browser. Export a backup before clearing it. Add optional bilingual lines in the maker. Installed edits are private per pet and language, override pack lines and fall back to personality defaults. Personal ZIPs include phrase edits. Public submissions exclude personal phrases unless you opt in. Personality and action overrides stay in the settings backup. To publish different defaults, change the skin itself. Inspect public lines and image metadata before sharing.
+Create a skin under Import or select an imported pet under Installed. The maker stores one draft in this browser. Export a backup before clearing it. Add optional bilingual lines in the maker. Installed edits are private per pet and language, override pack lines and fall back to personality defaults. Personal ZIPs include phrase edits. Public submissions exclude personal phrases unless you opt in. Editing the phrases clears that choice. Recheck the public preview before including the new text. Personality and action overrides stay in the settings backup. To publish different defaults, change the skin itself. Inspect public lines and image metadata before sharing.
 
 Enter the ID, version, bilingual names and descriptions, GitHub login, author, category, tags and license. Confirm redistribution rights. With GitHub CLI signed in on the local DSH host, confirm publication to create a public branch and draft PR. Check the diff and mark it ready for review. Otherwise extract the submission ZIP into your fork, replace the ID folder and open a PR against main titled `skin: my-pet v1.0.0`. Include one skin only.
 

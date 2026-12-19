@@ -69,7 +69,7 @@ export function LineEditor({ skin, name, settings, t, draft, onEdit, tools }) {
   }
 
   return h('details', { className: 'dp-lines' },
-    h('summary', null, t('lines.title') + ' · ' + name),
+    h('summary', null, draft ? t('lines.title') + ' · ' + name : t('lines.title')),
     h('span', { className: 'dp-note' }, t(draft ? 'lines.packHint' : 'lines.hint')),
     tools && tools(lang),
     h('div', { className: 'dp-head' },

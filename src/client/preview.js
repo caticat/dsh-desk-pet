@@ -75,8 +75,8 @@ export function PosePreview({ skins, current, t }) {
   const move = step => selectPose(poseKeys[(poseKeys.indexOf(pose) + step + poseKeys.length) % poseKeys.length])
   return h('div', { style: { fontSize: '13px' } },
     h('button', { type: 'button', style: button, 'data-action': 'preview-toggle', 'aria-expanded': opened,
-      onClick: () => { selectPose(pose); setOpened(!opened) } }, t(opened ? 'preview.close' : 'preview.open')),
-    opened && h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 14, justifyContent: 'center', alignItems: 'center', padding: '12px 0' } },
+      onClick: () => { selectPose(pose); setOpened(!opened) } }, t('preview.open')),
+    opened && h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 14, justifyContent: 'center', alignItems: 'center', padding: '0 0 14px' } },
       picture(pose, 128),
       h('div', { style: { display: 'grid', gap: 8, flex: '1 1 234px', minWidth: 0 } },
         h('select', { 'aria-label': t('skin.label'), 'data-action': 'preview-skin', style: control, value: skin.id,

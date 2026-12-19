@@ -117,10 +117,11 @@ export function Quick({point,close}) {
     return ()=>{window.removeEventListener('pointerdown',dismiss,true);window.removeEventListener('keydown',dismiss)}
   },[])
   const width=Math.min(panel?570:235,window.innerWidth-20)
+  const top=Math.max(8,Math.min(point.y,window.innerHeight-(panel?650:350)))
   function hide(minutes){store.put({hide:minutes?{until:Date.now()+60000*minutes}:{session:sessionId}});close()}
   return h('div',{ref,role:'dialog','aria-label':t('skin.preferences'),className:'dpet-settings',style:{
-    position:'fixed',pointerEvents:'auto',top:Math.max(8,Math.min(point.y,window.innerHeight-(panel?650:350))),
-    left:Math.max(8,Math.min(point.x,window.innerWidth-width-10)),width,maxHeight:'94vh',overflow:'auto',
+    position:'fixed',pointerEvents:'auto',top,
+    left:Math.max(8,Math.min(point.x,window.innerWidth-width-10)),width,maxHeight:'calc(100vh - '+(top+8)+'px)',overflow:'auto',
     borderRadius:14,boxShadow:'0 8px 32px #0003',padding:14,gap:9,background:'var(--dsw-alias-bg-layer-1,Canvas)',
     color:'var(--dsw-alias-label-primary,CanvasText)',fontSize:13}},
     h('div',{className:'dp-head'},h('strong',null,t('skin.label')),button('×',close,{'aria-label':t('v.close')})),
@@ -132,5 +133,5 @@ export function Quick({point,close}) {
       button(t(settings.basicMode?'v.resume':'v.pause'),()=>writeSettings({basicMode:!settings.basicMode})),
       button(t('v.hide10'),()=>hide(10)),button(t('v.hide30'),()=>hide(30)),
       sessionId && button(t('v.session'),()=>hide(0)),
-      button(t('skin.preferences'),()=>setPanel(true))))
+      button(t('v.openPanel'),()=>setPanel(true))))
 }

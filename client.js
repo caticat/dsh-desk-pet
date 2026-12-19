@@ -743,6 +743,7 @@ var deskPet = (() => {
     });
   }
   async function manageSkin(action, id, copyId) {
+    const previous = store.get().settings.skin;
     putSkins({ busy: id });
     try {
       const response = await window.fetch(routeBase() + "/skins/manage", {
@@ -754,7 +755,7 @@ var deskPet = (() => {
       if (!response.ok) throw Error(data.error);
       await loadSkins();
       if (skinState.error || !skinMeta(data.skin.id)) throw Error("Missing skin");
-      if (action === "copy") writeSettings({ skin: data.skin.id });
+      if (action === "copy" && previous === store.get().settings.skin) writeSettings({ skin: data.skin.id });
     } finally {
       putSkins({ busy: null });
     }
@@ -1847,6 +1848,7 @@ var deskPet = (() => {
       };
     }, []);
     const width = Math.min(panel ? 570 : 235, window.innerWidth - 20);
+    const top = Math.max(8, Math.min(point.y, window.innerHeight - (panel ? 650 : 350)));
     function hide(minutes) {
       store.put({ hide: minutes ? { until: Date.now() + 6e4 * minutes } : { session: sessionId } });
       close();
@@ -1856,10 +1858,10 @@ var deskPet = (() => {
       { ref, role: "dialog", "aria-label": t("skin.preferences"), className: "dpet-settings", style: {
         position: "fixed",
         pointerEvents: "auto",
-        top: Math.max(8, Math.min(point.y, window.innerHeight - (panel ? 650 : 350))),
+        top,
         left: Math.max(8, Math.min(point.x, window.innerWidth - width - 10)),
         width,
-        maxHeight: "94vh",
+        maxHeight: "calc(100vh - " + (top + 8) + "px)",
         overflow: "auto",
         borderRadius: 14,
         boxShadow: "0 8px 32px #0003",
@@ -1889,7 +1891,7 @@ var deskPet = (() => {
         button(t("v.hide10"), () => hide(10)),
         button(t("v.hide30"), () => hide(30)),
         sessionId && button(t("v.session"), () => hide(0)),
-        button(t("skin.preferences"), () => setPanel(true))
+        button(t("v.openPanel"), () => setPanel(true))
       )
     );
   }
@@ -1972,9 +1974,22 @@ var deskPet = (() => {
 .dpet-settings input[role="switch"]:checked {background:var(--blue)}
 .dpet-settings input[role="switch"]:checked::before {transform:translateX(16px)}
 .dpet-settings .dp-toggle:hover input {box-shadow:0 0 0 4px var(--tint)}
-.dpet-settings .dp-tabs {display:flex;gap:3px;background:var(--soft);padding:3px;border-radius:10px;flex-wrap:wrap}
-.dpet-settings .dp-tabs button {flex:auto;border:none;color:var(--muted);min-height:29px;padding:4px 9px;border-radius:7px}
-.dpet-settings .dp-tabs button[aria-pressed="true"] {color:var(--accent);background:var(--surface);font-weight:600;box-shadow:0 1px 4px #101c3c1a}
+.dpet-settings .dp-tabs {display:grid;grid-template-columns:1fr 1fr;gap:4px;padding:4px;background:var(--soft);border-radius:12px}
+.dpet-settings .dp-tabs button {border:none;color:var(--muted);min-height:34px;font-size:13px;gap:8px}
+.dpet-settings .dp-tabs button[aria-pressed=true] {color:var(--accent);background:var(--surface);font-weight:600;box-shadow:0 1px 4px #101c3c1a,inset 0 0 0 1px var(--tint)}
+.dpet-settings .dp-sections {display:flex;align-items:stretch;border-bottom:1px solid var(--rule);gap:6px}
+.dpet-settings .dp-sections button {position:relative;min-width:0;border:none;border-radius:6px 6px 0 0;margin-bottom:-1px;color:var(--muted);padding:6px 10px 10px;font-size:13px}
+.dpet-settings .dp-sections button[aria-pressed=true] {color:var(--accent);font-weight:600}
+.dpet-settings .dp-sections button[aria-pressed=true]::after {content:"";position:absolute;bottom:0;left:6px;right:6px;height:2px;background:var(--accent);border-radius:3px}
+.dpet-settings .dp-sections [data-action=refresh-skins] {margin-left:auto;flex:none;padding:4px 7px;margin-bottom:4px;border-radius:7px}
+.dpet-settings .dp-count,.dpet-settings .dp-version {padding:1px 7px;border-radius:9px;background:var(--tint);color:var(--accent);font-size:11px;font-variant-numeric:tabular-nums}
+.dpet-settings .dp-feedback {background:var(--tint);padding:9px 12px;border-radius:8px;overflow-wrap:anywhere;font-size:13px}
+.dpet-settings .dp-contributions {display:grid;gap:12px;grid-template-columns:minmax(0,1fr)}
+.dpet-settings .dp-contributions .dp-actions {flex-wrap:wrap}
+.dpet-settings .dp-contributions input[type=text] {flex:1 1 135px}
+.dpet-settings .dp-contributions .dp-detail>strong {font-size:14px}
+.dpet-settings .dp-search {display:flex;gap:8px;flex-wrap:wrap}
+.dpet-settings .dp-search :is(input,select) {min-height:34px;max-width:100%}
 .dpet-settings .dp-cards {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(111px,100%),1fr));gap:10px}
 .dpet-settings .dp-card {position:relative;display:flex;flex-direction:column;align-items:center;justify-content:space-between;
   gap:4px;min-width:0;border:1px solid var(--rule);border-radius:12px;padding:10px 5px 9px;text-align:center}
@@ -1998,13 +2013,38 @@ var deskPet = (() => {
 .dpet-settings .dp-link,.dpet-settings .dp-tags {font-size:12px;color:var(--accent);overflow-wrap:anywhere}
 .dpet-settings button.dp-fav {position:absolute;right:4px;top:4px;background:var(--surface);padding:3px 7px;font-size:16px}
 .dpet-settings button.dp-fav[aria-pressed=true] {color:var(--accent);background:var(--tint)}
-.dpet-settings [data-catalog-skin] {padding-inline:10px;overflow-wrap:anywhere}
-.dpet-settings .dp-cards:has([data-catalog-skin]) {grid-template-columns:repeat(auto-fill,minmax(min(155px,100%),1fr))}
+.dpet-settings .dp-listing {position:relative;display:grid;grid-template-columns:104px minmax(0,1fr);gap:10px 14px;border:1px solid var(--rule);border-radius:14px;padding:14px;overflow-wrap:anywhere}
+.dpet-settings .dp-cover {grid-row:1 / 3;display:grid;place-items:center;border-radius:12px;background:var(--soft);min-height:104px;align-self:start}
+.dpet-settings .dp-description {padding-right:24px;min-width:0}
+.dpet-settings button[data-action=view-author] {color:var(--accent);min-height:22px;border:none;padding:0;background:none}
+.dpet-settings button[data-action=view-author]:hover {text-decoration:underline;background:none}
+.dpet-settings .dp-listing-actions {display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+.dpet-settings .dp-listing .dp-fav {top:10px;right:10px;background:transparent;border:none}
+.dpet-settings .dp-listing .dp-store-info {grid-column:1/-1;border-top:1px solid var(--rule);padding-top:8px;font-size:12px;color:var(--muted)}
+.dpet-settings .dp-sheet {grid-column:1/-1;display:grid;gap:10px}
+.dpet-settings .dp-sheet img {width:100%;border-radius:9px}
+.dpet-settings .dp-filters {font-size:13px;color:var(--muted)}
 .dpet-settings summary {cursor:pointer}
 .dpet-settings [hidden] {display:none!important}
 .dpet-settings textarea {font:inherit;resize:vertical;max-width:100%;min-width:0}
 .dpet-settings input[type=file] {max-width:100%;font:inherit}
 .dpet-settings .dp-detail {display:grid;grid-template-columns:minmax(0,1fr);overflow-wrap:anywhere;gap:10px;min-width:0;padding:14px;border:1px solid var(--rule);border-radius:12px;font-size:13px}
+.dpet-settings .dp-current {gap:0;padding:0 16px}
+.dpet-settings .dp-current>div,.dpet-settings .dp-current>details,.dpet-settings .dp-current>.dp-profile {border-top:1px solid var(--rule);margin:0}
+.dpet-settings .dp-current>.dp-identity {border:none;padding:14px 0}
+.dpet-settings .dp-name {display:flex;align-items:center;gap:8px;font-size:15px;flex-wrap:wrap;min-width:0}
+.dpet-settings .dp-current>.dp-profile {padding:12px 0;gap:3px}
+.dpet-settings .dp-current>details>summary,.dpet-settings .dp-current button[data-action=preview-toggle] {
+  display:flex;align-items:center;gap:8px;font-size:13px;font-weight:500;color:inherit;min-height:42px;
+  padding:8px 0;list-style:none;width:100%;border:0;border-radius:0;justify-content:space-between;text-align:left}
+.dpet-settings .dp-current>details>summary::-webkit-details-marker {display:none}
+.dpet-settings .dp-current>details>summary::after,.dpet-settings .dp-current button[data-action=preview-toggle]::after {
+  content:"";flex:none;width:6px;height:6px;margin-right:6px;border-right:1.5px solid currentColor;border-bottom:1.5px solid currentColor;transform:rotate(-45deg);color:var(--muted)}
+.dpet-settings .dp-current>details[open]>summary::after,.dpet-settings .dp-current button[data-action=preview-toggle][aria-expanded=true]::after {transform:rotate(45deg)}
+.dpet-settings .dp-current>details[open] {padding-bottom:10px}
+.dpet-settings .dp-current>details>summary:hover,.dpet-settings .dp-current>details[open]>summary,
+.dpet-settings .dp-current button[data-action=preview-toggle]:is(:hover,[aria-expanded=true]) {color:var(--accent);background:none}
+.dpet-settings .dp-current .dp-actions {padding-block:6px}
 .dpet-settings .dp-detail>.dp-lines {margin:0}
 .dpet-settings .dp-detail>.dp-actions {margin:0}
 .dpet-settings .dp-bindings {margin:14px 0}
@@ -2019,6 +2059,9 @@ var deskPet = (() => {
 @container (max-width:410px){
   .dpet-settings .dp-maker-grid {grid-template-columns:repeat(2,minmax(0,1fr))}
 }
+@container (min-width:305px) and (max-width:473px) {
+  .dpet-settings .dp-cards:has(>.dp-choice:nth-child(3):last-child) {grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+}
 @container (max-width:473px) {
   .dpet-settings .dp-cards {grid-template-columns:repeat(2,minmax(0,1fr))}
   .dpet-settings .dp-panel {padding:0 11px}
@@ -2027,9 +2070,18 @@ var deskPet = (() => {
   .dpet-settings .dp-field span {width:100%}
   .dpet-settings .dp-field input {text-align:left}
   .dpet-settings .dp-tabs button {padding:4px 6px}
+  .dpet-settings .dp-sections {gap:2px}
+  .dpet-settings .dp-sections button {flex:auto;padding:5px 3px 9px;font-size:12px;line-height:1.3;gap:3px}
+  .dpet-settings .dp-sections [data-action=refresh-skins] {padding:4px}
+  .dpet-settings .dp-current {padding-inline:12px}
 }
 @container (max-width:380px) {
-  .dpet-settings .dp-tabs button {flex:1 1 28%}
+  .dpet-settings .dp-sections button {padding-inline:2px}
+  .dpet-settings .dp-search :is(input,select) {width:100%!important;flex-basis:100%!important}
+  .dpet-settings .dp-listing {grid-template-columns:76px minmax(0,1fr);padding:11px;gap:10px}
+  .dpet-settings .dp-cover {grid-row:1;min-height:76px}
+  .dpet-settings .dp-listing-actions {grid-column:1/-1}
+  .dpet-settings .dp-listing .dp-fav {top:5px;right:5px}
 }
 @media (prefers-reduced-motion:reduce) {.dpet-settings *,.dpet-settings *::before{transition:none!important}}
 @media (forced-colors:active) {.dpet-settings input[role="switch"]{appearance:auto;padding:0}.dpet-settings input[role="switch"]::before{display:none}}
@@ -3433,7 +3485,7 @@ var deskPet = (() => {
     return h(
       "details",
       { className: "dp-lines" },
-      h("summary", null, t("lines.title") + " · " + name),
+      h("summary", null, draft ? t("lines.title") + " · " + name : t("lines.title")),
       h("span", { className: "dp-note" }, t(draft ? "lines.packHint" : "lines.hint")),
       tools && tools(lang),
       h(
@@ -3485,9 +3537,12 @@ var deskPet = (() => {
   }
   function Submission({ skin, pack, preview, t, catalog, target, account = "" }) {
     const settings = useSnapshot().settings;
-    const [include, setInclude] = React.useState(false);
-    const custom = !pack && Object.keys(settings.lines).some((k) => k.startsWith(skin.id + ":"));
-    const speech = custom && include ? localSpeech(skin, settings.lines) : skin.speech || {};
+    const [approvedLines, setApprovedLines] = React.useState(null);
+    const custom = !pack && Object.entries(settings.lines).some(([key, line]) => key.startsWith(skin.id + ":") && line.trim());
+    const personal = custom ? localSpeech(skin, settings.lines) : null;
+    const content = JSON.stringify([skin.id, skin.version, skin.speech, personal]);
+    const include = custom && approvedLines === content;
+    const speech = include ? personal : skin.speech || {};
     const previous = target;
     const original = previous || skin;
     const [fields, setFields] = React.useState(() => ({
@@ -3505,7 +3560,12 @@ var deskPet = (() => {
       rightsConfirmed: false
     }));
     const [review, setReview] = React.useState(false);
-    const [confirm, setConfirm] = React.useState(false);
+    const [confirmedContent, setConfirm] = React.useState(null);
+    const confirm = confirmedContent === content;
+    React.useEffect(() => {
+      setApprovedLines(null);
+      setConfirm(null);
+    }, [content]);
     const [busy, setBusy] = React.useState(false);
     const [message, setMessage] = React.useState("");
     const [url, setUrl] = React.useState("");
@@ -3513,7 +3573,7 @@ var deskPet = (() => {
     const valid = login.test(name);
     function change(key, value) {
       setFields({ ...fields, [key]: value });
-      setConfirm(false);
+      setConfirm(null);
       setMessage("");
       setUrl("");
     }
@@ -3540,11 +3600,11 @@ var deskPet = (() => {
       if (!valid || !fields.rightsConfirmed || ["author", "zh", "en", "descZh", "descEn", "license"].some((k) => !fields[k].trim()))
         return setMessage("sub.invalid");
       if (publish && !confirm) {
-        setConfirm(true);
+        setConfirm(content);
         return;
       }
       setBusy(true);
-      setConfirm(false);
+      setConfirm(null);
       setMessage("");
       try {
         const form = new FormData();
@@ -3635,8 +3695,8 @@ var deskPet = (() => {
           "data-action": "include-lines",
           checked: include,
           onChange: (e) => {
-            setInclude(e.target.checked);
-            setConfirm(false);
+            setApprovedLines(e.target.checked ? content : null);
+            setConfirm(null);
             setUrl("");
             setMessage("");
           }
@@ -3665,7 +3725,7 @@ var deskPet = (() => {
             { type: "button", "data-action": "submit-pr", disabled: !fields.rightsConfirmed, onClick: () => send(true) },
             t(busy ? "sub.wait" : confirm ? "sub.confirm" : "sub.cliButton")
           ),
-          confirm ? h("button", { type: "button", onClick: () => setConfirm(false) }, t("sub.cancel")) : h("button", { type: "button", "data-action": "submit-zip", disabled: !fields.rightsConfirmed, onClick: () => send(false) }, t("sub.export")),
+          confirm ? h("button", { type: "button", onClick: () => setConfirm(null) }, t("sub.cancel")) : h("button", { type: "button", "data-action": "submit-zip", disabled: !fields.rightsConfirmed, onClick: () => send(false) }, t("sub.export")),
           url && link(url, t("sub.done"))
         ),
         message && h("span", { role: "status", className: "dp-note" }, t(message)),
@@ -3731,6 +3791,8 @@ var deskPet = (() => {
     const [target, setTarget] = React.useState(null);
     const local = installed.filter((s) => !s.builtin && !s.fromStore && !s.needsRepair);
     const skin = local.find((s) => s.id === source);
+    const owned = catalog.filter((s) => account && s.github?.toLowerCase() === account.toLowerCase());
+    const stale = target && !owned.some((s) => s.id === target.id && s.version === target.version && s.revision === target.revision);
     const query = encodeURIComponent("repo:" + repo + " is:pr author:" + account);
     async function refresh() {
       setBusy(true);
@@ -3752,52 +3814,66 @@ var deskPet = (() => {
     }
     return h(
       "div",
-      { className: "dp-community" },
-      h("span", { className: "dp-note" }, t("sub.history")),
+      { className: "dp-community dp-contributions" },
       h(
-        "div",
-        { className: "dp-actions" },
-        h("input", {
-          type: "text",
-          disabled: busy,
-          maxLength: 39,
-          placeholder: t("sub.github"),
-          "aria-label": t("sub.github"),
-          value: account,
-          onChange: (e) => {
-            setAccount(e.target.value.trim());
-            setHistory(null);
-            setTarget(null);
-          }
-        }),
-        h("button", { type: "button", "data-action": "lookup-pr", disabled: busy || !login.test(account), onClick: refresh }, t(busy ? "sub.wait" : "sub.lookup")),
-        h("button", { type: "button", onClick: () => loadSkins("?refresh=1") }, t("sub.refresh")),
-        login.test(account) && link(home + "/pulls?q=" + query, t("sub.link"))
+        "section",
+        { className: "dp-detail" },
+        h("strong", null, t("sub.activity")),
+        h("span", { className: "dp-note" }, t("sub.history")),
+        h(
+          "div",
+          { className: "dp-actions" },
+          h("input", {
+            type: "text",
+            "data-action": "submission-login",
+            disabled: busy,
+            maxLength: 39,
+            placeholder: t("sub.github"),
+            "aria-label": t("sub.github"),
+            value: account,
+            onChange: (e) => {
+              setAccount(e.target.value.trim());
+              setHistory(null);
+              setTarget(null);
+            }
+          }),
+          h("button", { type: "button", "data-action": "lookup-pr", disabled: busy || !login.test(account), onClick: refresh }, t(busy ? "sub.wait" : "sub.lookup")),
+          h("button", { type: "button", "data-action": "refresh-submissions", onClick: () => loadSkins("?refresh=1") }, t("sub.refresh")),
+          login.test(account) && link(home + "/pulls?q=" + query, t("sub.link"))
+        ),
+        history === false && h("p", { role: "status" }, t("sub.failed")),
+        history?.length === 0 && h("p", null, t("sub.none")),
+        Array.isArray(history) && history.map((pr) => h(
+          "div",
+          { key: pr.number, className: "dp-item dp-head" },
+          link(home + "/pull/" + pr.number, "#" + pr.number + " " + pr.title),
+          t("sub." + status(pr, catalog))
+        ))
       ),
-      history === false && h("p", { role: "status" }, t("sub.failed")),
-      history?.length === 0 && h("p", null, t("sub.none")),
-      Array.isArray(history) && history.map((pr) => h(
-        "div",
-        { key: pr.number, className: "dp-item dp-head" },
-        link(home + "/pull/" + pr.number, "#" + pr.number + " " + pr.title),
-        t("sub." + status(pr, catalog))
-      )),
-      h("p", null, t("sub.choose")),
-      !local.length && h("button", { type: "button", onClick: create }, t("sub.start")),
-      local.length > 0 && h(
-        "div",
-        { className: "dp-actions" },
-        selector(t("sub.source"), ["", ...local.map((s) => s.id)], source, setSource, (k) => k ? label(local.find((s) => s.id === k).name) || k : t("sub.source"), "local-source"),
-        selector(
-          t("sub.update"),
-          ["", ...catalog.filter((s) => account && s.github?.toLowerCase() === account.toLowerCase()).map((s) => s.id)],
-          target?.id || "",
-          (v) => setTarget(catalog.find((s) => s.id === v)),
-          (k) => k || t("sub.new"),
-          "update-id"
-        )
+      h(
+        "section",
+        { className: "dp-detail" },
+        h("strong", null, t("sub.prepare")),
+        h("span", { className: "dp-note" }, t("sub.choose")),
+        !local.length && h("button", { type: "button", onClick: create }, t("sub.start")),
+        local.length > 0 && h(
+          "div",
+          { className: "dp-actions" },
+          selector(t("sub.source"), ["", ...local.map((s) => s.id)], source, setSource, (k) => k ? label(local.find((s) => s.id === k).name) || k : t("sub.source"), "local-source"),
+          selector(
+            t("sub.update"),
+            ["", ...stale ? ["!"] : [], ...owned.map((s) => s.id)],
+            stale ? "!" : target?.id || "",
+            (v) => {
+              if (v !== "!") setTarget(owned.find((s) => s.id === v));
+            },
+            (k) => k === "!" ? t("sub.update") : k || t("sub.new"),
+            "update-id"
+          )
+        ),
+        stale && h("span", { role: "status" }, t("sub.stale"))
       ),
-      skin && h(Submission, { key: skin.id + ":" + target?.id + ":" + account, skin, preview: skin.thumbUrl, t, catalog, target, account })
+      skin && !stale && h(Submission, { key: [skin.id, skin.version, target?.id, target?.version, target?.revision, account].join(":"), skin, preview: skin.thumbUrl, t, catalog, target, account })
     );
   }
 
@@ -3807,8 +3883,26 @@ var deskPet = (() => {
     if (!connection) connection = new Promise((resolve, reject) => {
       const request = window.indexedDB.open("dsh-desk-pet-maker", 1);
       request.onupgradeneeded = () => request.result.createObjectStore("draft");
-      request.onsuccess = () => resolve(request.result);
-      request.onerror = request.onblocked = () => reject(Error("storage"));
+      let blocked = false;
+      request.onsuccess = () => {
+        const db = request.result;
+        if (blocked) return db.close();
+        db.onversionchange = () => {
+          db.close();
+          connection = null;
+        };
+        db.onclose = () => {
+          connection = null;
+        };
+        resolve(db);
+      };
+      request.onerror = request.onblocked = () => {
+        blocked = true;
+        reject(Error("storage"));
+      };
+    }).catch((error) => {
+      connection = null;
+      throw error;
     });
     return connection;
   }
@@ -3948,7 +4042,9 @@ var deskPet = (() => {
   }
   function SkinMaker({ t, busy, install, catalog }) {
     const available = storageAvailable();
-    const [ready, setReady] = React.useState(!available);
+    const [storage, setStorage] = React.useState(available ? "loading" : "temporary");
+    const ready = storage !== "loading";
+    const baseline = React.useRef(null);
     const [status2, setStatus] = React.useState(available ? "draft.loading" : "draft.error");
     const [reset, setReset] = React.useState(false);
     const [draft, setDraft] = React.useState({});
@@ -3964,9 +4060,18 @@ var deskPet = (() => {
       urls.current.clear();
     }, []);
     React.useEffect(() => {
+      if (!available) return;
       let alive = true;
-      if (available) draftStore().then((saved) => {
+      function temporary() {
         if (!alive) return;
+        alive = false;
+        setStorage("temporary");
+        setStatus("draft.error");
+      }
+      const timeout = window.setTimeout(temporary, 8e3);
+      draftStore().then((saved) => {
+        if (!alive) return;
+        window.clearTimeout(timeout);
         if (saved) {
           const restored = {};
           for (const [key, { file, size, box }] of Object.entries(saved.art)) {
@@ -3974,27 +4079,31 @@ var deskPet = (() => {
             urls.current.add(url);
             restored[key] = { file, size, url, box };
           }
+          baseline.current = { meta: saved.meta, draft: saved.draft, art: restored };
           setMeta(saved.meta);
           setArt(restored);
           setDraft(saved.draft);
-        }
+        } else baseline.current = { meta, draft, art };
         setStatus(saved ? "draft.saved" : "");
-        setReady(true);
+        setStorage("ready");
       }).catch(() => {
-        if (alive) {
-          setReady(true);
-          setStatus("draft.error");
-        }
+        window.clearTimeout(timeout);
+        temporary();
       });
       return () => {
         alive = false;
+        window.clearTimeout(timeout);
       };
     }, []);
     React.useEffect(() => {
-      if (!ready || !available) return;
+      if (storage !== "ready") return;
+      const initial = baseline.current;
+      if (initial && initial.meta === meta && initial.art === art && initial.draft === draft) return;
+      baseline.current = null;
       const items = Object.fromEntries(Object.entries(art).map(([key, { file, size, box }]) => [key, { file, size, box }]));
       const empty = !Object.keys(items).length && !meta.id && !meta.en && !meta.zh && !Object.keys(draft).length && !meta.bindings && !meta.sequences && meta.personality === "playful";
       let active = true;
+      setStatus("draft.saving");
       draftStore(empty ? null : { meta, draft, art: items }).then(() => {
         if (active) setStatus(empty ? "" : "draft.saved");
       }).catch(() => {
@@ -4003,7 +4112,7 @@ var deskPet = (() => {
       return () => {
         active = false;
       };
-    }, [ready, art, meta, draft]);
+    }, [storage, art, meta, draft]);
     function clearDraft() {
       for (const url of urls.current) URL.revokeObjectURL(url);
       urls.current.clear();
@@ -4294,10 +4403,10 @@ var deskPet = (() => {
           selectPose(pose);
           setOpened(!opened);
         }
-      }, t(opened ? "preview.close" : "preview.open")),
+      }, t("preview.open")),
       opened && h(
         "div",
-        { style: { display: "flex", flexWrap: "wrap", gap: 14, justifyContent: "center", alignItems: "center", padding: "12px 0" } },
+        { style: { display: "flex", flexWrap: "wrap", gap: 14, justifyContent: "center", alignItems: "center", padding: "0 0 14px" } },
         picture(pose, 128),
         h(
           "div",
@@ -4807,33 +4916,32 @@ var deskPet = (() => {
     imageRendering: "auto"
   };
   var icons = {
+    refresh: "M20 11a8 8 0 1 0-2 6 M20 4v7h-7",
     skin: "M4 5h16v14H4z M4 16l5-5 4 4 3-3 4 4 M15 9h.1",
     display: "M3 7h4m4 0h10M3 17h10m4 0h4 M7 5h4v4H7z M13 15h4v4h-4z",
     behavior: "M12 21C8 18 3 14 3 9a5 5 0 0 1 9-3 5 5 0 0 1 9 3c0 5-5 9-9 12z",
     placement: "M12 2v4m0 12v4M2 12h4m12 0h4 M20 12a8 8 0 1 1-16 0 8 8 0 1 1 16 0 M14 12a2 2 0 1 1-4 0 2 2 0 1 1 4 0",
     notifications: "M5 11a7 7 0 0 1 14 0l2 6H3z M10 20q2 2 4 0 M12 2v2"
   };
-  function heading(icon, label) {
+  function glyph(icon) {
     return h(
-      "h3",
-      { className: "dp-heading" },
-      h(
-        "svg",
-        {
-          width: 17,
-          height: 17,
-          viewBox: "0 0 24 24",
-          fill: "none",
-          stroke: "currentColor",
-          strokeWidth: 1.8,
-          strokeLinecap: "round",
-          strokeLinejoin: "round",
-          "aria-hidden": true
-        },
-        h("path", { d: icons[icon] })
-      ),
-      label
+      "svg",
+      {
+        width: 17,
+        height: 17,
+        viewBox: "0 0 24 24",
+        fill: "none",
+        stroke: "currentColor",
+        strokeWidth: 1.8,
+        strokeLinecap: "round",
+        strokeLinejoin: "round",
+        "aria-hidden": true
+      },
+      h("path", { d: icons[icon] })
     );
+  }
+  function heading(icon, label) {
+    return h("h3", { className: "dp-heading" }, glyph(icon), label);
   }
   function skinText(value) {
     if (!value) return "";
@@ -4865,6 +4973,8 @@ var deskPet = (() => {
     var t = props.t;
     var snapshot = useSkins();
     var tab = props.tab;
+    const inSkins = tab[0] !== "preferences";
+    const lastSection = React.useRef("installed");
     var notice = React.useState("");
     var refresh = React.useState(0);
     var installed = snapshot.list || BUILTIN_SKINS;
@@ -4878,14 +4988,18 @@ var deskPet = (() => {
     const [author, setAuthor] = React.useState("");
     const [roll, setRoll] = React.useState(false);
     const [sheet, setSheet] = React.useState("");
+    const [sheetError, setSheetError] = React.useState(false);
     const [tag, setTag] = React.useState("");
     const [order, setOrder] = React.useState("featured");
     const tags = [...new Set(catalog.flatMap((item) => item.tags || []))];
+    React.useEffect(() => {
+      if (tag && !catalog.some((item) => item.tags?.includes(tag))) setTag("");
+    }, [tag, catalog]);
     const byId = new Map(installed.map((skin) => [skin.id, skin]));
     const updates = catalog.filter((item) => item.update && byId.has(item.id));
     const visible = catalog.filter((item) => {
       if (author && item.github !== author) return false;
-      if (filter === "updates" && !updates.includes(item)) return false;
+      if (filter === "updates" && !(item.update && byId.has(item.id))) return false;
       if (filter === "available" && byId.has(item.id)) return false;
       if (filter === "favorites" && !favorites.includes(item.id)) return false;
       if (category !== "category" && category !== item.category) return false;
@@ -4897,16 +5011,29 @@ var deskPet = (() => {
     if (order === "byName") visible.sort((a, b) => skinText(a.name).localeCompare(skinText(b.name), services.language()));
     var busy = !!snapshot.busy || snapshot.refreshing;
     var nameStyle = { fontSize: "12px", textAlign: "center", overflowWrap: "anywhere" };
-    React.useEffect(function() {
-      loadSkins();
-    }, []);
+    const filtered = query || author || tag || category !== "category" || filter !== "all" || order !== "featured";
+    function resetStore(next = "all") {
+      setQuery("");
+      setAuthor("");
+      setFilter(next);
+      setTag("");
+      setCategory("category");
+      setOrder("featured");
+      setSheet("");
+      setRoll(false);
+    }
     function show(section, force) {
+      if (!force && section === tab[0]) return;
+      if (section === "preferences") lastSection.current = tab[0];
+      setSheet("");
+      setRoll(false);
+      setSheetError(false);
       notice[1]("");
       setRemoving(null);
       tab[1](section);
       refresh[1](refresh[0] + 1);
       if (section === "store" || section === "mine") loadSkins(force ? "?refresh=1" : "?store=1");
-      else if (section === "installed") loadSkins();
+      else if (section === "installed" && force) loadSkins();
     }
     function run(promise, okKey, selectInstalled) {
       notice[1]("");
@@ -4937,6 +5064,7 @@ var deskPet = (() => {
     }
     function installedPanel() {
       const skin = byId.get(props.current);
+      const update = updates.find((item) => item.id === props.current);
       const local = skin?.builtin === false && !skin.fromStore && !skin.needsRepair;
       return h(
         "div",
@@ -5028,18 +5156,32 @@ var deskPet = (() => {
         })),
         skin && h(
           "section",
-          { className: "dp-detail" },
+          { className: "dp-detail dp-current", key: "detail-" + skin.id },
           h(
             "div",
-            { className: "dp-head" },
-            h("strong", null, (skinText(skin.name) || skin.id) + (skin.version ? " · v" + skin.version : "")),
-            skin.github && link("https://github.com/" + skin.github, t("skin.author", { author: skin.author || skin.github }))
+            { className: "dp-identity" },
+            h(
+              "div",
+              { className: "dp-head" },
+              h(
+                "div",
+                { className: "dp-name" },
+                h("strong", null, skinText(skin.name) || skin.id),
+                skin.version && h("span", { className: "dp-version" }, "v" + skin.version)
+              ),
+              update && action(t(update.repair ? "skin.reviewRepair" : "skin.reviewUpdate"), "review-update", () => {
+                resetStore("updates");
+                setQuery(skin.id);
+                show("store", false);
+              }),
+              skin.github && link("https://github.com/" + skin.github, t("skin.author", { author: skin.author || skin.github }))
+            ),
+            h("span", { className: "dp-note" }, skinText(skin.description)),
+            skin.minPluginVersion && h("span", { className: "dp-note" }, "DSH Desk Pet ≥ " + skin.minPluginVersion)
           ),
-          h("span", { className: "dp-note" }, skinText(skin.description)),
-          skin.minPluginVersion && h("span", { className: "dp-note" }, "DSH Desk Pet ≥ " + skin.minPluginVersion),
           h(
             "label",
-            { className: "dp-head" },
+            { className: "dp-head dp-profile" },
             h("span", { className: "dp-caption" }, t("profile.title")),
             h("select", {
               "data-action": "personality",
@@ -5071,6 +5213,103 @@ var deskPet = (() => {
         )
       );
     }
+    function storeCard(item) {
+      const id = item.id;
+      const existing = byId.get(id);
+      const updating = existing && item.update;
+      const favorite = favorites.includes(id);
+      const expanded = sheet === id;
+      const version = item.version && (updating && existing.version && !item.repair ? "v" + existing.version + " → v" + item.version : "v" + item.version);
+      const canReinstall = existing?.fromStore && !updating && !item.incompatible && item.version === existing.version;
+      const status2 = item.incompatible ? "v.incompatible" : existing && !updating ? !existing.fromStore ? "skin.idConflict" : existing.version === item.version ? "skin.current" : "skin.installed" : null;
+      const downloadLabel = snapshot.busy === id ? "skin.downloading" : !updating ? "skin.download" : item.repair ? "skin.repair" : "skin.update";
+      const resource = "caticat/dsh-desk-pet-skins/main/previews/" + id;
+      return h(
+        "div",
+        { key: id, className: "dp-listing", "data-catalog-skin": id },
+        h("div", { className: "dp-cover" }, preview(item, mountPath(item.preview))),
+        h(
+          "div",
+          { className: "dp-description" },
+          h(
+            "div",
+            { className: "dp-name" },
+            h("strong", null, skinText(item.name) || id),
+            version && h("span", { className: "dp-version" }, version)
+          ),
+          item.github && h(
+            "button",
+            { type: "button", "data-action": "view-author", onClick: () => {
+              resetStore();
+              setAuthor(item.github);
+            } },
+            t("skin.author", { author: item.author || item.github })
+          ),
+          h("span", { className: "dp-note" }, skinText(item.description))
+        ),
+        h("button", {
+          type: "button",
+          className: "dp-fav",
+          "data-action": "favorite",
+          "aria-label": t("skin.favorite") + " · " + skinText(item.name),
+          "aria-pressed": favorite,
+          onClick: () => writeSettings({ favorites: favorite ? favorites.filter((key) => key !== id) : [...favorites, id] })
+        }, favorite ? "★" : "☆"),
+        h(
+          "div",
+          { className: "dp-listing-actions" },
+          h("button", {
+            type: "button",
+            "data-action": "view-sheet",
+            "aria-expanded": expanded,
+            onClick: () => {
+              setSheetError(false);
+              setRoll(false);
+              setSheet(expanded ? "" : id);
+            }
+          }, t(expanded ? "preview.close" : "preview.all")),
+          status2 ? h("span", { className: "dp-note" }, t(status2)) : action(t(downloadLabel), "download-skin", () => run(downloadSkin(id, !existing), "skin.downloaded", !existing), id)
+        ),
+        h(
+          "details",
+          { className: "dp-store-info" },
+          h("summary", null, t("skin.more")),
+          item.minPluginVersion && h("span", { className: "dp-note" }, "DSH Desk Pet ≥ v" + item.minPluginVersion),
+          !!item.poseCount && h("span", { className: "dp-note" }, t("skin.count", item)),
+          item.tags?.length > 0 && h("span", { className: "dp-tags" }, item.tags.map((tag2) => "#" + tag2).join(" ")),
+          item.license && link("https://github.com/caticat/dsh-desk-pet-skins/tree/" + (item.revision || "main") + "/" + id, item.license),
+          canReinstall && action(t("v.reinstall"), "reinstall", () => run(downloadSkin(id, false), "v.done"), id)
+        ),
+        expanded && h(
+          "section",
+          { className: "dp-sheet" },
+          h(
+            "div",
+            { className: "dp-head" },
+            link("https://github.com/caticat/dsh-desk-pet-skins/blob/main/previews/" + id + "-16.png", t("skin.sheet")),
+            item.animatedPreview && h("button", { type: "button", onClick: () => {
+              setSheetError(false);
+              setRoll(!roll);
+            } }, t(roll ? "preview.pause" : "preview.play"))
+          ),
+          sheetError ? h(
+            "div",
+            { className: "dp-head", role: "status" },
+            t("skin.reloadFail"),
+            action(t("v.retry"), "retry-sheet", () => {
+              setRoll(false);
+              setSheetError(false);
+            })
+          ) : h("img", {
+            key: id + roll,
+            onError: () => setSheetError(true),
+            alt: t("preview.all"),
+            referrerPolicy: "no-referrer",
+            src: "https://raw.githubusercontent.com/" + resource + (roll ? "-poses.gif" : "-16.png")
+          })
+        )
+      );
+    }
     function storePanel() {
       return h(
         "div",
@@ -5084,18 +5323,18 @@ var deskPet = (() => {
           }) }, t("sub.cancel"))
         ),
         snapshot.retry && action(t("v.retry") + " · " + snapshot.retry.id, "retry-download", () => run(downloadSkin(snapshot.retry.id, snapshot.retry.activate), "skin.downloaded", snapshot.retry.activate)),
-        author && h("div", { className: "dp-head" }, link("https://github.com/" + author, "@" + author), action(t("skin.reset"), "clear-author", () => setAuthor(""))),
+        author && link("https://github.com/" + author, "@" + author),
         snapshot.offline ? h("span", { style: SECONDARY }, t("skin.cached")) : null,
         h(
           "div",
-          { style: { ...ROW, flexWrap: "wrap" } },
+          { className: "dp-search" },
           h("input", {
             type: "search",
             placeholder: t("skin.search"),
             "aria-label": t("skin.search"),
             "data-action": "store-search",
             value: query,
-            style: { ...NUM_INPUT, width: "auto", minWidth: 100, flex: 1 },
+            style: { ...NUM_INPUT, width: "auto", minWidth: 100, flex: "1 1 175px" },
             onChange: (event) => setQuery(event.target.value)
           }),
           h(
@@ -5114,109 +5353,21 @@ var deskPet = (() => {
             ))
           )
         ),
-        h("details", { className: "dp-community" }, h("summary", null, t("skin.advanced") + (tag || category !== "category" || order !== "featured" ? " •" : "")), h(
+        h("details", { className: "dp-community dp-filters" }, h("summary", null, t("skin.advanced") + (tag || category !== "category" || order !== "featured" ? " •" : "")), h(
           "div",
           { className: "dp-actions" },
           selector(t("skin.category"), ["category", ...categories], category, setCategory, (k) => t("skin." + k), "store-category"),
           selector(t("skin.filterTag"), ["", ...tags], tag, setTag, (k) => k || t("skin.filterTag"), "store-tag"),
           selector(t("skin.order"), ["featured", "byName", "newest"], order, setOrder, (k) => t("skin." + k), "store-order")
         )),
-        !visible.length && !busy && h(
+        (!visible.length && !busy || !!filtered) && h(
           "div",
-          { style: ROW, role: "status" },
-          t("skin.empty"),
-          (query || tag || category !== "category" || filter !== "all") && action(t("skin.reset"), "store-reset", () => {
-            setQuery("");
-            setFilter("all");
-            setTag("");
-            setCategory("category");
-          })
+          { className: "dp-head", role: "status" },
+          h("span", { className: "dp-note" }, !visible.length && !busy ? t("skin.empty") : ""),
+          !!filtered && action(t("skin.reset"), "store-reset", () => resetStore())
         ),
-        sheet && visible.find((s) => s.id === sheet)?.animatedPreview && h("button", { type: "button", onClick: () => setRoll(!roll) }, t(roll ? "preview.pause" : "preview.play")),
-        sheet && visible.some((s) => s.id === sheet) && h(
-          "section",
-          { className: "dp-detail" },
-          h(
-            "div",
-            { className: "dp-head" },
-            h("strong", null, skinText(catalog.find((s) => s.id === sheet).name)),
-            h("button", { type: "button", onClick: () => setSheet("") }, t("preview.close"))
-          ),
-          h("img", {
-            style: { width: "100%", height: "auto", borderRadius: 8 },
-            alt: t("preview.all"),
-            referrerPolicy: "no-referrer",
-            src: "https://raw.githubusercontent.com/caticat/dsh-desk-pet-skins/main/previews/" + sheet + (roll ? "-poses.gif" : "-16.png")
-          }),
-          link("https://github.com/caticat/dsh-desk-pet-skins/blob/main/previews/" + sheet + "-16.png", t("skin.sheet"))
-        ),
-        h("div", { className: "dp-cards" }, visible.map(function(item) {
-          var exists = byId.get(item.id);
-          var updating = exists && item.update;
-          return h(
-            "div",
-            {
-              key: item.id,
-              "data-catalog-skin": item.id,
-              className: "dp-card",
-              title: skinText(item.description)
-            },
-            h("button", {
-              type: "button",
-              className: "dp-fav",
-              "data-action": "favorite",
-              "aria-label": t("skin.favorite") + " · " + skinText(item.name),
-              "aria-pressed": favorites.includes(item.id),
-              onClick: () => writeSettings({ favorites: favorites.includes(item.id) ? favorites.filter((id) => id !== item.id) : [...favorites, item.id] })
-            }, favorites.includes(item.id) ? "★" : "☆"),
-            preview(item, mountPath(item.preview)),
-            h("span", { style: nameStyle }, skinText(item.name)),
-            item.github && h(
-              "button",
-              { type: "button", "data-action": "view-author", onClick: () => {
-                setAuthor(item.github);
-                setQuery("");
-                setTag("");
-                setCategory("category");
-                setFilter("all");
-              } },
-              t("skin.author", { author: item.author || item.github })
-            ),
-            h(
-              "details",
-              { className: "dp-store-info" },
-              h("summary", null, t("skin.more")),
-              h("span", { className: "dp-note" }, skinText(item.description)),
-              item.minPluginVersion && h("span", { className: "dp-note" }, "≥ v" + item.minPluginVersion),
-              !!item.poseCount && h("span", { className: "dp-note" }, t("skin.count", item)),
-              h("button", {
-                type: "button",
-                "data-action": "view-sheet",
-                "aria-pressed": sheet === item.id,
-                onClick: () => {
-                  setRoll(false);
-                  setSheet(sheet === item.id ? "" : item.id);
-                }
-              }, t(sheet === item.id ? "preview.close" : "preview.all")),
-              item.tags?.length > 0 && h("span", { className: "dp-tags" }, item.tags.map((tag2) => "#" + tag2).join(" ")),
-              item.license && link("https://github.com/caticat/dsh-desk-pet-skins/tree/" + (item.revision || "main") + "/" + item.id, item.license)
-            ),
-            exists?.fromStore && !updating && !item.incompatible && item.version === exists.version && action(t("v.reinstall"), "reinstall", () => run(downloadSkin(item.id, false), "v.done"), item.id),
-            item.version ? h(
-              "span",
-              { style: SECONDARY },
-              (updating && exists.version && !item.repair ? "v" + exists.version + " → " : "") + "v" + item.version
-            ) : null,
-            item.incompatible ? h("span", null, t("v.incompatible")) : exists && !updating ? h("span", { style: SECONDARY }, t(!exists.fromStore ? "skin.idConflict" : exists.version === item.version ? "skin.current" : "skin.installed")) : action(
-              snapshot.busy === item.id ? t("skin.downloading") : t(!updating ? "skin.download" : item.repair ? "skin.repair" : "skin.update"),
-              "download-skin",
-              function() {
-                run(downloadSkin(item.id, !exists), "skin.downloaded", !exists);
-              },
-              item.id
-            )
-          );
-        }))
+        visible.map(storeCard),
+        h("div", { className: "dp-panel" }, props.toggle("updateAlerts"))
       );
     }
     function importPanel() {
@@ -5304,36 +5455,55 @@ var deskPet = (() => {
       h(
         "div",
         { className: "dp-tabs", role: "group", "aria-label": t("skin.label") },
-        ["installed", "store", "import", "mine", "preferences"].map((key) => h(
+        h("button", {
+          type: "button",
+          "aria-pressed": inSkins,
+          "data-action": "tab-skins",
+          disabled: !!snapshot.busy,
+          onClick: () => {
+            if (!inSkins) show(lastSection.current, false);
+          }
+        }, glyph("skin"), t("skin.center")),
+        h("button", {
+          type: "button",
+          "aria-pressed": !inSkins,
+          "data-action": "tab-preferences",
+          disabled: !!snapshot.busy,
+          onClick: () => show("preferences", false)
+        }, glyph("display"), t("skin.preferences"))
+      ),
+      inSkins && h(
+        "div",
+        { className: "dp-sections", role: "group", "aria-label": t("skin.sections") },
+        ["installed", "store", "import", "mine"].map((key) => h(
           "button",
           {
             key,
             type: "button",
             "aria-pressed": key === tab[0],
             "data-action": "tab-" + key,
-            disabled: !!busy,
+            disabled: !!snapshot.busy,
             onClick: () => show(key, false)
           },
-          t("skin." + key) + (key === "store" && updates.length ? " (" + updates.length + ")" : "")
-        ))
+          t("skin." + key),
+          key === "store" && updates.length > 0 && h("span", { className: "dp-count" }, updates.length)
+        )),
+        ["installed", "store"].includes(tab[0]) && h("button", {
+          type: "button",
+          "data-action": "refresh-skins",
+          title: t("skin.refresh"),
+          "aria-label": t(snapshot.refreshing ? "skin.loading" : "skin.refresh"),
+          disabled: busy,
+          onClick: () => show(tab[0], true)
+        }, glyph("refresh"))
       ),
       settings.updateAlerts && tab[0] === "installed" && updates.length > 0 && action(t("v.new") + " · " + updates.length, "show-updates", () => {
-        setFilter("updates");
+        resetStore("updates");
         show("store", false);
       }),
-      tab[0] !== "preferences" && h(
-        "div",
-        { className: "dp-head" },
-        heading("skin", t(tab[0] === "installed" ? "skin.label" : "skin." + tab[0])),
-        tab[0] !== "import" && tab[0] !== "mine" && action(
-          t(snapshot.refreshing ? "skin.loading" : "skin.refresh"),
-          "refresh-skins",
-          () => show(tab[0], true)
-        )
-      ),
+      notice[0] && h("div", { className: "dp-feedback", role: "status" }, notice[0]),
       tab[0] === "preferences" ? null : tab[0] === "installed" ? installedPanel() : tab[0] === "store" ? storePanel() : tab[0] === "mine" ? h(Contributions, { t, catalog, installed, label: skinText, create: () => show("import", false) }) : importPanel(),
-      tab[0] !== "preferences" && snapshot.error ? h("span", { style: SECONDARY }, t("skin.offline")) : null,
-      notice[0] ? h("span", { role: "status", style: SECONDARY }, notice[0]) : null
+      tab[0] !== "preferences" && snapshot.error ? h("span", { style: SECONDARY }, t("skin.offline")) : null
     );
   }
   function makeSettingsSection(t, subscribeLocale) {
@@ -5447,7 +5617,7 @@ var deskPet = (() => {
           button2("retry-settings", "prefs.retry", () => writeSettings({}))
         ),
         snapshot.hide && button2("show-pet", "v.show", () => store.put({ hide: null })),
-        h(SkinPicker, { t, tab, tools, current: normalizeSkin(settings.skin) }),
+        h(SkinPicker, { t, tab, tools, toggle, current: normalizeSkin(settings.skin) }),
         tab[0] === "preferences" && h(
           "div",
           { className: "dp-settings-body" },
@@ -5548,7 +5718,7 @@ var deskPet = (() => {
             "details",
             { className: "dp-maker" },
             h("summary", null, t("v.advanced")),
-            ...["focusMode", "routines", "dayCycle", "quickMenu", "updateAlerts"].map((key) => toggle(key))
+            ...["focusMode", "routines", "dayCycle", "quickMenu"].map((key) => toggle(key))
           ),
           h(Maintenance, { t })
         )
@@ -5559,6 +5729,16 @@ var deskPet = (() => {
   // src/client/locale.js
   var NS = "dsh-desk-pet";
   var EN = {
+    "draft.saving": "Saving draft…",
+    "sub.activity": "Submission history",
+    "sub.prepare": "Submit a skin or update",
+    "sub.stale": "The selected release changed. Select the current release to continue.",
+    "v.openPanel": "Open pet panel",
+    "skin.reviewUpdate": "View update",
+    "skin.reviewRepair": "View repair",
+    "skin.center": "Skins",
+    "skin.sections": "Skin sections",
+    "skin.reloadFail": "Could not load the preview. Try again or open it on GitHub.",
     "prefs.retry": "Retry saving",
     "lines.undo": "Undo reset",
     "lines.limited": "Some text was omitted. Use up to 5 lines of 32 characters each. Emoji may count as two.",
@@ -5596,7 +5776,7 @@ var deskPet = (() => {
     "v.reinstall": "Reinstall",
     "v.incompatible": "Requires a newer plugin",
     "v.cancelled": "Download cancelled",
-    "v.advanced": "More interactions and updates",
+    "v.advanced": "More interactions",
     "v.hide10": "Hide for 10 minutes",
     "v.hide30": "Hide for 30 minutes",
     "v.session": "Hide until session changes",
@@ -5626,7 +5806,7 @@ var deskPet = (() => {
     "v.new": "Skin updates available",
     "draft.loading": "Loading draft…",
     "draft.saved": "Draft saved in this browser",
-    "draft.error": "Local storage unavailable. Export before leaving.",
+    "draft.error": "Draft storage unavailable. Export a ZIP before leaving.",
     "draft.clear": "Clear draft",
     "draft.sure": "Confirm clear",
     "bind.title": "Action mapping",
@@ -5887,6 +6067,16 @@ var deskPet = (() => {
     "section.title": "Desk Pet"
   };
   var ZH = {
+    "draft.saving": "正在保存草稿…",
+    "sub.activity": "投稿记录",
+    "sub.prepare": "新投稿与版本更新",
+    "sub.stale": "目标版本有变化，请重新选择最新版本。",
+    "v.openPanel": "打开桌宠面板",
+    "skin.reviewUpdate": "查看更新",
+    "skin.reviewRepair": "查看修复",
+    "skin.center": "皮肤中心",
+    "skin.sections": "皮肤功能",
+    "skin.reloadFail": "预览加载失败，可重试或在 GitHub 查看。",
     "prefs.retry": "重试保存",
     "lines.undo": "撤销重置",
     "lines.limited": "已截去超出限制的内容。最多 5 行，每行 32 字，部分表情占两字。",
@@ -5924,7 +6114,7 @@ var deskPet = (() => {
     "v.reinstall": "重新下载",
     "v.incompatible": "需要更新插件",
     "v.cancelled": "下载已取消",
-    "v.advanced": "更多互动与更新",
+    "v.advanced": "更多互动",
     "v.hide10": "隐藏 10 分钟",
     "v.hide30": "隐藏 30 分钟",
     "v.session": "隐藏至切换会话",
@@ -5954,7 +6144,7 @@ var deskPet = (() => {
     "v.new": "有可用皮肤更新",
     "draft.loading": "正在恢复草稿…",
     "draft.saved": "草稿已保存在当前浏览器",
-    "draft.error": "草稿无法保存，请在离开前导出。",
+    "draft.error": "当前无法保存草稿，请在离开前导出 ZIP。",
     "draft.clear": "清空草稿",
     "draft.sure": "确认清空",
     "bind.title": "动作映射",
