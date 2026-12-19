@@ -273,10 +273,10 @@ async function bundledSkins() {
     id: 'slime',
     name: { zh: '凝胶史莱姆（经典）', en: 'Gel Slime (Classic)' },
     description: {
-      zh: '16 种姿态，随上下文变色，查阅时翻书，执行时打开终端。',
-      en: '16 poses with context colours, a book and a terminal.',
+      zh: '19 种姿态，随上下文变色，查阅时翻书，执行时打开终端。',
+      en: '19 poses with context colours, a book and a terminal.',
     },
-    version: '2.0.0',
+    version: '2.1.0',
     motion:{sequences:{petted:{fps:4,repeat:['celebrating','petted','idle-full','petted']}}},
     builtin: true,
     source: 'code',
@@ -521,7 +521,7 @@ const jobs = new Map()
 const backupDir = id => path.join(USER_SKINS_DIR,'.backup-'+id)
 function compatible(m) {
   return m.minPluginVersion === undefined || (typeof m.minPluginVersion==='string' &&
-    !!semver.valid(m.minPluginVersion) && semver.lte(m.minPluginVersion,'2.0.0'))
+    !!semver.valid(m.minPluginVersion) && semver.lte(m.minPluginVersion,'2.1.0'))
 }
 async function diskSource(dir,id) {
   if (!(await fsp.lstat(dir)).isDirectory()) throw Error('Invalid skin directory')

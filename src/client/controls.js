@@ -1,3 +1,4 @@
+import { poseKeys } from '../../actions.js'
 import { React,h,services } from './runtime.js'
 import { store,writeSettings,readSettings,clampSize,useSnapshot } from './state.js'
 import { useSkins,skinMeta,manageSkin,importSkin } from './skins.js'
@@ -71,8 +72,8 @@ export function Maintenance({t}) {
       button(t('skin.cancel'),()=>setRestore(null))),
     msg && h('p',{role:'status'},t(msg)),
     h('h4',null,t('v.diagnostics')),
-    h('div',{className:'dp-note'},'DSH Desk Pet 2.0.0 · '+snap.settings.skin+' · '+(skin?.version||'—')+' · '+
-      (skin?.kind==='slime' ? 'SVG' : Object.keys(skin?.poses||{}).length+'/16')+' · '+(snap.activity||'idle')),
+    h('div',{className:'dp-note'},'DSH Desk Pet 2.1.0 · '+snap.settings.skin+' · '+(skin?.version||'—')+' · '+
+      (skin?.kind==='slime' ? 'SVG' : Object.keys(skin?.poses||{}).length+'/'+poseKeys.length)+' · '+(snap.activity||'idle')),
     h('div',{className:'dp-note'},t('skin.store')+' · '+ (skins.offline||skins.error?t('skin.cached'):skins.catalog.length)+' · '+
       t('notify.label')+' · '+(snap.notifyOffline || snap.notifyError ? t('notify.offline') : window.Notification?.permission || '—')),
     skin?.needsRepair && h('p',null,t('skin.damaged')))

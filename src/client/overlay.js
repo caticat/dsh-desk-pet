@@ -7,7 +7,7 @@ import { composerAnchor } from './anchor.js'
 import { behavior, normalizeSkin, clampSize, store, writeSettings, useSnapshot } from './state.js'
 import { perchOverhang, skinMeta, skinKindOf, useSkins } from './skins.js'
 import { clearAnchorIfMissing } from './sessions.js'
-import { REVEAL_PADDING, PHYSICS, usePhysics } from './physics.js'
+import { REVEAL_PADDING, PHYSICS, flightVisual, usePhysics } from './physics.js'
 import { nowMs, cueFor, usePetPose, prefersReducedMotion } from './motion.js'
 import { WhaleArt, PetArt } from './artwork.js'
 import { CSS } from './styles.js'
@@ -110,6 +110,7 @@ export function PetLayer() {
   var skinKind = skinKindOf(skin)
   var overhang = perchOverhang(skin, size)
   const animated = behavior(snapshot.settings, 'animations')
+  const physics = animated && snapshot.settings.physicsMotion && !prefersReducedMotion()
   const attentive = behavior(snapshot.settings, 'pointerReaction')
   var passThrough = snapshot.settings.passThrough
   var snapToSurface = snapshot.settings.snapToSurface
@@ -272,7 +273,7 @@ export function PetLayer() {
 
   usePhysics({
     size, skin, overhang, savedX, savedY, snapToSurface, anchor, settleTick,
-    positionRef, setPosition, flightRef, dragRef, anchorRef, preferredXRef, launchRef, petRef,
+    positionRef, setPosition, flightRef, dragRef, anchorRef, preferredXRef, launchRef, enabled:physics,
   })
 
   // Ctrl is a modifier, never a toggle: a lost keyup, a window blur or a
@@ -390,13 +391,14 @@ export function PetLayer() {
     event.preventDefault()
     event.stopPropagation()
     // A new interaction cancels any flight in progress.
+    const recaptured = !!flightRef.current
     flightRef.current = null
     dragRef.current = {
       pointerId: event.pointerId,
       startX: event.clientX, startY: event.clientY,
       offsetX: event.clientX - point.x,
       offsetY: event.clientY - point.y,
-      moved: false,
+      moved: recaptured,
       // Recent samples, used to derive the throw velocity on release.
       samples: [{ t: nowMs(), x: point.x, y: point.y }],
     }
@@ -433,9 +435,9 @@ export function PetLayer() {
     // Pendulum sway: dragging right swings the dangling body to the left
     // (positive rotation around the top-of-head pivot), then relaxes back
     // to 0 once the pointer pauses.
-    if (prevSample) {
+    if (prevSample && physics) {
       var dx = next.x - prevSample.x
-      var targetDeg = Math.max(-18, Math.min(18, dx * 1.1))
+      var targetDeg = Math.max(-18, Math.min(18, dx * 16 / Math.max(8,time-prevSample.t)))
       var blended = Math.round((swayRef.current * 0.45 + targetDeg * 0.55) * 10) / 10
       if (blended !== swayRef.current) {
         swayRef.current = blended
@@ -537,7 +539,11 @@ export function PetLayer() {
   }
 
   var level = snapshot.level || 'calm'
-  const { pose, pastime } = usePetPose(snapshot, dragging && dragRef.current.moved, petRef,inactive)
+  const flight = physics && flightRef.current ? flightVisual(flightRef.current,skin,overhang,size) : null
+  const carrying = dragging && dragRef.current.moved
+  const state = usePetPose(snapshot, carrying || !!flight, petRef,inactive)
+  const pose = flight ? flight.pose : state.pose
+  const pastime = state.pastime
   const frame = useSequence(skinMeta(skin),pose,snapshot,animated && !inactive && !prefersReducedMotion())
   const previousPose = React.useRef(null)
   React.useEffect(() => {
@@ -548,7 +554,7 @@ export function PetLayer() {
       for (const animation of node?.getAnimations?.() || []) animation.cancel()
       return
     }
-    if (!old || old === pose || dragging || !node?.animate || prefersReducedMotion()) return
+    if (flight || old === 'landing' || !old || old === pose || dragging || !node?.animate || prefersReducedMotion()) return
     const animation = node.animate([
       { scale: '1', transformOrigin: '50% 94%' },
       { scale: '1.025 .965', transformOrigin: '50% 94%', offset: .32 },
@@ -593,7 +599,7 @@ export function PetLayer() {
         'data-pet-frame': frame || pose,
         'data-pet-flipped': flipped ? 'true' : 'false',
         'data-pet-animated': animated ? 'true' : 'false',
-        'data-pet-attentive': attentive && !pastime && !dragging && pose === 'idle-calm' ? 'true' : 'false',
+        'data-pet-attentive': attentive && !pastime && !flight && !dragging && pose === 'idle-calm' ? 'true' : 'false',
         'data-pet-hidden': hidden ? 'true' : 'false',
         'aria-hidden': 'true',
         style: {
@@ -607,12 +613,13 @@ export function PetLayer() {
           transform: position
             ? 'translate3d(' + position.x + 'px,' + position.y + 'px,0)'
             : 'translate3d(-9999px,-9999px,0)',
-          transition: dragging ? 'none' : 'transform 140ms ease-out',
+          transition: dragging || flight || !physics ? 'none' : 'transform 140ms ease-out',
           pointerEvents: interactive ? 'auto' : 'none',
           cursor: dragging ? 'grabbing' : 'grab',
           visibility: position ? 'visible' : 'hidden',
           opacity: hidden ? 0 : 1,
         },
+        'data-pet-physics':physics?'true':'false',
         'data-pet-paused':inactive?'true':'false',
         onContextMenu:event=>{
           if(!snapshot.settings.quickMenu || !interactive)return
@@ -628,13 +635,13 @@ export function PetLayer() {
       h(
         'div',
         {
-          className: dragging ? 'dsh-desk-pet__sway' : 'dsh-desk-pet__float',
+          className: dragging || flight ? 'dsh-desk-pet__sway' : 'dsh-desk-pet__float',
           style: {
             width: '100%',
             height: '100%',
-            transformOrigin: '50% 8%',
-            transform: dragging && animated ? 'rotate(' + swayDeg + 'deg)' : undefined,
-            transition: dragging ? 'transform 90ms ease-out' : undefined,
+            transformOrigin: flight?.origin || '50% 8%',
+            transform: flight ? flight.transform : dragging && physics ? 'rotate(' + swayDeg + 'deg)' : undefined,
+            transition: dragging && physics ? 'transform 90ms ease-out' : undefined,
           },
         },
         skinKind === 'layers'
@@ -653,7 +660,7 @@ export function PetLayer() {
             )
           : h(PetArt, { level: level, size: size, pose: frame || pose })
       ),
-      position && behavior(snapshot.settings, 'chatter') && h(Speech, {
+      position && !flight && behavior(snapshot.settings, 'chatter') && h(Speech, {
         key: skin + ':' + snapshot.sessionId, skin: skinMeta(skin), sample: snapshot.speechTest,
         event: pastime || (['celebrating', 'error', 'petted', 'waiting'].includes(pose) ? pose : null),
         idle: !!pastime, token: snapshot.reaction, dragging, running: snapshot.running,

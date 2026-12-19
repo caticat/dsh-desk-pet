@@ -1,5 +1,5 @@
 import { React } from './runtime.js'
-import { nowMs, prefersReducedMotion, accent } from './motion.js'
+import { nowMs, prefersReducedMotion } from './motion.js'
 
 // Where the pet stands on the composer card.
 //
@@ -86,18 +86,38 @@ export var PHYSICS = {
   throwScale: 0.42,
 }
 
+// Airborne visuals follow velocity. Contact starts a damped squash at the
+// sitting line, even when the first rebound is still travelling upwards.
+export function flightVisual(flight, skin, overhang, size) {
+  const gel = skin === 'slime'
+  const strength = gel ? 1.9 : skin === 'sakiko' ? .65 : skin === 'whale-hoodie' ? .87 : 1
+  const speed = Math.min(1,Math.abs(flight.vy)/950)
+  const lean = Math.max(-1, Math.min(1,flight.vx/1050))
+  const age = flight.contactAge
+  const grounded = age !== undefined
+  const pose = grounded ? 'landing' : flight.vy < 0 ? 'rising' : 'falling'
+  const compression = grounded ? flight.impact * Math.exp(-age/85) * Math.cos(age/39) : 0
+  const stretch = strength * (grounded ? -.12*compression : speed*(flight.vy < 0 ? .037 : .071))
+  const angle = grounded ? 3*lean*compression : (lean*12 + (flight.vy < 0 ? 3 : -3)*speed) * (gel ? .55 : strength)
+  return {
+    pose,
+    origin: grounded ? '50% '+(gel ? 90 : 100-100*overhang/size)+'%' : '50% 52%',
+    transform: 'rotate('+angle.toFixed(2)+'deg) scale('+(1-stretch*.72).toFixed(3)+','+(1+stretch).toFixed(3)+')',
+  }
+}
+
 export function usePhysics({
   size, skin, overhang, savedX, savedY, snapToSurface, anchor, settleTick,
-  positionRef, setPosition, flightRef, dragRef, anchorRef, preferredXRef, launchRef, petRef,
+  positionRef, setPosition, flightRef, dragRef, anchorRef, preferredXRef, launchRef, enabled,
 }) {
   React.useEffect(function () {
     var frame = 0
     var disposed = false
 
-    function apply(next) {
+    function apply(next, force) {
       if (disposed || !next) return
       var prev = positionRef.current
-      if (prev && prev.x === next.x && prev.y === next.y) return
+      if (!force && prev && prev.x === next.x && prev.y === next.y) return
       positionRef.current = next
       setPosition(next)
     }
@@ -111,6 +131,7 @@ export function usePhysics({
 
       var last = nowMs()
       var step = function () {
+        frame = 0
         if (disposed) return
         flight = flightRef.current
         if (!flight) return
@@ -130,7 +151,7 @@ export function usePhysics({
         var contactY = floorY
         if (surface) {
           var target = surface.top - size + overhang
-          if (target >= 0 && target < floorY) contactY = target
+          contactY = Math.max(8, Math.min(floorY, target))
         }
 
         // Horizontal bounds. With a surface, the pet may only travel along it:
@@ -151,8 +172,19 @@ export function usePhysics({
           flight.vx = -Math.abs(flight.vx) * PHYSICS.friction
         }
 
-        if (flight.y >= contactY) {
-          flight.y = contactY
+        if (flight.contactAge !== undefined) {
+          if (contactY > flight.surfaceY + 8) flight.contactAge = undefined
+          else flight.contactAge += dt * 1000
+        }
+        flight.surfaceY = contactY
+        flight.y = Math.min(flight.y, contactY)
+        // Launching from below the card must not count as a hard collision.
+        if (flight.y >= contactY && flight.vy >= 0) {
+          if (flight.contactAge === undefined) {
+            flight.contactAge = 0
+            flight.impact = Math.min(1, flight.vy / 950)
+          }
+          if (flight.vy * PHYSICS.restitution < PHYSICS.sleepSpeed) flight.vy = 0
           if (Math.abs(flight.vy) > PHYSICS.sleepSpeed) {
             flight.vy = -Math.abs(flight.vy) * PHYSICS.restitution
             flight.vx *= PHYSICS.friction
@@ -168,26 +200,25 @@ export function usePhysics({
           flight.vy = Math.abs(flight.vy) * PHYSICS.restitution
         }
 
-        apply({ x: flight.x, y: flight.y })
-
         var resting =
           flight.y >= contactY - 0.5 &&
           Math.abs(flight.vy) < PHYSICS.sleepSpeed &&
           Math.abs(flight.vx) < PHYSICS.sleepSpeed
 
-        if (resting) {
+        if (resting && flight.contactAge !== undefined &&
+            (flight.impact < .13 || flight.contactAge >= 160 + flight.impact*120)) {
           // Snap exactly onto the surface: a resting pet must not sit a fraction
           // of a pixel above or beside its stand, which would show as a seam.
           flight.y = contactY
           flight.x = Math.min(Math.max(minX, flight.x), maxX)
-          apply({ x: flight.x, y: flight.y })
           // Remember where it came to rest so a later re-placement keeps the
           // column the user threw it into.
           preferredXRef.current = flight.x + size / 2
           flightRef.current = null
-          accent(petRef, 'land')
+          apply({ x: flight.x, y: flight.y },true)
           return
         }
+        apply({ x: flight.x, y: flight.y },true)
         frame = window.requestAnimationFrame(step)
       }
       frame = window.requestAnimationFrame(step)
@@ -237,7 +268,7 @@ export function usePhysics({
     // both for a throw and for the settle after a drop.
     function launch(vx, vy) {
       var from = positionRef.current
-      if (!from || prefersReducedMotion()) {
+      if (!from || !enabled || prefersReducedMotion()) {
         // Reduced motion: place it directly, no bounce.
         flightRef.current = null
         place()
@@ -275,7 +306,10 @@ export function usePhysics({
 
     // A changed anchor or skin cancels the old RAF. Resume an in-flight
     // throw against the new geometry rather than stranding it mid-air.
-    if (flightRef.current) fly()
+    if (!enabled && flightRef.current) {
+      flightRef.current = null
+      place()
+    } else if (flightRef.current) fly()
     else place()
 
     // Scrolling moves the surfaces under the pet; observe the scroll
@@ -290,5 +324,5 @@ export function usePhysics({
       window.removeEventListener('scroll', schedule, true)
       if (frame) window.cancelAnimationFrame(frame)
     }
-  }, [size, skin, overhang, savedX, savedY, snapToSurface, anchor, settleTick])
+  }, [size, skin, overhang, savedX, savedY, snapToSurface, anchor, settleTick, enabled])
 }

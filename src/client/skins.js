@@ -21,8 +21,8 @@ export var BUILTIN_SKINS = [
     overhang: 0.18,
     name: { zh: '像素大肥鱼', en: 'Pixel Whale Maid' },
     description: {
-      zh: '女仆装大肥鱼，16 种姿态，支持读书、敲电脑、打盹和摸头。',
-      en: 'Maid outfit pixel whale with 16 animated poses (ahoge, blink, sparkles)',
+      zh: '女仆装大肥鱼，19 种姿态，支持读书、敲电脑、打盹和摸头。',
+      en: 'Maid outfit pixel whale with 19 animated poses (ahoge, blink, sparkles)',
     },
   },
   {
@@ -32,8 +32,8 @@ export var BUILTIN_SKINS = [
     overhang: 0,
     name: { zh: '凝胶史莱姆（经典）', en: 'Gel Slime (Classic)' },
     description: {
-      zh: '16 种姿态，随上下文变色，查阅时翻书，执行时打开终端。',
-      en: '16 poses with context colours, a book and a terminal.',
+      zh: '19 种姿态，随上下文变色，查阅时翻书，执行时打开终端。',
+      en: '19 poses with context colours, a book and a terminal.',
     },
   },
 ]

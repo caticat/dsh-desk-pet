@@ -68,7 +68,7 @@ try {
   const initial = await call('')
   for (const id of ['whale', 'whale-hoodie']) {
     const skin = initial.skins.find(s => s.id === id)
-    assert.equal(Object.keys(skin.poses).length, 16)
+    assert.equal(Object.keys(skin.poses).length, 19)
     for (const pose of Object.values(skin.poses)) {
       for (const src of Object.values(pose)) assert(src.endsWith('?v=' + skin.version))
     }
@@ -84,7 +84,7 @@ try {
   })
   const template = (await call('/import', sample, 'application/zip')).skin
   assert.equal(template.id, 'my-pet')
-  assert.equal(Object.keys(template.poses).length,16)
+  assert.equal(Object.keys(template.poses).length, 19)
   assert.equal(template.motion.bindings.compacting,'reading')
   assert.deepEqual(template.motion.sequences.reading.start,['thinking'])
   assert.equal(template.minPluginVersion,'2.0.0')

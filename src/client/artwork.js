@@ -20,7 +20,12 @@ function WorkingFx(props) {
   // Grabbed is a reaction, not a reading: it gets its own startled sparks so
   // a throw does not reuse the calm decoration.
   if (pose === 'sleeping' || pose === 'reading' || pose === 'compacting') return null
-  if (pose === 'petted') {
+  if (pose === 'landing') return null
+  if (pose === 'rising' || pose === 'falling') {
+    shapes.push(h('path', { key:'air', fill:'#89b8ef', stroke:'#fff', strokeWidth:.6,
+      transform:pose === 'rising' ? 'translate(0 100) scale(1 -1)' : undefined,
+      d:'M10 12 Q14 38 10 39 Q7 38 10 12 M16 22 Q19 38 16 38 Z M89 5 Q93 30 89 31 Q86 30 89 5 M95 21 Q97 34 94 35 Z' }))
+  } else if (pose === 'petted') {
     shapes.push(h('path', { key: 'heart', className: 'dsh-desk-pet__fx-spark',
       d: 'M81 23 C67 14 77 8 81 14 C85 8 95 14 81 23', fill: '#ff8199', stroke: '#fff', strokeWidth: 1 }))
   } else if (pose === 'grabbed') {
@@ -259,6 +264,8 @@ function gelProp(pose) {
     case 'error': return path('M36 56 Q24 73 35 73 Q45 73 36 56 M64 56 Q53 73 65 73 Q76 73 64 56', '#8adfff', '#3075bd')
     case 'thinking': return path('M69 17 C69 4 90 5 86 17 Q85 21 78 24 V27 M78 33 V34', null, '#6653b3')
     case 'waiting': return path('M77 8 V24 M77 31 V33', null, '#c07111')
+    case 'falling': return path('M16 12 V33 M10 22 V36 M84 11 V30 M90 21 V34', null, '#89b8ef')
+    case 'rising': return path('M16 88 V67 M10 78 V64 M84 89 V70 M90 79 V66', null, '#89b8ef')
     case 'grabbed': return path('M16 31 L8 24 M23 24 L19 13 M84 31 L92 24 M77 24 L81 13', null, '#e88423')
     case 'working-calm':
     case 'working-stressed':
@@ -335,7 +342,7 @@ export function PetArt(props) {
       )
     ),
     // Contact shadow: grounds the blob on whatever it stands on.
-    h('ellipse', { className: 'dsh-desk-pet__shadow', cx: 50, cy: 90, rx: 24, ry: 3.2, fill: '#000000', opacity: 0.14 }),
+    !['grabbed','rising','falling'].includes(pose) && h('ellipse', { className: 'dsh-desk-pet__shadow', cx: 50, cy: 90, rx: 24, ry: 3.2, fill: '#000000', opacity: 0.14 }),
     h('path', {
       className: 'dsh-desk-pet__blob',
       d: BODY_PATH,

@@ -247,6 +247,7 @@ var deskPet = (() => {
     var next = {
       ...behaviorDefaults,
       schema: 2,
+      physicsMotion: true,
       focusMode: false,
       routines: true,
       dayCycle: false,
@@ -272,7 +273,7 @@ var deskPet = (() => {
       if (!raw) return next;
       var parsed = JSON.parse(raw);
       if (!parsed || typeof parsed !== "object") return next;
-      for (const key of ["focusMode", "routines", "dayCycle", "quickMenu", "updateAlerts"]) if (typeof parsed[key] === "boolean") next[key] = parsed[key];
+      for (const key of ["physicsMotion", "focusMode", "routines", "dayCycle", "quickMenu", "updateAlerts"]) if (typeof parsed[key] === "boolean") next[key] = parsed[key];
       if (Array.isArray(parsed.favorites)) next.favorites = parsed.favorites.filter((id) => typeof id === "string" && SKIN_ID_RE.test(id));
       if (typeof parsed.contributor === "string" && /^[a-z0-9-]{1,39}$/i.test(parsed.contributor)) next.contributor = parsed.contributor;
       for (const [id, value] of Object.entries(parsed.defaultActions || {})) {
@@ -424,7 +425,10 @@ var deskPet = (() => {
     compacting: { zh: "整理记忆", en: "Compact", priority: 60, fallback: "thinking" },
     celebrating: { zh: "完成", en: "Done", priority: 70, fallback: "idle-full", duration: 3e3, outcome: "completed" },
     error: { zh: "出错", en: "Error", priority: 80, fallback: "idle-anxious", duration: 5e3, outcome: "error" },
-    petted: { zh: "摸头", en: "Pat", priority: 50, fallback: "idle-calm", duration: 1500 }
+    petted: { zh: "摸头", en: "Pat", priority: 50, fallback: "idle-calm", duration: 1500 },
+    rising: { zh: "上升", en: "Rising", priority: 99, fallback: "grabbed" },
+    falling: { zh: "下落", en: "Falling", priority: 99, fallback: "grabbed" },
+    landing: { zh: "着陆", en: "Landing", priority: 99, fallback: "idle-calm" }
   };
   var poseKeys = Object.keys(actions);
   var required = poseKeys.filter((key) => !actions[key].fallback);
@@ -523,8 +527,8 @@ var deskPet = (() => {
       overhang: 0.18,
       name: { zh: "像素大肥鱼", en: "Pixel Whale Maid" },
       description: {
-        zh: "女仆装大肥鱼，16 种姿态，支持读书、敲电脑、打盹和摸头。",
-        en: "Maid outfit pixel whale with 16 animated poses (ahoge, blink, sparkles)"
+        zh: "女仆装大肥鱼，19 种姿态，支持读书、敲电脑、打盹和摸头。",
+        en: "Maid outfit pixel whale with 19 animated poses (ahoge, blink, sparkles)"
       }
     },
     {
@@ -534,8 +538,8 @@ var deskPet = (() => {
       overhang: 0,
       name: { zh: "凝胶史莱姆（经典）", en: "Gel Slime (Classic)" },
       description: {
-        zh: "16 种姿态，随上下文变色，查阅时翻书，执行时打开终端。",
-        en: "16 poses with context colours, a book and a terminal."
+        zh: "19 种姿态，随上下文变色，查阅时翻书，执行时打开终端。",
+        en: "19 poses with context colours, a book and a terminal."
       }
     }
   ];
@@ -1054,7 +1058,6 @@ var deskPet = (() => {
     if (!node || !node.animate || !behavior(store.get().settings, "animations") || prefersReducedMotion()) return;
     var frames = {
       wake: [{ translate: "0 0" }, { translate: "0 -7%" }, { translate: "0 0" }],
-      land: [{ scale: "1" }, { scale: "1.08 .9" }, { scale: ".98 1.03" }, { scale: "1" }],
       relief: [{ rotate: "0deg" }, { rotate: "-5deg" }, { rotate: "2deg" }, { rotate: "0deg" }],
       stretch: [
         { transformOrigin: "50% 96%", scale: "1" },
@@ -1769,7 +1772,7 @@ var deskPet = (() => {
       ),
       msg && h("p", { role: "status" }, t(msg)),
       h("h4", null, t("v.diagnostics")),
-      h("div", { className: "dp-note" }, "DSH Desk Pet 2.0.0 · " + snap.settings.skin + " · " + (skin?.version || "—") + " · " + (skin?.kind === "slime" ? "SVG" : Object.keys(skin?.poses || {}).length + "/16") + " · " + (snap.activity || "idle")),
+      h("div", { className: "dp-note" }, "DSH Desk Pet 2.1.0 · " + snap.settings.skin + " · " + (skin?.version || "—") + " · " + (skin?.kind === "slime" ? "SVG" : Object.keys(skin?.poses || {}).length + "/" + poseKeys.length) + " · " + (snap.activity || "idle")),
       h("div", { className: "dp-note" }, t("skin.store") + " · " + (skins.offline || skins.error ? t("skin.cached") : skins.catalog.length) + " · " + t("notify.label") + " · " + (snap.notifyOffline || snap.notifyError ? t("notify.offline") : window.Notification?.permission || "—")),
       skin?.needsRepair && h("p", null, t("skin.damaged"))
     );
@@ -2046,6 +2049,23 @@ var deskPet = (() => {
     // comfortable flight across the composer.
     throwScale: 0.42
   };
+  function flightVisual(flight, skin, overhang, size) {
+    const gel = skin === "slime";
+    const strength = gel ? 1.9 : skin === "sakiko" ? 0.65 : skin === "whale-hoodie" ? 0.87 : 1;
+    const speed = Math.min(1, Math.abs(flight.vy) / 950);
+    const lean = Math.max(-1, Math.min(1, flight.vx / 1050));
+    const age = flight.contactAge;
+    const grounded = age !== void 0;
+    const pose = grounded ? "landing" : flight.vy < 0 ? "rising" : "falling";
+    const compression = grounded ? flight.impact * Math.exp(-age / 85) * Math.cos(age / 39) : 0;
+    const stretch = strength * (grounded ? -0.12 * compression : speed * (flight.vy < 0 ? 0.037 : 0.071));
+    const angle = grounded ? 3 * lean * compression : (lean * 12 + (flight.vy < 0 ? 3 : -3) * speed) * (gel ? 0.55 : strength);
+    return {
+      pose,
+      origin: grounded ? "50% " + (gel ? 90 : 100 - 100 * overhang / size) + "%" : "50% 52%",
+      transform: "rotate(" + angle.toFixed(2) + "deg) scale(" + (1 - stretch * 0.72).toFixed(3) + "," + (1 + stretch).toFixed(3) + ")"
+    };
+  }
   function usePhysics({
     size,
     skin,
@@ -2062,15 +2082,15 @@ var deskPet = (() => {
     anchorRef,
     preferredXRef,
     launchRef,
-    petRef
+    enabled
   }) {
     React.useEffect(function() {
       var frame = 0;
       var disposed = false;
-      function apply(next) {
+      function apply(next, force) {
         if (disposed || !next) return;
         var prev = positionRef.current;
-        if (prev && prev.x === next.x && prev.y === next.y) return;
+        if (!force && prev && prev.x === next.x && prev.y === next.y) return;
         positionRef.current = next;
         setPosition(next);
       }
@@ -2080,6 +2100,7 @@ var deskPet = (() => {
         if (!flight) return;
         var last = nowMs();
         var step = function() {
+          frame = 0;
           if (disposed) return;
           flight = flightRef.current;
           if (!flight) return;
@@ -2095,7 +2116,7 @@ var deskPet = (() => {
           var contactY = floorY;
           if (surface) {
             var target = surface.top - size + overhang;
-            if (target >= 0 && target < floorY) contactY = target;
+            contactY = Math.max(8, Math.min(floorY, target));
           }
           var minX = 8;
           var maxX = Math.max(8, window.innerWidth - size - 8);
@@ -2110,8 +2131,18 @@ var deskPet = (() => {
             flight.x = maxX;
             flight.vx = -Math.abs(flight.vx) * PHYSICS.friction;
           }
-          if (flight.y >= contactY) {
-            flight.y = contactY;
+          if (flight.contactAge !== void 0) {
+            if (contactY > flight.surfaceY + 8) flight.contactAge = void 0;
+            else flight.contactAge += dt * 1e3;
+          }
+          flight.surfaceY = contactY;
+          flight.y = Math.min(flight.y, contactY);
+          if (flight.y >= contactY && flight.vy >= 0) {
+            if (flight.contactAge === void 0) {
+              flight.contactAge = 0;
+              flight.impact = Math.min(1, flight.vy / 950);
+            }
+            if (flight.vy * PHYSICS.restitution < PHYSICS.sleepSpeed) flight.vy = 0;
             if (Math.abs(flight.vy) > PHYSICS.sleepSpeed) {
               flight.vy = -Math.abs(flight.vy) * PHYSICS.restitution;
               flight.vx *= PHYSICS.friction;
@@ -2125,17 +2156,16 @@ var deskPet = (() => {
             flight.y = 8;
             flight.vy = Math.abs(flight.vy) * PHYSICS.restitution;
           }
-          apply({ x: flight.x, y: flight.y });
           var resting = flight.y >= contactY - 0.5 && Math.abs(flight.vy) < PHYSICS.sleepSpeed && Math.abs(flight.vx) < PHYSICS.sleepSpeed;
-          if (resting) {
+          if (resting && flight.contactAge !== void 0 && (flight.impact < 0.13 || flight.contactAge >= 160 + flight.impact * 120)) {
             flight.y = contactY;
             flight.x = Math.min(Math.max(minX, flight.x), maxX);
-            apply({ x: flight.x, y: flight.y });
             preferredXRef.current = flight.x + size / 2;
             flightRef.current = null;
-            accent(petRef, "land");
+            apply({ x: flight.x, y: flight.y }, true);
             return;
           }
+          apply({ x: flight.x, y: flight.y }, true);
           frame = window.requestAnimationFrame(step);
         };
         frame = window.requestAnimationFrame(step);
@@ -2163,7 +2193,7 @@ var deskPet = (() => {
       }
       function launch(vx, vy) {
         var from = positionRef.current;
-        if (!from || prefersReducedMotion()) {
+        if (!from || !enabled || prefersReducedMotion()) {
           flightRef.current = null;
           place();
           return;
@@ -2191,7 +2221,10 @@ var deskPet = (() => {
           place();
         });
       }
-      if (flightRef.current) fly();
+      if (!enabled && flightRef.current) {
+        flightRef.current = null;
+        place();
+      } else if (flightRef.current) fly();
       else place();
       window.addEventListener("resize", schedule);
       window.addEventListener("scroll", schedule, true);
@@ -2201,7 +2234,7 @@ var deskPet = (() => {
         window.removeEventListener("scroll", schedule, true);
         if (frame) window.cancelAnimationFrame(frame);
       };
-    }, [size, skin, overhang, savedX, savedY, snapToSurface, anchor, settleTick]);
+    }, [size, skin, overhang, savedX, savedY, snapToSurface, anchor, settleTick, enabled]);
   }
 
   // src/client/artwork.js
@@ -2212,7 +2245,17 @@ var deskPet = (() => {
     if (pose === "error") level = "anxious";
     var shapes = [];
     if (pose === "sleeping" || pose === "reading" || pose === "compacting") return null;
-    if (pose === "petted") {
+    if (pose === "landing") return null;
+    if (pose === "rising" || pose === "falling") {
+      shapes.push(h("path", {
+        key: "air",
+        fill: "#89b8ef",
+        stroke: "#fff",
+        strokeWidth: 0.6,
+        transform: pose === "rising" ? "translate(0 100) scale(1 -1)" : void 0,
+        d: "M10 12 Q14 38 10 39 Q7 38 10 12 M16 22 Q19 38 16 38 Z M89 5 Q93 30 89 31 Q86 30 89 5 M95 21 Q97 34 94 35 Z"
+      }));
+    } else if (pose === "petted") {
       shapes.push(h("path", {
         key: "heart",
         className: "dsh-desk-pet__fx-spark",
@@ -2463,6 +2506,10 @@ var deskPet = (() => {
         return path("M69 17 C69 4 90 5 86 17 Q85 21 78 24 V27 M78 33 V34", null, "#6653b3");
       case "waiting":
         return path("M77 8 V24 M77 31 V33", null, "#c07111");
+      case "falling":
+        return path("M16 12 V33 M10 22 V36 M84 11 V30 M90 21 V34", null, "#89b8ef");
+      case "rising":
+        return path("M16 88 V67 M10 78 V64 M84 89 V70 M90 79 V66", null, "#89b8ef");
       case "grabbed":
         return path("M16 31 L8 24 M23 24 L19 13 M84 31 L92 24 M77 24 L81 13", null, "#e88423");
       case "working-calm":
@@ -2539,7 +2586,7 @@ var deskPet = (() => {
         )
       ),
       // Contact shadow: grounds the blob on whatever it stands on.
-      h("ellipse", { className: "dsh-desk-pet__shadow", cx: 50, cy: 90, rx: 24, ry: 3.2, fill: "#000000", opacity: 0.14 }),
+      !["grabbed", "rising", "falling"].includes(pose) && h("ellipse", { className: "dsh-desk-pet__shadow", cx: 50, cy: 90, rx: 24, ry: 3.2, fill: "#000000", opacity: 0.14 }),
       h("path", {
         className: "dsh-desk-pet__blob",
         d: BODY_PATH,
@@ -2612,6 +2659,16 @@ var deskPet = (() => {
 
   // src/client/styles.js
   var CSS = [
+    '[data-pet-physics="false"][data-pet-pose="grabbed"] .dsh-desk-pet__sprite-box{animation:none!important}',
+    "@media (prefers-reduced-motion:no-preference){",
+    '[data-flight-preview="rising"]{animation:dsh-rise 1.2s ease-in-out infinite}',
+    '[data-flight-preview="falling"]{animation:dsh-fall 1.2s ease-in-out infinite}',
+    '[data-flight-preview="landing"]{transform-origin:50% 90%;animation:dsh-touch 1.4s ease-out infinite}',
+    '[data-flight-preview][data-pet-paused="true"]{animation-play-state:paused}',
+    "@keyframes dsh-rise{55%{transform:translateY(-7%) rotate(8deg) scale(.97,1.04)}}",
+    "@keyframes dsh-fall{55%{transform:translateY(7%) rotate(-6deg) scale(.95,1.07)}}",
+    "@keyframes dsh-touch{12%{transform:scale(1.08,.88)}23%{transform:scale(.98,1.03)}38%{transform:none}}",
+    "}",
     '[data-pet-paused="true"] *{animation-play-state:paused!important}',
     '[data-pet-animated="false"] *{animation:none!important;transition:none!important}',
     "@keyframes dsh-strip{from{transform:translateX(0)}to{transform:translateX(-100%)}}",
@@ -2759,6 +2816,7 @@ var deskPet = (() => {
     var skinKind = skinKindOf(skin);
     var overhang = perchOverhang(skin, size);
     const animated = behavior(snapshot.settings, "animations");
+    const physics = animated && snapshot.settings.physicsMotion && !prefersReducedMotion();
     const attentive = behavior(snapshot.settings, "pointerReaction");
     var passThrough = snapshot.settings.passThrough;
     var snapToSurface = snapshot.settings.snapToSurface;
@@ -2895,7 +2953,7 @@ var deskPet = (() => {
       anchorRef,
       preferredXRef,
       launchRef,
-      petRef
+      enabled: physics
     });
     React.useEffect(function() {
       function press(event) {
@@ -2993,6 +3051,7 @@ var deskPet = (() => {
       if (!point2) return;
       event.preventDefault();
       event.stopPropagation();
+      const recaptured = !!flightRef.current;
       flightRef.current = null;
       dragRef.current = {
         pointerId: event.pointerId,
@@ -3000,7 +3059,7 @@ var deskPet = (() => {
         startY: event.clientY,
         offsetX: event.clientX - point2.x,
         offsetY: event.clientY - point2.y,
-        moved: false,
+        moved: recaptured,
         // Recent samples, used to derive the throw velocity on release.
         samples: [{ t: nowMs(), x: point2.x, y: point2.y }]
       };
@@ -3030,9 +3089,9 @@ var deskPet = (() => {
       while (drag.samples.length > 2 && time - drag.samples[0].t > PHYSICS.throwWindowMs) {
         drag.samples.shift();
       }
-      if (prevSample) {
+      if (prevSample && physics) {
         var dx = next.x - prevSample.x;
-        var targetDeg = Math.max(-18, Math.min(18, dx * 1.1));
+        var targetDeg = Math.max(-18, Math.min(18, dx * 16 / Math.max(8, time - prevSample.t)));
         var blended = Math.round((swayRef.current * 0.45 + targetDeg * 0.55) * 10) / 10;
         if (blended !== swayRef.current) {
           swayRef.current = blended;
@@ -3098,9 +3157,9 @@ var deskPet = (() => {
         return value + 1;
       });
       if (!drag.moved && event.type !== "pointercancel") {
-        const state = store.get();
-        const reaction = cueFor("petted", state.sessionId);
-        reaction.repeat = state.reaction?.pose === "petted" && state.reaction.sessionId === state.sessionId && state.reaction.until > nowMs();
+        const state2 = store.get();
+        const reaction = cueFor("petted", state2.sessionId);
+        reaction.repeat = state2.reaction?.pose === "petted" && state2.reaction.sessionId === state2.sessionId && state2.reaction.until > nowMs();
         store.put({ reaction });
         return;
       }
@@ -3113,7 +3172,11 @@ var deskPet = (() => {
       }
     }
     var level = snapshot.level || "calm";
-    const { pose, pastime } = usePetPose(snapshot, dragging && dragRef.current.moved, petRef, inactive);
+    const flight = physics && flightRef.current ? flightVisual(flightRef.current, skin, overhang, size) : null;
+    const carrying = dragging && dragRef.current.moved;
+    const state = usePetPose(snapshot, carrying || !!flight, petRef, inactive);
+    const pose = flight ? flight.pose : state.pose;
+    const pastime = state.pastime;
     const frame = useSequence(skinMeta(skin), pose, snapshot, animated && !inactive && !prefersReducedMotion());
     const previousPose = React.useRef(null);
     React.useEffect(() => {
@@ -3124,7 +3187,7 @@ var deskPet = (() => {
         for (const animation2 of node?.getAnimations?.() || []) animation2.cancel();
         return;
       }
-      if (!old || old === pose || dragging || !node?.animate || prefersReducedMotion()) return;
+      if (flight || old === "landing" || !old || old === pose || dragging || !node?.animate || prefersReducedMotion()) return;
       const animation = node.animate([
         { scale: "1", transformOrigin: "50% 94%" },
         { scale: "1.025 .965", transformOrigin: "50% 94%", offset: 0.32 },
@@ -3164,7 +3227,7 @@ var deskPet = (() => {
           "data-pet-frame": frame || pose,
           "data-pet-flipped": flipped ? "true" : "false",
           "data-pet-animated": animated ? "true" : "false",
-          "data-pet-attentive": attentive && !pastime && !dragging && pose === "idle-calm" ? "true" : "false",
+          "data-pet-attentive": attentive && !pastime && !flight && !dragging && pose === "idle-calm" ? "true" : "false",
           "data-pet-hidden": hidden ? "true" : "false",
           "aria-hidden": "true",
           style: {
@@ -3176,12 +3239,13 @@ var deskPet = (() => {
             // Positioning lives here and nowhere else: the idle float runs on
             // the inner wrapper so the two transforms never overwrite.
             transform: position ? "translate3d(" + position.x + "px," + position.y + "px,0)" : "translate3d(-9999px,-9999px,0)",
-            transition: dragging ? "none" : "transform 140ms ease-out",
+            transition: dragging || flight || !physics ? "none" : "transform 140ms ease-out",
             pointerEvents: interactive ? "auto" : "none",
             cursor: dragging ? "grabbing" : "grab",
             visibility: position ? "visible" : "hidden",
             opacity: hidden ? 0 : 1
           },
+          "data-pet-physics": physics ? "true" : "false",
           "data-pet-paused": inactive ? "true" : "false",
           onContextMenu: (event) => {
             if (!snapshot.settings.quickMenu || !interactive) return;
@@ -3197,13 +3261,13 @@ var deskPet = (() => {
         h(
           "div",
           {
-            className: dragging ? "dsh-desk-pet__sway" : "dsh-desk-pet__float",
+            className: dragging || flight ? "dsh-desk-pet__sway" : "dsh-desk-pet__float",
             style: {
               width: "100%",
               height: "100%",
-              transformOrigin: "50% 8%",
-              transform: dragging && animated ? "rotate(" + swayDeg + "deg)" : void 0,
-              transition: dragging ? "transform 90ms ease-out" : void 0
+              transformOrigin: flight?.origin || "50% 8%",
+              transform: flight ? flight.transform : dragging && physics ? "rotate(" + swayDeg + "deg)" : void 0,
+              transition: dragging && physics ? "transform 90ms ease-out" : void 0
             }
           },
           skinKind === "layers" ? h(
@@ -3220,7 +3284,7 @@ var deskPet = (() => {
             h(WhaleArt, { pose: frame || pose, literal: !!frame, level, size, skin })
           ) : h(PetArt, { level, size, pose: frame || pose })
         ),
-        position && behavior(snapshot.settings, "chatter") && h(Speech, {
+        position && !flight && behavior(snapshot.settings, "chatter") && h(Speech, {
           key: skin + ":" + snapshot.sessionId,
           skin: skinMeta(skin),
           sample: snapshot.speechTest,
@@ -4056,7 +4120,7 @@ var deskPet = (() => {
         "div",
         { className: "dp-actions" },
         h("button", { type: "button", disabled: locked, "data-action": "maker-submit", onClick: () => build("submit") }, t("sub.open")),
-        h("span", null, Object.keys(art).length + " / 16"),
+        h("span", null, Object.keys(art).length + " / " + poseKeys.length),
         h("button", { type: "button", disabled: locked, "data-action": "maker-export", onClick: () => build(true) }, t("maker.export")),
         h("button", { type: "button", disabled: locked, "data-action": "maker-install", onClick: () => build(false) }, t("maker.install"))
       ),
@@ -4116,6 +4180,7 @@ var deskPet = (() => {
           "data-pet-pose": key,
           "data-pet-skin-kind": skin.kind,
           "data-pet-animated": size < 128 ? "false" : "true",
+          "data-flight-preview": size === 128 ? key : void 0,
           "data-pet-paused": paused ? "true" : "false",
           "data-pet": level,
           style: { width: size, height: size, position: "relative", flexShrink: 0 }
@@ -4234,7 +4299,7 @@ var deskPet = (() => {
         compare && h(
           "div",
           { style: { flexBasis: "100%" } },
-          h("div", { style: { marginBottom: 8 } }, t("preview.coverage", { n: count })),
+          h("div", { style: { marginBottom: 8 } }, t("preview.coverage", { n: count, total: poseKeys.length })),
           h(
             "div",
             { style: { display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(103px,1fr))", gap: 6 } },
@@ -5328,7 +5393,7 @@ var deskPet = (() => {
             "details",
             { className: "dp-maker" },
             h("summary", null, t("v.advanced")),
-            ...["focusMode", "routines", "dayCycle", "quickMenu", "updateAlerts"].map((key) => toggle(key))
+            ...["physicsMotion", "focusMode", "routines", "dayCycle", "quickMenu", "updateAlerts"].map((key) => toggle(key))
           ),
           h(Maintenance, { t }),
           group(
@@ -5360,6 +5425,11 @@ var deskPet = (() => {
   // src/client/locale.js
   var NS = "dsh-desk-pet";
   var EN = {
+    "physicsMotion.label": "Throw and landing effects",
+    "physicsMotion.hint": "Sway when lifted, fall and bounce on release. Turn off to settle immediately.",
+    "trigger.rising": "Flick upward and release.",
+    "trigger.falling": "Release above the input box or pass the top of a throw.",
+    "trigger.landing": "Touch down after a drop. Higher speeds give a stronger bounce.",
     "v.eraseBackup": "This also removes the previous version.",
     "maker.missingFrame": "Restore removed artwork or remove its frames from the timeline.",
     "v.temporary": "Applied for this session only. Storage unavailable.",
@@ -5545,7 +5615,7 @@ var deskPet = (() => {
     "preview.all": "Compare all poses",
     "preview.pause": "Pause animations",
     "preview.play": "Play animations",
-    "preview.coverage": "{n} of 16 poses defined",
+    "preview.coverage": "{n} of {total} poses defined",
     "preview.strip": "{frames} frames at {fps} fps",
     "preview.reused": "Shared artwork",
     "skin.search": "Name, ID, author or tag",
@@ -5624,7 +5694,7 @@ var deskPet = (() => {
     "skin.guide": "How to create a skin · files and pose keys",
     "skin.steps": "Unzip the sample. Replace its square layers and horizontal strips. Edit name and id in manifest.json. Use a unique ID of 1–48 lowercase letters or digits, with - or _ allowed after the first character. Use matching square transparent images.",
     "skin.required": "9 required keys · images can be shared",
-    "skin.optional": "7 optional keys · add entries to poses as shown below",
+    "skin.optional": "10 optional keys · add entries to poses as shown below",
     "skin.limits": "PNG, WebP or GIF. Up to 4 MiB each and 32 MiB total. Copied to the DSH host without overwriting existing IDs.",
     "skin.missing": "Missing pose or body path",
     "skin.missingImage": "Missing image, check the filename and path",
@@ -5673,6 +5743,11 @@ var deskPet = (() => {
     "section.title": "Desk Pet"
   };
   var ZH = {
+    "physicsMotion.label": "抛落动效",
+    "physicsMotion.hint": "拎起时轻晃，松手后下落、回弹。关闭后直接就位。",
+    "trigger.rising": "向上甩动并松手。",
+    "trigger.falling": "在输入框上方松手，或上抛后越过最高点。",
+    "trigger.landing": "下落触地时短暂缓冲，速度越快回弹越明显。",
     "v.eraseBackup": "上一版备份也将删除。",
     "maker.missingFrame": "动画时间轴引用了已移除的图片，请补回图片或删除对应帧。",
     "v.temporary": "存储不可用，设置仅本次生效。",
@@ -5858,7 +5933,7 @@ var deskPet = (() => {
     "preview.all": "全部姿态对比",
     "preview.pause": "暂停动效",
     "preview.play": "播放动效",
-    "preview.coverage": "已定义 {n} / 16 个姿态",
+    "preview.coverage": "已定义 {n} / {total} 个姿态",
     "preview.strip": "{frames} 帧 · 每秒 {fps} 帧",
     "preview.reused": "复用主体",
     "skin.search": "搜索名称、ID、作者或标签",
@@ -5937,7 +6012,7 @@ var deskPet = (() => {
     "skin.guide": "如何制作皮肤？查看文件要求和动作名称",
     "skin.steps": "解压示例，按原文件名替换图片。在 manifest.json 中修改显示名 name 和唯一标识 id（1–48 位小写字母或数字，可在首位后使用 - 和 _）。图层使用同尺寸透明方图，逐帧动画使用横向帧条。",
     "skin.required": "必填 9 项 · 多个动作可共用一张图",
-    "skin.optional": "选填 7 项 · 示例包已包含所有姿态",
+    "skin.optional": "选填 10 项 · 示例包已包含所有姿态",
     "skin.limits": "PNG、WebP 或 GIF，每张 ≤ 4 MiB，整套 ≤ 32 MiB。文件复制到 DSH 主机，已有 ID 不会被覆盖。",
     "skin.missing": "清单缺少动作或 body 图片路径",
     "skin.missingImage": "找不到图片，请核对文件名和路径",

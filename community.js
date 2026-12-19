@@ -23,7 +23,7 @@ export function metadata(m) {
   result.category = ['animal','character','fantasy','other'].includes(m.category) ? m.category : 'other'
   result.tags = Array.isArray(m.tags) ? m.tags.filter(v => safe(v,20)).slice(0,6) : []
   for (const key of ['poseCount','stripCount']) {
-    if (Number.isInteger(m[key]) && m[key]>=0 && m[key]<=16) result[key]=m[key]
+    if (Number.isInteger(m[key]) && m[key]>=0 && m[key]<=poseKeys.length) result[key]=m[key]
   }
   if (typeof m.minPluginVersion === 'string' && semver.valid(m.minPluginVersion)) result.minPluginVersion=m.minPluginVersion
   if (m.animatedPreview===true)result.animatedPreview=true

@@ -3,6 +3,11 @@ import { actions } from '../../actions.js'
 var NS = 'dsh-desk-pet'
 
 var EN = {
+  'physicsMotion.label': "Throw and landing effects",
+  'physicsMotion.hint': "Sway when lifted, fall and bounce on release. Turn off to settle immediately.",
+  'trigger.rising': "Flick upward and release.",
+  'trigger.falling': "Release above the input box or pass the top of a throw.",
+  'trigger.landing': "Touch down after a drop. Higher speeds give a stronger bounce.",
   'v.eraseBackup': 'This also removes the previous version.',
   'maker.missingFrame': 'Restore removed artwork or remove its frames from the timeline.',
   'v.temporary': 'Applied for this session only. Storage unavailable.',
@@ -184,7 +189,7 @@ var EN = {
   'preview.all': 'Compare all poses',
   'preview.pause': 'Pause animations',
   'preview.play': 'Play animations',
-  'preview.coverage': '{n} of 16 poses defined',
+  'preview.coverage': '{n} of {total} poses defined',
   'preview.strip': '{frames} frames at {fps} fps',
   'preview.reused': 'Shared artwork',
   'skin.search': 'Name, ID, author or tag',
@@ -255,7 +260,7 @@ var EN = {
   'skin.guide': 'How to create a skin · files and pose keys',
   'skin.steps': 'Unzip the sample. Replace its square layers and horizontal strips. Edit name and id in manifest.json. Use a unique ID of 1–48 lowercase letters or digits, with - or _ allowed after the first character. Use matching square transparent images.',
   'skin.required': '9 required keys · images can be shared',
-  'skin.optional': '7 optional keys · add entries to poses as shown below',
+  'skin.optional': '10 optional keys · add entries to poses as shown below',
   'skin.limits': 'PNG, WebP or GIF. Up to 4 MiB each and 32 MiB total. Copied to the DSH host without overwriting existing IDs.',
   'skin.missing': 'Missing pose or body path',
   'skin.missingImage': 'Missing image, check the filename and path',
@@ -305,6 +310,11 @@ var EN = {
 }
 
 var ZH = {
+  'physicsMotion.label': "抛落动效",
+  'physicsMotion.hint': "拎起时轻晃，松手后下落、回弹。关闭后直接就位。",
+  'trigger.rising': "向上甩动并松手。",
+  'trigger.falling': "在输入框上方松手，或上抛后越过最高点。",
+  'trigger.landing': "下落触地时短暂缓冲，速度越快回弹越明显。",
   'v.eraseBackup': '上一版备份也将删除。',
   'maker.missingFrame': '动画时间轴引用了已移除的图片，请补回图片或删除对应帧。',
   'v.temporary': '存储不可用，设置仅本次生效。',
@@ -486,7 +496,7 @@ var ZH = {
   'preview.all': '全部姿态对比',
   'preview.pause': '暂停动效',
   'preview.play': '播放动效',
-  'preview.coverage': '已定义 {n} / 16 个姿态',
+  'preview.coverage': '已定义 {n} / {total} 个姿态',
   'preview.strip': '{frames} 帧 · 每秒 {fps} 帧',
   'preview.reused': '复用主体',
   'skin.search': '搜索名称、ID、作者或标签',
@@ -556,7 +566,7 @@ var ZH = {
   'skin.guide': '如何制作皮肤？查看文件要求和动作名称',
   'skin.steps': '解压示例，按原文件名替换图片。在 manifest.json 中修改显示名 name 和唯一标识 id（1–48 位小写字母或数字，可在首位后使用 - 和 _）。图层使用同尺寸透明方图，逐帧动画使用横向帧条。',
   'skin.required': '必填 9 项 · 多个动作可共用一张图',
-  'skin.optional': '选填 7 项 · 示例包已包含所有姿态',
+  'skin.optional': '选填 10 项 · 示例包已包含所有姿态',
   'skin.limits': 'PNG、WebP 或 GIF，每张 ≤ 4 MiB，整套 ≤ 32 MiB。文件复制到 DSH 主机，已有 ID 不会被覆盖。',
   'skin.missing': '清单缺少动作或 body 图片路径',
   'skin.missingImage': '找不到图片，请核对文件名和路径',

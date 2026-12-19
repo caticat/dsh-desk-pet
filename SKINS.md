@@ -23,7 +23,11 @@ Open **Import → Create a skin**. Enter a unique ID, names and personality. Add
 ### 姿态 / Poses
 
 - 必需 / Required — idle-calm, idle-full, idle-anxious, idle-critical, thinking, working-calm, working-stressed, waiting, grabbed.
-- 可选 / Optional — sleeping, reading, executing, compacting, celebrating, error, petted.
+- 可选 / Optional — sleeping, reading, executing, compacting, celebrating, error, petted, rising, falling, landing.
+
+2.1.0 起，上升和下落默认复用 grabbed，着陆复用 idle-calm。可提供同画布、同缩放的独立图层。运行时根据速度控制倾斜、拉伸和回弹，动作持续时间由物理模拟决定。
+
+From 2.1.0, rising and falling fall back to grabbed. Landing falls back to idle-calm. Keep custom layers aligned and at the same scale. Velocity controls lean and compression. Physics determines the duration of each phase.
 
 制作器输出单层主体包。高级分层或帧动画请解压后编辑清单。以下片段合并到完整示例内，保留其他必需姿态。
 
@@ -79,7 +83,7 @@ Events in order are hello, petted, waiting, celebrating, error, idle-full, readi
 
 映射只改变画面，保留原事件优先级和触发逻辑。按顺序选择映射目标、同名姿态、内置回退键和悠闲姿态，始终使用同一皮肤。只映射一次，不递归。空闲活动可选 peek、stretch、idle-full、reading 和 working-calm。开启默认动作后忽略映射和自定义空闲列表，保留该角色的图层、动画条和性格。
 
-Map an event to a pose in the same skin. The player resolves one mapping, then tries the event’s own pose, its fallback and Calm. Default mode ignores bindings and custom pastimes. The event itself and its priority stay unchanged. An example with all 16 poses is in [my-pet.zip](assets/my-pet.zip).
+Map an event to a pose in the same skin. The player resolves one mapping, then tries the event’s own pose, its fallback and Calm. Default mode ignores bindings and custom pastimes. The event itself and its priority stay unchanged. An example with all 19 poses is in [my-pet.zip](assets/my-pet.zip).
 
 ## 2.0 动画时间轴 / Timelines
 
@@ -98,5 +102,5 @@ Map an event to a pose in the same skin. The player resolves one mapping, then t
 
 - 每个阶段最多 24 个已定义的姿态键，可重复，fps 为 1–12，默认 4。循环存在时优先使用循环，未设循环时从 variants 随机选一项。上次摸头反应结束前再次摸头会使用 repeat。
 - 返回空闲时播放收尾，最多 800 毫秒。新任务、审批、拖拽和切换会话会打断播放。基础模式、关闭角色动效、关闭动作序列或使用默认动作会停用自定义序列。旧皮肤仍可使用。
-- 制作器对比透明边距、中心和底线，偏移超过约 10% 画布或高度相差超过 20% 提示复查。姿态不同造成的变化需人工判断。GIF 轮播用于快速检查 16 种姿态，独立动画条与时间轴需在插件中检查。
+- 制作器对比透明边距、中心和底线，偏移超过约 10% 画布或高度相差超过 20% 提示复查。姿态不同造成的变化需人工判断。GIF 轮播用于快速检查 19 种姿态，独立动画条与时间轴需在插件中检查。
 - Each phase references up to 24 existing pose keys at 1–12 fps. Repeat overrides the loop for rapid pats. Variants are used without a loop. End frames play only on return to idle, capped at 800 ms. A higher-priority event interrupts immediately. Review warnings are advisory.

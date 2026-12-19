@@ -17,6 +17,9 @@ export const actions = {
   celebrating: { zh: '完成', en: 'Done', priority: 70, fallback: 'idle-full', duration: 3000, outcome: 'completed' },
   error:      { zh: '出错', en: 'Error', priority: 80, fallback: 'idle-anxious', duration: 5000, outcome: 'error' },
   petted:     { zh: '摸头', en: 'Pat', priority: 50, fallback: 'idle-calm', duration: 1500 },
+  rising:     { zh: '上升', en: 'Rising', priority: 99, fallback: 'grabbed' },
+  falling:    { zh: '下落', en: 'Falling', priority: 99, fallback: 'grabbed' },
+  landing:    { zh: '着陆', en: 'Landing', priority: 99, fallback: 'idle-calm' },
 }
 
 export const poseKeys = Object.keys(actions)

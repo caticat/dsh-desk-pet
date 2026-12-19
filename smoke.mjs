@@ -693,6 +693,7 @@ function blobPathOf(level) {
   const calmPath = blobPathOf('calm')
   sessions.publish('session-critical-art', 90, 100)
   Probe.render({ sessionId: 'session-critical-art' })
+  env.runFrames()
   const criticalTree = expand(Pet.render({}))
   const criticalBlob = findAll(criticalTree, (node) => node.props && node.props.className === 'dsh-desk-pet__blob')[0]
   check('the silhouette is identical at every level', calmPath === criticalBlob.props.d,
@@ -1141,9 +1142,9 @@ console.log('')
 console.log('drag settling and flight')
 
 // Sets up a page whose editor sits in `cardRect`, renders the probe and pet.
-function mountForDrag(cardRect, editorRect) {
+function mountForDrag(cardRect, editorRect, settings = {}) {
   const local = makeEnv()
-  local.storage.set('dsh-desk-pet.settings', JSON.stringify({ skin: 'slime', size: 56 }))
+  local.storage.set('dsh-desk-pet.settings', JSON.stringify({ skin: 'slime', size: 56, ...settings }))
   local.React = makeReact()
   local.document.body = { nodeType: 1, activeElement: null }
   local.window.matchMedia = () => ({ matches: false })
@@ -1245,6 +1246,33 @@ function throwTo(setup, toX, toY, opts) {
   setup.env.runFrames()
   const settled = petTransform(setup.Pet)
   check('a slow release drops onto the card', yOf(settled) === 544, settled)
+}
+
+{
+  const setup = mountForDrag(CARD, EDITOR)
+  const view = () => petOf(setup.Pet.render({}))
+  const phase = () => view().props['data-pet-pose']
+  throwTo(setup, 500, 100)
+  const phases = new Set([phase()])
+  check('an upward flick rises without CSS lag', phase() === 'rising' && styleOf(view()).transition === 'none')
+  for (let i=0; i<250 && setup.env.runFrames(1); i++) phases.add(phase())
+  check('a throw descends, cushions the landing and returns to idle',
+    [...phases].join(',') === 'rising,falling,landing,idle-calm', [...phases].join(','))
+  throwTo(setup, 500, 100, {holdMs:400})
+  check('a held release starts falling directly', phase() === 'falling')
+  view().props.onPointerDown({button:0,pointerId:10,clientX:528,clientY:128,currentTarget:setup.element,preventDefault(){},stopPropagation(){}})
+  setup.env.runFrames(3)
+  check('a mid-air catch cancels momentum', phase()==='grabbed' && yOf(petTransform(setup.Pet))===100)
+  view().props.onPointerUp({pointerId:10,currentTarget:setup.element})
+  setup.env.runFrames()
+  check('releasing a catch settles without a pat', phase()==='idle-calm' && yOf(petTransform(setup.Pet))===544)
+}
+
+for (const settings of [{physicsMotion:false},{basicMode:true},{animations:false}]) {
+  const setup = mountForDrag(CARD, EDITOR, settings)
+  throwTo(setup,500,100)
+  check('immediate placement with '+JSON.stringify(settings),
+    yOf(petTransform(setup.Pet))===544 && petOf(setup.Pet.render({})).props['data-pet-pose']==='idle-calm')
 }
 
 {
@@ -1412,12 +1440,12 @@ const resetPosition = findAll(settingsTree, (n) => n.props && n.props['data-acti
 check('size slider is present and bounded up to 256', !!slider && slider.props.min === 32 && slider.props.max === 256,
   slider && JSON.stringify(slider.props))
 check('three custom threshold inputs are present', thresholdInputs.length === 3, String(thresholdInputs.length))
-check('all fifteen preferences are labelled keyboard switches', toggles.length === 15 &&
+check('all sixteen preferences are labelled keyboard switches', toggles.length === 16 &&
   toggles.every(n => n.props.role === 'switch' && n.props['aria-label'] && !n.props.disabled))
 check('display, behavior, placement and notifications have separate groups',
   findAll(settingsTree, n => n.props?.className === 'dp-group').length === 4)
 const settingToggle = name => toggles.find(n => n.props['data-setting'] === name)
-for (const key of ['passThrough', 'snapToSurface', 'notifyOnComplete', 'notifyWhenFocused', 'autonomous', 'nap', 'pointerReaction', 'animations', 'basicMode', 'chatter']) {
+for (const key of ['passThrough', 'snapToSurface', 'notifyOnComplete', 'notifyWhenFocused', 'autonomous', 'nap', 'pointerReaction', 'animations', 'basicMode', 'chatter', 'physicsMotion']) {
   check(key + ' default', settingToggle(key)?.props.checked === (!['basicMode', 'chatter'].includes(key)))
 }
 const testNotifyBtn = findAll(settingsTree, (n) => n.props && n.props['data-action'] === 'test-notify')[0]
@@ -1710,7 +1738,7 @@ console.log('optional skin download')
   await tick()
   action('preview-toggle').props.onClick()
   const options = findAll(action('preview-pose'), n => n.type === 'option')
-  check('preview lists every action', options.length === 16)
+  check('preview lists every action', options.length === 19)
   action('preview-pose').props.onChange({target:{value:'compacting'}})
   check('mapping previews the assigned clip', !!action('preview-frame'))
   action('default-actions').props.onChange({target:{checked:true}})
@@ -1732,11 +1760,11 @@ console.log('optional skin download')
   check('playing a strip clears the manual frame', !pageStyle().transform && pageStyle().animation.startsWith('dsh-strip'))
   action('preview-all').props.onClick()
   const grid = findAll(render(), n => n.props?.['data-compare'])
-  check('static comparison shows all poses with trigger explanations', grid.length === 16 &&
+  check('static comparison shows all poses with trigger explanations', grid.length === 19 &&
     grid.every(n => n.props.title && !n.props.title.startsWith('trigger.')))
   const gradients = findAll(grid, n => n.type === 'linearGradient' || n.type === 'radialGradient').map(n => n.props.id)
   check('side-by-side fallback poses have independent SVG colors',
-    gradients.length === 14 * 3 && new Set(gradients).size === gradients.length)
+    gradients.length === 17 * 3 && new Set(gradients).size === gradients.length)
   grid[10].props.onClick()
   action('preview-pause').props.onClick()
   check('comparing and pausing leaves the live skin untouched', action('preview-pose').props.value === 'reading' &&
@@ -1745,9 +1773,9 @@ console.log('optional skin download')
   check('only installed pets appear initially', !action('download-skin') && !action('remove-skin'))
   action('tab-import').props.onClick()
   check('import hides settings', !action('reset-position'))
-  check('maker supports all action bindings',findAll(render(), n=>n.props?.['data-bind']).length===16)
+  check('maker supports all action bindings',findAll(render(), n=>n.props?.['data-bind']).length === 19)
   check('maker offers all poses with separate export and install controls',
-    findAll(render(), n => n.props?.['data-make']).length === 16 && !!action('maker-export') && !!action('maker-install'))
+    findAll(render(), n => n.props?.['data-make']).length === 19 && !!action('maker-export') && !!action('maker-install'))
   check('local import offers folder and ZIP pickers', !!action('import-folder') && !!action('import-zip'))
   check('local import offers single image and offline ZIP sample', !!action('import-image') &&
     findAll(render(), n => n.props?.download === 'my-pet.zip').length === 1)

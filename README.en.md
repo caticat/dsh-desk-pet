@@ -1,4 +1,6 @@
-# Desk Pet for DSH 2.0.0
+# Desk Pet for DSH 2.1.0
+
+Flick up to throw the pet, hold still and release to drop it, or catch it in mid-air. Impact speed controls the rebound. Disable **Throw and landing effects** under **More interactions and updates** to settle immediately. Basic mode and reduced motion also skip the throw.
 
 Right-click the pet to switch, resize, pause interactions, hide for 10 or 30 minutes, hide until the session changes or open the plugin panel. Hold Ctrl if mouse-through is enabled. Restore the pet early from DSH settings.
 
@@ -37,7 +39,7 @@ Only the selected downloaded or imported skin shows a trash icon. Check the name
 
 **Skin store** supports searches by name or ID and filters for missing skins and updates. Sakiko Togawa is an optional fan-made skin. Browsing the store can fetch catalog data. Full artwork is downloaded only through the dedicated download, update or repair button.
 
-**Import** accepts a single PNG, GIF or WebP for all poses, a folder containing manifest.json, or a ZIP with one skin. Artwork is copied to the DSH host. Existing IDs are protected. Allow up to 4 MiB per image and 32 MiB in total. Use the sample ZIP to start a pack. Set a unique lowercase ID and provide both name.en and name.zh. The import panel lists the nine required poses and seven optional ones.
+**Import** accepts a single PNG, GIF or WebP for all poses, a folder containing manifest.json, or a ZIP with one skin. Artwork is copied to the DSH host. Existing IDs are protected. Allow up to 4 MiB per image and 32 MiB in total. Use the sample ZIP to start a pack. Set a unique lowercase ID and provide both name.en and name.zh. The import panel lists the nine required poses and ten optional ones.
 
 Run `node scripts/inspect-skin.mjs assets/my-pet.zip` from the plugin directory to check a folder or ZIP offline. This reports shared body files, missing poses, PNG canvas differences and animation strips. Warnings do not by themselves block import. Check artwork visually before publishing.
 
@@ -49,7 +51,7 @@ Each pose can animate one layer (body, fxL, fxR or tail) with 2–32 square PNG 
 2. Re-enable bubbles. Click the pet directly. If mouse-through is enabled, hold Ctrl until you move away. Expect one of the pat lines without waiting for the idle cooldown.
 3. Ask the assistant to read README.md and run git status in a test conversation. Watch the actual tool calls, reply and completion. Look for the reading pose, execution pose and “Nailed it!” at completion. Loading an old conversation should not replay it.
 4. Enable **Basic mode** and reload DSH. Check that the mode persists, task poses still change, and the notification setting is unchanged. Disable it to restore previous preferences.
-5. Preview both bundled whale skins. Each should define 16 poses. Check the blinking eyes and pause the reading animation. The live pet should be unaffected.
-6. Search for Sakiko and 小祥, try the update filter and clear it. Check that no skin was installed. The sample ZIP should report 16/16 poses and five animation strips.
+5. Preview both bundled whale skins. Each should define 19 poses. Check the blinking eyes and pause the reading animation. The live pet should be unaffected.
+6. Search for Sakiko and 小祥, try the update filter and clear it. Check that no skin was installed. The sample ZIP should report 19/19 poses and five animation strips.
 7. In a visible empty conversation with no context reading or usage below 15%, enable idle activities and animations. Leave the pointer away and avoid typing. Expect an activity within 39 seconds for Pixel Whale Maid, 55 seconds for Hoodie Whale or 77 seconds for Sakiko. With idle naps enabled, wait five minutes and press a key to wake the pet.
 8. Switch back to Chinese. Verify that the labels, built-in names and the next test bubble change together. Restore your preferred settings.

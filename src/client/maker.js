@@ -194,7 +194,7 @@ export function SkinMaker({ t, busy, install, catalog }) {
     ready && h(LineEditor,{skin:{id:'',motion:{personality:meta.personality}},name:meta.zh || meta.en || meta.id || t('maker.title'),draft,onEdit:setDraft,t}),
     h('div', { className: 'dp-actions' },
       h('button',{type:'button',disabled:locked,'data-action':'maker-submit',onClick:()=>build('submit')},t('sub.open')),
-      h('span', null, Object.keys(art).length + ' / 16'),
+      h('span', null, Object.keys(art).length + ' / ' + poseKeys.length),
       h('button', { type: 'button', disabled: locked, 'data-action': 'maker-export', onClick: () => build(true) }, t('maker.export')),
       h('button', { type: 'button', disabled: locked, 'data-action': 'maker-install', onClick: () => build(false) }, t('maker.install'))),
     submission && h(Submission,{skin:{id:meta.id,name:{zh:meta.zh,en:meta.en},speech:normalizeSpeech(draft)},

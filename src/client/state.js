@@ -50,7 +50,7 @@ export function behavior(settings, key) {
 export function readSettings(backup) {
   var next = {
     ...behaviorDefaults,
-    schema:2, focusMode:false, routines:true, dayCycle:false, quickMenu:true, updateAlerts:false,
+    schema:2, physicsMotion:true, focusMode:false, routines:true, dayCycle:false, quickMenu:true, updateAlerts:false,
     passThrough: false,
     lines: {},
     personalities: {},
@@ -71,7 +71,7 @@ export function readSettings(backup) {
     if (!raw) return next
     var parsed = JSON.parse(raw)
     if (!parsed || typeof parsed !== 'object') return next
-    for (const key of ['focusMode','routines','dayCycle','quickMenu','updateAlerts']) if(typeof parsed[key]==='boolean')next[key]=parsed[key]
+    for (const key of ['physicsMotion','focusMode','routines','dayCycle','quickMenu','updateAlerts']) if(typeof parsed[key]==='boolean')next[key]=parsed[key]
     if (Array.isArray(parsed.favorites)) next.favorites = parsed.favorites.filter(id => typeof id === 'string' && SKIN_ID_RE.test(id))
     if (typeof parsed.contributor === 'string' && /^[a-z0-9-]{1,39}$/i.test(parsed.contributor)) next.contributor = parsed.contributor
     for (const [id,value] of Object.entries(parsed.defaultActions || {})) {

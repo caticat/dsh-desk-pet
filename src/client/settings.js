@@ -472,7 +472,7 @@ export function makeSettingsSection(t, subscribeLocale) {
           ...Object.keys(behaviorDefaults).filter(key => key === 'basicMode' || !settings.basicMode)
             .map(key => toggle(key))),
         h('details',{className:'dp-maker'},h('summary',null,t('v.advanced')),
-          ...['focusMode','routines','dayCycle','quickMenu','updateAlerts'].map(key=>toggle(key))),
+          ...['physicsMotion','focusMode','routines','dayCycle','quickMenu','updateAlerts'].map(key=>toggle(key))),
         h(Maintenance,{t}),
         group('placement', button('reset-position', 'position.reset', () => writeSettings({ x: null, y: null })),
           toggle('passThrough'), toggle('snapToSurface')),

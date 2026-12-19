@@ -25,7 +25,6 @@ export function accent(ref, name) {
   if (!node || !node.animate || !behavior(store.get().settings, 'animations') || prefersReducedMotion()) return
   var frames = {
     wake: [{ translate: '0 0' }, { translate: '0 -7%' }, { translate: '0 0' }],
-    land: [{ scale: '1' }, { scale: '1.08 .9' }, { scale: '.98 1.03' }, { scale: '1' }],
     relief: [{ rotate: '0deg' }, { rotate: '-5deg' }, { rotate: '2deg' }, { rotate: '0deg' }],
     stretch: [
       { transformOrigin: '50% 96%', scale: '1' },

@@ -43,7 +43,7 @@ export function PosePreview({ skins, current, t }) {
     const level = actions[key].level || 'calm'
     return h('div', { key: skin.id + key, 'data-pet-pose': key, 'data-pet-skin-kind': skin.kind,
       'data-pet-animated': size < 128 ? 'false' : 'true',
-      'data-pet-paused': paused ? 'true' : 'false', 'data-pet': level,
+      'data-flight-preview': size === 128 ? key : undefined, 'data-pet-paused': paused ? 'true' : 'false', 'data-pet': level,
       style: { width: size, height: size, position: 'relative', flexShrink: 0 } },
       h(layerSkin ? WhaleArt : PetArt, { level, pose: literal || key, literal:!!literal, size, skin: skin.id, preview: true, frame: size === 128 ? frameIndex : null }))
   }
@@ -89,7 +89,7 @@ export function PosePreview({ skins, current, t }) {
         layerSkin && !skin.poses?.[pose]?.body && actual !== skin.motion?.bindings?.[pose] && h('span', null, t('preview.fallback') + ' ' +
           fallbackName(pose))),
       compare && h('div', { style: { flexBasis: '100%' } },
-        h('div', { style: { marginBottom: 8 } }, t('preview.coverage', { n: count })),
+        h('div', { style: { marginBottom: 8 } }, t('preview.coverage', { n: count, total: poseKeys.length })),
         h('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(103px,1fr))', gap: 6 } },
           poseKeys.map(key => {
             const body = skin.poses?.[key]?.body
