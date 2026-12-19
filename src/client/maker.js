@@ -112,6 +112,10 @@ export function SkinMaker({ t, busy, install, catalog }) {
     URL.revokeObjectURL(copy[key].url)
     urls.current.delete(copy[key].url)
     delete copy[key]
+    if (Object.values(meta.bindings || {}).includes(key)) {
+      const bindings = Object.fromEntries(Object.entries(meta.bindings).filter(([,target])=>target!==key))
+      setMeta(prev=>({...prev,bindings}))
+    }
     setArt(copy)
     setError('')
   }
@@ -132,7 +136,11 @@ export function SkinMaker({ t, busy, install, catalog }) {
         throw Error('size')
       const box=bounds(img)
       if(box && box.height<=0)throw Error('empty')
-      if (art[key]) remove(key)
+      if (art[key]) {
+        URL.revokeObjectURL(art[key].url)
+        urls.current.delete(art[key].url)
+      }
+      if (meta.bindings?.[key]) setMeta(prev=>({...prev,bindings:{...prev.bindings,[key]:''}}))
       setArt({ ...art, [key]: { file, url, size,box } })
       setError('')
     } catch {
@@ -184,14 +192,17 @@ export function SkinMaker({ t, busy, install, catalog }) {
         ['playful','focused','quiet'].map(value => h('option', { key: value, value }, t('profile.' + value)))))),
     h('div', { className: 'dp-maker-grid' }, poseKeys.map(key => {
       const title = t('pose.' + key)
-      const image = art[key] || art[actions[key].fallback] || art['idle-calm']
+      const source = [meta.bindings?.[key], key, actions[key].fallback, 'idle-calm'].find(k=>art[k])
+      const image = art[source]
+      const reuse = source && source !== key ? t('maker.reuse')+' · '+t('pose.'+source) : ''
       return h('div', { key },
         h('button', { type: 'button', disabled: locked, 'data-make': key,
-          'aria-label': t('maker.add') + ' · ' + title,
+          'aria-label': t('maker.add') + ' · ' + title + (reuse ? ' · '+reuse : ''),
           onClick: e => e.currentTarget.nextElementSibling.click() },
-          image ? h('img', { src: image.url, alt: '', width: 60, height: 60, style: { opacity: art[key] ? 1 : .35 } }) :
+          image ? h('img', { src: image.url, alt: '', width: 60, height: 60, style: { opacity: reuse ? .68 : 1 } }) :
             h('span', { style: { lineHeight: '60px', fontSize: 21 } }, '+'),
-          title + (key === 'idle-calm' ? ' *' : '')),
+          title + (key === 'idle-calm' ? ' *' : ''),
+          h('small',{className:'dp-note'},reuse || '\u00a0')),
         h('input', { type: 'file', hidden: true, accept: '.png,.webp,.gif', onChange: e => {
           choose(key, e.target.files?.[0])
           e.target.value = ''
@@ -211,7 +222,7 @@ export function SkinMaker({ t, busy, install, catalog }) {
     ready && h(LineEditor,{skin:{id:'',motion:{personality:meta.personality}},name:meta.zh || meta.en || meta.id || t('maker.title'),draft,onEdit:setDraft,t}),
     h('div', { className: 'dp-actions' },
       h('button',{type:'button',disabled:locked,'data-action':'maker-submit',onClick:()=>build('submit')},t('sub.open')),
-      h('span', null, Object.keys(art).length + ' / ' + poseKeys.length),
+      h('span', null, t('maker.count',{count:Object.keys(art).length})),
       h('button', { type: 'button', disabled: locked, 'data-action': 'maker-export', onClick: () => build(true) }, t('maker.export')),
       h('button', { type: 'button', disabled: locked, 'data-action': 'maker-install', onClick: () => build(false) }, t('maker.install'))),
     submission && h(Submission,{skin:{id:meta.id,name:{zh:meta.zh,en:meta.en},speech:normalizeSpeech(draft)},

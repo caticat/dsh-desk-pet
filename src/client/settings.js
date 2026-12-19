@@ -526,7 +526,16 @@ export function makeSettingsSection(t, subscribeLocale) {
         group('behavior', null,
           toggle('basicMode'),
           ...Object.keys(behaviorDefaults).filter(key => key !== 'basicMode' && !settings.basicMode)
-            .map(key => toggle(key))),
+            .flatMap(key => key !== 'animations' ? [toggle(key)] : [
+              h('label', { key, className:'dp-item dp-head' },
+                h('span', null, h('span',{className:'dp-caption'},t('animations.label')),
+                  h('span',{className:'dp-note'},t('animations.hint'))),
+                h('select', { 'data-setting':'motionStyle', value:settings.animations ? settings.motionStyle : 'still',
+                  onChange:e => writeSettings(e.target.value === 'still' ? {animations:false} :
+                    {animations:true,motionStyle:e.target.value}) },
+                  ['still','gentle','lively'].map(value=>h('option',{key:value,value},t('motion.'+value))))),
+              settings.animations && toggle('decorations')
+            ])),
         group('notifications', settings.notifyOnComplete && button('test-notify', 'notify.test',
           () => sendTestNotification(t, setNotifyMsg)),
           toggle('notifyOnComplete', 'notify.label', 'notify.hint'),

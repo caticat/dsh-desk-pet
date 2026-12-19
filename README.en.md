@@ -25,6 +25,8 @@ Open **Settings → Desk Pet** and choose the **Settings** tab for display, beha
 - **Context thresholds** default to 15%, 60% and 85%. Above each threshold the pet changes its resting expression. The working pose changes at 60%.
 - **Completion notifications** are independent of speech. A system notification may include the conversation title and reply summary. Use the test button to check system permissions.
 
+**Pet animations** defaults to Gentle. Choose Still for pose changes only or Lively for bouncier movement. Turning off **Decorative effects** hides generated sparkles, steam and separate confetti while keeping page turns and typing. Embedded artwork and animated image files remain unchanged. Use **Replay** in the action preview to simulate an event. **Repeat pat** tests a separate reaction when supported.
+
 **Personality** lets each pet follow its skin or use Playful, Focused or Quiet behavior. Your saved phrases take priority.
 
 Flick up to throw the pet, hold still and release to drop it, or catch it in mid-air. Impact speed controls the rebound. Disable **Throw and landing effects** under **Position and controls** to settle immediately. Turn off **Rest on the composer** to leave the pet where you release it. Basic mode and reduced motion also skip the throw.
@@ -32,6 +34,8 @@ Flick up to throw the pet, hold still and release to drop it, or catch it in mid
 Right-click the pet to switch, resize, pause interactions, hide for 10 or 30 minutes, hide until the session changes or open the plugin panel. Hold Ctrl if mouse-through is enabled. Restore the pet early from DSH settings.
 
 Under **More interactions**, Focus mode suppresses idle activities, speech and pointer reactions. Time of day adjusts greetings and idle choices. Under **Skins → Skin store**, optional skin checks refresh GitHub on startup and every six hours while visible. Downloads remain manual. The store supports author filtering, cancellation, retry and same-version repair.
+
+**Skin maker** needs just one Calm image for all 19 events. Use **Action mapping** to share one uploaded image across several events. Uploading a dedicated image to a slot clears its mapping. You can also supply 19 individual images.
 
 **Manage versions and copies** creates a local copy of a layered skin or replaces a local skin from a matching ZIP. Upgrades retain one previous version. Removing the skin deletes that backup. **Settings backup and diagnostics** exports personal preferences and private lines. Save artwork and drafts separately. If a draft fails to load or times out, the maker pauses autosave to protect the original. Export a ZIP before leaving. The maker timeline supports ordered poses, variants, repeat reactions and alignment warnings. See [the author guide](SKINS.md).
 

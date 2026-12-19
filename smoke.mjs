@@ -1494,9 +1494,23 @@ check('all fifteen global preferences are labelled keyboard switches', toggles.l
 check('display, behavior, placement and notifications have separate groups',
   findAll(settingsTree, n => n.props?.className === 'dp-group').length === 4)
 const settingToggle = name => toggles.find(n => n.props['data-setting'] === name)
-for (const key of ['passThrough', 'snapToSurface', 'notifyOnComplete', 'notifyWhenFocused', 'autonomous', 'nap', 'pointerReaction', 'animations', 'basicMode', 'chatter', 'physicsMotion']) {
+for (const key of ['passThrough', 'snapToSurface', 'notifyOnComplete', 'notifyWhenFocused', 'autonomous', 'nap', 'pointerReaction', 'decorations', 'basicMode', 'chatter', 'physicsMotion']) {
   check(key + ' default', settingToggle(key)?.props.checked === (!['basicMode', 'chatter'].includes(key)))
 }
+const motionSelect = () => findAll(Settings.render({}),n=>n.props?.['data-setting']==='motionStyle')[0]
+const changeMotion = value => motionSelect().props.onChange({target:{value}})
+const petAttrs = () => petOf(Pet.render({})).props
+check('gentle motion is the default',motionSelect().props.value==='gentle' && petAttrs()['data-pet-motion']==='gentle')
+changeMotion('lively')
+settingToggle('decorations').props.onChange({target:{checked:false}})
+check('effects can stop independently of animation',petAttrs()['data-pet-motion']==='lively' &&
+  petAttrs()['data-pet-animated']==='true' && petAttrs()['data-pet-fx-enabled']==='false')
+changeMotion('still')
+check('still mode persists using the legacy animation switch',motionSelect().props.value==='still' &&
+  JSON.parse(env.storage.get('dsh-desk-pet.settings')).animations===false && petAttrs()['data-pet-physics']==='false')
+changeMotion('gentle')
+check('changing style preserves decoration preference',petAttrs()['data-pet-fx-enabled']==='false')
+settingToggle('decorations').props.onChange({target:{checked:true}})
 const testNotifyBtn = findAll(settingsTree, (n) => n.props && n.props['data-action'] === 'test-notify')[0]
 check('test notification button is present when notifications are on', !!testNotifyBtn)
 check('reset thresholds and reset position buttons are present', !!resetThresholds && !!resetPosition)
@@ -1736,8 +1750,8 @@ console.log('optional skin download')
     }
     if (options.method === 'DELETE') installed = false
     const skins = [{ id: 'whale', source: 'bundled', builtin: false,
-      poses: { reading: { body: 'book.png', fxL: 'page.png' } },
-      motion: { bindings:{compacting:'reading'}, strips: { reading: { layer: 'fxL', frames: 16, fps: 7 } } } }]
+      poses: { petted:{body:'pat.png'}, reading: { body: 'book.png', fxL: 'page.png' } },
+      motion: { sequences:{petted:{fps:3,loop:['reading'],repeat:['petted'] }},bindings:{compacting:'reading'}, strips: { reading: { layer: 'fxL', frames: 16, fps: 7 } } } }]
     if (single) skins.push(single)
     if (imported) skins.push({ id: 'local-test', source: 'user', name: { en: 'Local' }, speech:{en:{hello:'From pack'},zh:{hello:'皮肤预设'}} })
     if (installed) skins.push({ id: item.id, source: 'user', name: item.name, poses: { 'idle-calm': { body: '/dsh-desk-pet/skins/sakiko/files/idle-calm.png' } } })
@@ -1821,6 +1835,12 @@ console.log('optional skin download')
   action('preview-toggle').props.onClick()
   const options = findAll(action('preview-pose'), n => n.type === 'option')
   check('preview lists every action', options.length === 19)
+  action('preview-pose').props.onChange({target:{value:'petted'}})
+  const previewFrame = () => findAll(render(), n=>n.props?.['data-pet-frame'])[0].props['data-pet-frame']
+  action('preview-sequence').props.onClick()
+  check('single pat previews only the normal loop',previewFrame()==='reading')
+  action('preview-repeat').props.onClick()
+  check('repeated pat uses the repeat branch without changing the active skin',previewFrame()==='petted' && current()==='whale')
   action('preview-pose').props.onChange({target:{value:'waiting'}})
   check('missing saved pose offers a way to clear it',!!action('forget-pose') && action('pose-override').props.value==='')
   action('forget-pose').props.onClick()
@@ -1867,7 +1887,8 @@ console.log('optional skin download')
     grid.every(n => n.props.title && !n.props.title.startsWith('trigger.')))
   const gradients = findAll(grid, n => n.type === 'linearGradient' || n.type === 'radialGradient').map(n => n.props.id)
   check('side-by-side fallback poses have independent SVG colors',
-    gradients.length === 17 * 3 && new Set(gradients).size === gradients.length)
+    // Reading, its mapped event and Pat use the fixture's images.
+    gradients.length === (19 - 3) * 3 && new Set(gradients).size === gradients.length)
   grid[10].props.onClick()
   action('preview-pause').props.onClick()
   check('comparing and pausing leaves the live skin untouched', action('preview-pose').props.value === 'reading' &&

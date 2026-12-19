@@ -55,8 +55,9 @@ function folder(manifest, status = 200) {
 try {
   const file = new File([image], 'original.png')
   const draft = { id: 'my-creation', speech:{zh:{hello:'你好'},en:{reading:'Page two!'}}, zh: '示例', en: 'Demo', personality: 'quiet', files: { 'idle-calm': file, reading: file } }
-  const pack = await makeSkinPack(draft)
+  const pack = await makeSkinPack({...draft,bindings:{waiting:'reading',executing:'reading',error:'thinking'}})
   const imported = (await call('/import', Buffer.from(await pack.arrayBuffer()), 'application/zip')).skin
+  assert.deepEqual(imported.motion.bindings,{waiting:'reading',executing:'reading'})
   assert.deepEqual(imported.speech,draft.speech)
   assert.equal(imported.name.zh, '示例')
   assert.equal(imported.motion.personality, 'quiet')
@@ -104,9 +105,9 @@ try {
   assert.equal((await folder(local)).skin.fromStore, false)
   await folder(local, 400)
   const custom = await folder({ ...local, id: 'timed', motion: {
-    sleepAfterMs: 20000, durations: { petted: 2250, reading: -1, error: 99999, fake: 2000 },
+    tempo: .85, sleepAfterMs: 20000, durations: { petted: 2250, reading: -1, error: 99999, fake: 2000 },
   } })
-  assert.deepEqual(custom.skin.motion, { sleepAfterMs: 20000, durations: { petted: 2250 } })
+  assert.deepEqual(custom.skin.motion, { tempo:.85, sleepAfterMs: 20000, durations: { petted: 2250 } })
   const layered = { ...poses, reading: { body: 'art/body.png', fxL: 'page.png' } }
   const strip = fs.readFileSync(new URL('../assets/skins/whale/page-strip.png', import.meta.url))
   for (const frames of [15, 16]) {

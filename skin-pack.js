@@ -69,7 +69,7 @@ export async function makeSkinPack({ id, zh, en, personality, files, speech, bin
   const name = { zh: zh.trim() || en.trim() || id, en: en.trim() || zh.trim() || id }
   const manifest = { id, name, version: '1.0.0', renderer: 'layers', preview: poses['idle-calm'].body,
     minPluginVersion:normalizeMotion({sequences}).sequences?'2.0.0':'1.5.0',
-    motion: normalizeMotion({personality,sequences,bindings:Object.fromEntries(Object.entries(bindings||{}).filter(([,target])=>Object.hasOwn(poses,target)))}), speech: normalizeSpeech(speech), poses }
+    motion: normalizeMotion({personality,sequences,bindings:Object.fromEntries(Object.entries(bindings||{}).filter(([,target])=>Object.hasOwn(files,target) && !!files[target]))}), speech: normalizeSpeech(speech), poses }
   entries.unshift(['manifest.json', new TextEncoder().encode(JSON.stringify(manifest, null, 2))])
   return zip(entries)
 }

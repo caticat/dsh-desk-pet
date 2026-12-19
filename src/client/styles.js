@@ -82,4 +82,34 @@ export var CSS = [
   '[data-pet-pose="error"] .dsh-desk-pet__sprite-box{animation:dsh-whale-anxious 1.4s ease-in-out 2}',
   '@keyframes dsh-nod{35%{transform:translateY(-4%) rotate(-3deg)}65%{transform:scale(1.03,.96)}}',
   '@media (prefers-reduced-motion: reduce){.dsh-desk-pet__float,.dsh-desk-pet__blob,.dsh-desk-pet__face,.dsh-desk-pet__bubble,.dsh-desk-pet__shadow,.dsh-desk-pet__sprite-box,.dsh-desk-pet__fx-spark,.dsh-desk-pet__fx-sweat,.dsh-desk-pet__fx-steam,.dsh-desk-pet__ahoge,.dsh-desk-pet__blink,.dsh-desk-pet__fx-r{animation:none!important}}',
+  `
+  [data-pet-fx-enabled="false"] :is(.dsh-desk-pet__fx,.dsh-desk-pet__bubble,[data-confetti="true"]){display:none}
+  .dsh-desk-pet__heat-lines{display:none}
+  @media (prefers-reduced-motion:no-preference){
+    [data-pet-motion="gentle"][data-pet-animated="true"] {
+      --rest:calc(4.6s / var(--pet-tempo,1));
+    }
+    [data-pet-motion="gentle"][data-pet-animated="true"] .dsh-desk-pet__float{animation-duration:var(--rest)}
+    [data-pet-motion="gentle"][data-pet-animated="true"][data-pet-skin-kind="slime"] .dsh-desk-pet__blob{animation-duration:var(--rest)}
+    [data-pet-motion="gentle"][data-pet-animated="true"][data-pet-skin-kind="slime"][data-pet-pose="petted"] .dsh-desk-pet__blob{animation:dsh-pat .85s ease-in-out}
+    [data-pet-motion="gentle"] [data-confetti="true"] img{animation-iteration-count:1!important}
+    [data-pet-motion="gentle"][data-pet="calm"]:not([data-pet-pose="grabbed"],[data-pet-pose="rising"],[data-pet-pose="falling"],[data-pet-pose="petted"],[data-pet-pose="celebrating"],[data-pet-pose="error"]) .dsh-desk-pet__fx{display:none}
+    [data-pet-motion="gentle"] .dsh-desk-pet__fx-steam{animation-duration:1.8s}
+    [data-pet-motion="gentle"] .dsh-desk-pet__fx-steam rect{display:none}
+    [data-pet-motion="gentle"] .dsh-desk-pet__heat-lines{display:block}
+    [data-pet-motion="gentle"] .dsh-desk-pet__fx-spark{animation-duration:1.8s}
+    [data-pet-motion="gentle"][data-pet-animated="true"]:is([data-pet-pose^="idle-"],[data-pet-pose="thinking"],[data-pet-pose="reading"],[data-pet-pose="compacting"]) .dsh-desk-pet__sprite-box{animation:dsh-rest var(--rest) ease-in-out infinite}
+    [data-pet-motion="gentle"][data-pet-animated="true"][data-pet-pose^="working-"][data-pet] .dsh-desk-pet__sprite-box,
+    [data-pet-motion="gentle"][data-pet-animated="true"][data-pet-pose="executing"] .dsh-desk-pet__sprite-box{animation:dsh-typing calc(1.3s / var(--pet-tempo,1)) ease-in-out infinite}
+    [data-pet-motion="gentle"][data-pet-animated="true"][data-pet-pose="working-stressed"][data-pet] .dsh-desk-pet__sprite-box{animation-duration:calc(.95s / var(--pet-tempo,1))}
+    [data-pet-motion="gentle"][data-pet-animated="true"][data-pet-pose="waiting"] .dsh-desk-pet__sprite-box{animation:dsh-ask calc(4s / var(--pet-tempo,1)) ease-in-out infinite}
+    [data-pet-motion="gentle"][data-pet-animated="true"][data-pet-pose="celebrating"] .dsh-desk-pet__sprite-box{animation:dsh-yay .85s ease-in-out}
+    [data-pet-motion="gentle"][data-pet-animated="true"][data-pet-pose="petted"] .dsh-desk-pet__sprite-box{animation:dsh-pat .85s ease-in-out}
+    @keyframes dsh-rest{50%{transform:translateY(-1px) scale(1.004,.992) rotate(.55deg)}}
+    @keyframes dsh-typing{40%{transform:translateY(1px) scale(1.006,.988) rotate(-.45deg)}}
+    @keyframes dsh-ask{70%,100%{transform:none}84%,90%{transform:translateY(-2px) rotate(2deg)}}
+    @keyframes dsh-yay{15%{transform:scale(1.024,.96)}42%{transform:translateY(-7px) rotate(-2deg)}74%{transform:scale(1.015,.975)}}
+    @keyframes dsh-pat{22%{transform:scale(1.025,.95) rotate(1.5deg)}57%{transform:translateY(-2px) rotate(-2deg)}80%{transform:rotate(.6deg)}}
+  }
+  `,
 ].join('')

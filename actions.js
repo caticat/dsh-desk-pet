@@ -50,6 +50,7 @@ export function normalizeMotion(raw) {
     if (Object.values(seq).some(list=>list.length)) sequences[key]=seq
   }
   if (Object.keys(sequences).length) motion.sequences=sequences
+  if (Number.isFinite(raw?.tempo) && raw.tempo >= .75 && raw.tempo <= 1.25) motion.tempo = raw.tempo
   const durations = {}
   for (const key of poseKeys) {
     const ms = raw?.durations?.[key]

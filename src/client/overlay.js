@@ -557,10 +557,11 @@ export function PetLayer() {
       return
     }
     if (flight || old === 'grabbed' || old === 'landing' || !old || old === pose || dragging || !node?.animate || prefersReducedMotion()) return
+    const gentle = snapshot.settings.motionStyle==='gentle'
     const animation = node.animate([
       { scale: '1', transformOrigin: '50% 94%' },
-      { scale: '1.025 .965', transformOrigin: '50% 94%', offset: .32 },
-      { scale: '.99 1.015', transformOrigin: '50% 94%', offset: .7 },
+      { scale: gentle ? '1.01 .986' : '1.025 .965', transformOrigin: '50% 94%', offset: .32 },
+      { scale: gentle ? '.996 1.006' : '.99 1.015', transformOrigin: '50% 94%', offset: .7 },
       { scale: '1', transformOrigin: '50% 94%' },
     ], { duration: 235, easing: 'ease-out' })
     return () => animation?.cancel()
@@ -600,6 +601,8 @@ export function PetLayer() {
         'data-pet-pose': pose,
         'data-pet-frame': frame || pose,
         'data-pet-flipped': flipped ? 'true' : 'false',
+        'data-pet-motion': snapshot.settings.motionStyle,
+        'data-pet-fx-enabled': String(snapshot.settings.decorations && animated),
         'data-pet-animated': animated ? 'true' : 'false',
         'data-pet-attentive': attentive && !pastime && !flight && !dragging && pose === 'idle-calm' ? 'true' : 'false',
         'data-pet-hidden': hidden ? 'true' : 'false',
@@ -610,6 +613,7 @@ export function PetLayer() {
           top: 0,
           width: size,
           height: size,
+          '--pet-tempo': skinMeta(skin)?.motion?.tempo || 1,
           // Positioning lives here and nowhere else: the idle float runs on
           // the inner wrapper so the two transforms never overwrite.
           transform: position

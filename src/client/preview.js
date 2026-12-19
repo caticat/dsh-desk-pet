@@ -1,4 +1,6 @@
-import { store, localPose, writeSettings } from './state.js'
+import { sequenceParts } from './sequence.js'
+import { prefersReducedMotion } from './motion.js'
+import { behavior, store, localPose, writeSettings } from './state.js'
 import { poseKeys, actions, resolvePose } from '../../actions.js'
 import { React, h } from './runtime.js'
 import { PetArt, WhaleArt } from './artwork.js'
@@ -17,13 +19,38 @@ export function PosePreview({ skins, current, t }) {
   const standard = !!settings.defaultActions[skin?.id]
   const selected = localPose(settings, skin, pose)
   const sequence = !standard && !selected && settings.routines && skin?.motion?.sequences?.[pose]
-  const timeline=sequence ? ['start','loop','variants','repeat','end'].flatMap(k=>sequence[k]||[]).filter(k=>skin.poses?.[k]) : []
-  React.useEffect(()=>setStep(-1),[skin?.id,pose,opened,standard,selected])
+  const animated = behavior(settings,'animations') && !prefersReducedMotion()
+  const [timeline,setTimeline]=React.useState([])
+  const [run,setRun]=React.useState(0)
+  const last = React.useRef({})
+  function replay(repeat) {
+    const {intro,loop,pick,end} = sequenceParts(skin,sequence,repeat,last.current[pose])
+    if (pick) last.current[pose]=pick
+    const ms = 1000 / (sequence?.fps || 4)
+    const duration = skin.motion?.durations?.[pose] || actions[pose].duration ||
+      Math.max(1800,(intro.length + loop.length)*ms)
+    const frames = []
+    for (let i=0; i*ms<duration; i++) {
+      const key = i<intro.length ? intro[i] : loop.length ? loop[(i-intro.length)%loop.length] : pick
+      const span = Math.min(ms,duration-i*ms)
+      if (frames.length && frames.at(-1).key === key) frames.at(-1).ms += span
+      else frames.push({key,ms:span})
+    }
+    for (const key of end) frames.push({key,ms:Math.min(ms,800/end.length)})
+    frames.push({key:'idle-calm',rest:true})
+    setFrame(null)
+    setPaused(false)
+    setTimeline(frames)
+    setRun(n=>n+1)
+    setStep(0)
+  }
+  React.useEffect(()=>setStep(-1),[skin?.id,pose,opened,standard,selected,animated,sequence])
+  const sample=timeline[step]
   React.useEffect(()=>{
-    if(step<0 || !sequence || !opened || paused || !window.setTimeout)return
-    const timer=window.setTimeout(()=>setStep(step+1<timeline.length ? step+1 : -1),1000/sequence.fps)
+    if(!sample?.ms || !opened || paused || !window.setTimeout)return
+    const timer=window.setTimeout(()=>setStep(step+1),sample.ms)
     return ()=>window.clearTimeout(timer)
-  },[step,sequence,opened,paused,timeline.length])
+  },[step,sample,opened,paused])
   if (!skin) return null
   const layerSkin = skin.kind !== 'slime'
   const defined = key => !layerSkin || !!skin.poses?.[key]?.body
@@ -55,12 +82,16 @@ export function PosePreview({ skins, current, t }) {
     setPaused(true)
   }
   function picture(key, size) {
-    const literal = (size === 128 && timeline[step]) || localPose(settings, skin, key)
+    const playing = size === 128 && sample
+    if (playing?.rest) key='idle-calm'
+    const literal = playing?.key || localPose(settings, skin, key)
     const level = actions[key].level || 'calm'
-    return h('div', { key: skin.id + key, 'data-pet-pose': key, 'data-pet-skin-kind': skin.kind,
-      'data-pet-animated': size < 128 ? 'false' : 'true',
-      'data-flight-preview': size === 128 ? key : undefined, 'data-pet-paused': paused ? 'true' : 'false', 'data-pet': level,
-      style: { width: size, height: size, position: 'relative', flexShrink: 0 } },
+    return h('div', { key: skin.id + key + (size === 128 ? run : ''), 'data-pet-pose': key,
+      'data-pet-motion': settings.motionStyle, 'data-pet-fx-enabled':String(settings.decorations && animated),
+      'data-pet-frame': literal || key, 'data-pet-skin-kind': skin.kind,
+      'data-pet-animated': String(size === 128 && animated),
+      'data-flight-preview': animated && size === 128 ? key : undefined, 'data-pet-paused': paused ? 'true' : 'false', 'data-pet': level,
+      style: { '--pet-tempo':skin.motion?.tempo || 1, width: size, height: size, position: 'relative', flexShrink: 0 } },
       h(layerSkin ? WhaleArt : PetArt, { level, pose: literal || key, literal:!!literal, size, skin: skin.id, preview: key, frame: size === 128 ? frameIndex : null }))
   }
   const control = { minWidth: 0, maxWidth: '100%', border: '1px solid var(--dsw-alias-border-l1)', borderRadius: 6,
@@ -110,9 +141,6 @@ export function PosePreview({ skins, current, t }) {
                 h('option', { value:'' }, t('bind.auto') + (actual && !selected && !sequence ? ' · ' + t('pose.'+actual) : '')),
                 poseKeys.filter(defined).map(k => h('option',{ key:k, value:k },t('pose.'+k))))),
             h('span',{className:'dp-note'},t(standard ? 'bind.paused' : 'bind.local'))),
-        timeline.length>0 && h('button',{type:'button','data-action':'preview-sequence',onClick:()=>{
-          setPaused(false);setFrame(null);setStep(step<0?0:-1)
-        }},t('seq.title')+' · '+(step<0?t('preview.play'):'■ '+(step+1)+' / '+timeline.length)),
         clip && h('label', { className: 'dp-size' },
           h('span', null, frameIndex === null ? t('preview.strip', clip) :
             t('preview.frame') + ' ' + (frameIndex + 1) + '/' + clip.frames),
@@ -123,10 +151,13 @@ export function PosePreview({ skins, current, t }) {
             onClick: e => scrub(Number(e.currentTarget.value) - 1),
             onKeyDown: e => { if (e.key === 'Home') scrub(0) } })),
         h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 5 } },
-          h('button', { type: 'button', style: button, 'data-action': 'preview-pause', 'aria-pressed': paused,
+          animated && h('button',{type:'button','data-action':'preview-sequence',onClick:()=>replay(false)},t('preview.try')),
+          animated && pose==='petted' && sequence?.repeat?.length>0 && h('button',{type:'button','data-action':'preview-repeat',onClick:()=>replay(true)},t('preview.again')),
+          (animated || frame) && !sample?.rest && h('button', { type: 'button', style: button, 'data-action': 'preview-pause', 'aria-pressed': paused,
             onClick: () => { setFrame(null); setPaused(!paused) } }, t(paused ? 'preview.play' : 'preview.pause')),
           h('button', { type: 'button', style: button, 'data-action': 'preview-all', 'aria-expanded': compare,
             onClick: () => setCompare(!compare) }, t('preview.all'))),
+        sample && h('span',{className:'dp-note'},t('pose.'+(sample.key || pose))),
         layerSkin && !selected && !sequence && !defined(pose) && actual !== skin.motion?.bindings?.[pose] && h('span', null, t('preview.fallback') + ' ' +
           fallbackName(pose))),
       compare && h('div', { style: { flexBasis: '100%' } },

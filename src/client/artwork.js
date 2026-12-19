@@ -10,6 +10,12 @@ import { skinState, skinMeta, layersOf } from './skins.js'
 //   full     -> brisker gold + sky-blue sparks
 //   anxious  -> flying cyan pixel sweat drops
 //   critical -> rising overheat steam puffs + red-gold sparks
+function heatLines(x) {
+  return h('path', {className:'dsh-desk-pet__heat-lines',transform:'translate('+x+' 3)',
+    d:'M4 16C-1 10 9 9 4 4M10 13C6 8 14 7 9 1',stroke:'#ed8466',fill:'none',
+    strokeWidth:1.7,strokeLinecap:'round',shapeRendering:'geometricPrecision'})
+}
+
 function WorkingFx(props) {
   var level = props.level || 'calm'
   var pose = props.pose || ''
@@ -107,12 +113,14 @@ function WorkingFx(props) {
       h(
         'g',
         { key: 'steam-1', className: 'dsh-desk-pet__fx-steam' },
+        heatLines(13),
         h('rect', { x: 14, y: 10, width: 10, height: 6, fill: '#FFFFFF', stroke: '#D9534F', strokeWidth: 1.2 }),
         h('rect', { x: 17, y: 7, width: 6, height: 4, fill: '#FFFFFF' })
       ),
       h(
         'g',
         { key: 'steam-2', className: 'dsh-desk-pet__fx-steam', style: { animationDelay: '340ms' } },
+        heatLines(75),
         h('rect', { x: 75, y: 8, width: 11, height: 6, fill: '#FFF0EC', stroke: '#D9534F', strokeWidth: 1.2 }),
         h('rect', { x: 78, y: 5, width: 6, height: 4, fill: '#FFF0EC' })
       ),
@@ -200,7 +208,7 @@ export function WhaleArt(props) {
       } : {}) },
     })
     if (!strip) return image
-    return h('span', { key: key + src, className: 'dsh-desk-pet__strip',
+    return h('span', { key: key + src, className: 'dsh-desk-pet__strip', 'data-confetti': actual === 'celebrating' && (key === 'fxL' || key === 'fxR') ? 'true' : undefined,
       style: { ...LAYER_STYLE, overflow: 'hidden', zIndex } }, image)
   }
 
@@ -218,7 +226,7 @@ export function WhaleArt(props) {
     spriteLayers.map(([key, css, z]) => layerImg(key, 'dsh-desk-pet__' + css, layers[key], z)),
     // Hand-drawn reactions already carry their own heart, sparkle or tears.
     (pose === 'petted' || pose === 'celebrating' || pose === 'error') &&
-      skinMeta(props.skin)?.poses?.[pose] ? null : h(WorkingFx, { level: level, pose: pose })
+      meta?.poses?.[pose] && !Object.values(meta.poses).some(other => other !== layers && other.body === layers.body) ? null : h(WorkingFx, { level: level, pose: pose })
   )
 }
 

@@ -22,6 +22,10 @@ Open **Import → Create a skin**. Enter a unique ID, names and personality. Add
 
 ### 姿态 / Poses
 
+制作器只需上传「悠闲」图。其余格子会标明复用来源。「动作映射」可让多个场景引用同一张已上传的图片，上传独立图片后该格恢复独立显示。制作器不会把同一映射目标重复写入 ZIP。手写清单仍需提供必需的姿态键，可让多个键引用同一个文件。
+
+可选的 `motion.tempo` 为轻柔模式的呼吸、等待和工作动作设置速度倍率，范围 0.75–1.25，默认 1。动画条帧率、任务时长和抛落物理独立计算。完成姿态的 fxL 或 fxR 动画条按装饰特效处理，轻柔模式播放一次。需要始终保留的画面请放在主体层。
+
 - 必需 / Required — idle-calm, idle-full, idle-anxious, idle-critical, thinking, working-calm, working-stressed, waiting, grabbed.
 - 可选 / Optional — sleeping, reading, executing, compacting, celebrating, error, petted, rising, falling, landing.
 

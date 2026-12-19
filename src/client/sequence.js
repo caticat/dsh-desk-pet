@@ -2,6 +2,21 @@ import { localPose } from './state.js'
 import { React,h } from './runtime.js'
 import { poseKeys,chooseLine,normalizeMotion } from '../../actions.js'
 
+// A repeat replaces the loop. A variant is only used when there is no loop.
+function playable(skin, list) {
+  return (list||[]).filter(k=>skin.kind==='slime'||skin.poses?.[k]?.body)
+}
+
+export function sequenceParts(skin,seq,repeat,last) {
+  const repeats = repeat ? playable(skin,seq?.repeat) : []
+  const loop = repeats.length ? repeats : playable(skin,seq?.loop)
+  return {
+    intro: playable(skin,seq?.start), loop,
+    pick: loop.length ? null : chooseLine(playable(skin,seq?.variants),last),
+    end: playable(skin,seq?.end)
+  }
+}
+
 // Event selection stays with the session state machine. Only the drawing changes.
 export function useSequence(skin,pose,snapshot,enabled) {
   const [frame,setFrame]=React.useState(null)
@@ -17,15 +32,11 @@ export function useSequence(skin,pose,snapshot,enabled) {
     setFrame(null)
     if(!active || !skin || !window.setTimeout)return
     const seq=skin.motion?.sequences?.[pose]
-    const playable=list=>(list||[]).filter(k=>skin.kind==='slime'||skin.poses?.[k]?.body)
     const ending=old && old.skin===skin && old.sessionId===sessionId && pose.startsWith('idle-') &&
-      old.pose!==pose ? playable(old.seq.end) : []
+      old.pose!==pose ? playable(skin,old.seq.end) : []
     if(seq)prior.current={skin,sessionId,seq,pose}
     if(!seq && !ending.length)return
-    const intro=playable(seq?.start)
-    const repeats=pat?.repeat ? playable(seq?.repeat) : []
-    const loop=repeats.length ? repeats : playable(seq?.loop)
-    const pick=chooseLine(playable(seq?.variants),last.current[pose])
+    const {intro,loop,pick}=sequenceParts(skin,seq,pat?.repeat,last.current[pose])
     if(pick)last.current[pose]=pick
     let timer,i=0
     function step(){
