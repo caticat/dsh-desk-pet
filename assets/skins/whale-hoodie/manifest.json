@@ -1,5 +1,9 @@
 {
   "id": "whale-hoodie",
+  "speech": {
+    "zh": { "hello": "工牌戴好，开工！", "petted": "帽子里暖乎乎的。", "celebrating": "搞定，打卡！", "waiting": "等你点个头。" },
+    "en": { "hello": "Badge on. Ready!", "petted": "Cozy in my hoodie.", "celebrating": "Done. Clocking out!", "waiting": "Waiting for your go-ahead." }
+  },
   "name": {
     "zh": "卫衣大肥鱼 (Claude)",
     "en": "Hoodie Whale (Claude)"

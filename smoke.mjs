@@ -1661,7 +1661,7 @@ console.log('optional skin download')
       poses: { reading: { body: 'book.png', fxL: 'page.png' } },
       motion: { strips: { reading: { layer: 'fxL', frames: 16, fps: 7 } } } }]
     if (single) skins.push(single)
-    if (imported) skins.push({ id: 'local-test', source: 'user', name: { en: 'Local' } })
+    if (imported) skins.push({ id: 'local-test', source: 'user', name: { en: 'Local' }, speech:{en:{hello:'From pack'},zh:{hello:'皮肤预设'}} })
     if (installed) skins.push({ id: item.id, source: 'user', name: item.name, poses: { 'idle-calm': { body: '/dsh-desk-pet/skins/sakiko/files/idle-calm.png' } } })
     return { ok: true, json: async () => ({ skins, catalog: [{ ...item, installed }] }) }
   }
@@ -1680,8 +1680,12 @@ console.log('optional skin download')
   const line = key => findAll(render(), n => n.props?.['data-line'] === key)[0]
   check('mouse-through defaults off', !findAll(render(), n => n.props?.['data-setting'] === 'passThrough')[0].props.checked)
   action('personality').props.onChange({ target: { value: 'quiet' } })
+  check('global preferences hide the line editor', !line('hello'))
+  action('tab-installed').props.onClick()
   check('quiet profile changes the active preset', line('hello').props.placeholder === 'I’m here.')
+  action('tab-preferences').props.onClick()
   action('personality').props.onChange({ target: { value: 'auto' } })
+  action('tab-installed').props.onClick()
   check('phrases can be viewed when speech is off', !!line('hello')?.props.placeholder)
   action('line-language').props.onChange({ target: { value: 'zh' } })
   line('hello').props.onChange({ target: { value: '你好！' } })
@@ -1742,11 +1746,15 @@ console.log('optional skin download')
   filterStore('search', 'SAKIKO')
   const card = findAll(render(), n => n.props?.['data-catalog-skin'] === 'sakiko')[0]
   const controls = findAll(card, n => n.type === 'label' || n.props?.onClick || n.props?.onChange)
-  const button = controls[0]
+  const button = action('download-skin')
+  action('favorite').props.onClick()
+  filterStore('filter','favorites')
+  check('favorites never download', !!action('download-skin') && !downloads)
+  filterStore('filter','all')
   check('store hides settings', !action('reset-position'))
   check('catalog is passive on startup', downloads === 0 && current() === 'whale')
   check('only a dedicated button can download, never the preview or card',
-    card?.type === 'div' && controls.length === 1 && button.type === 'button' &&
+    card?.type === 'div' && controls.length === 2 && button.type === 'button' &&
     button.props.type === 'button' && button.props['data-action'] === 'download-skin')
   check('catalog preview is local and mount-aware', findAll(render(), n => n.props?.src === '/app/x/dsh-desk-pet/skins/catalog-previews/files/sakiko.png').length === 1)
   check('legacy bundled skin never offers removal', !action('remove-skin'))
@@ -1783,6 +1791,24 @@ console.log('optional skin download')
   ] } })
   await tick()
   check('folder import sends only referenced images and preserves selected pet', imported && current() === 'whale')
+  action('tab-installed').props.onClick()
+  pick('local-test')
+  action('line-language').props.onChange({target:{value:'zh'}})
+  check('skin lines override personality presets',line('hello').props.placeholder==='皮肤预设')
+  line('hello').props.onChange({target:{value:'私有问候'}})
+  check('personal edits stay private by default',!action('include-lines').props.checked && !!action('personal-export'))
+  const publicPreview = () => JSON.stringify(findAll(render(),n=>n.props?.className==='dp-submit')[0]?.children)
+  check('submission preview contains skin lines only',publicPreview().includes('皮肤预设') && !publicPreview().includes('私有问候'))
+  action('include-lines').props.onChange({target:{checked:true}})
+  check('explicit opt-in includes overrides',publicPreview().includes('私有问候'))
+  pick('whale')
+  check('local speech does not leak to another skin',!line('hello').props.value && !action('personal-export'))
+  pick('local-test')
+  action('reset-lines').props.onClick()
+  check('reset restores the author line',!line('hello').props.value && line('hello').props.placeholder==='皮肤预设')
+  pick('whale')
+  action('tab-mine').props.onClick()
+  check('history lookup requires a login', action('lookup-pr').props.disabled)
   action('tab-import').props.onClick()
   const imagePicker = findAll(render(), n => n.props?.type === 'file' && n.props.accept?.includes('.png'))[0]
   imagePicker.props.onChange({ target: { files: [file('鱼.png', 'asset')] } })
@@ -1853,7 +1879,12 @@ console.log('extended pet actions')
   }
   check('pointer reactions can be disabled separately', toggleOption('pointerReaction', false)['data-pet-attentive'] === 'false')
   const speech = () => findAll(expand(render()), n => n.props?.className === 'dsh-desk-pet__speech')[0]?.children[0]
-  const testSpeech = () => findAll(preferences.render({}), n => n.props?.['data-action'] === 'test-speech')[0]
+  const testSpeech = () => {
+    chooseTab(preferences,'installed')
+    const button = findAll(expand(preferences.render({})), n => n.props?.['data-action'] === 'test-speech')[0]
+    chooseTab(preferences,'preferences')
+    return button
+  }
   toggleOption('chatter', true)
   const greeting = speech()
   check('enabling chatter gives immediate feedback without history', !!greeting && !!testSpeech())

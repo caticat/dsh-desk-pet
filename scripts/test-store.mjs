@@ -53,9 +53,10 @@ function folder(manifest, status = 200) {
 
 try {
   const file = new File([image], 'original.png')
-  const draft = { id: 'my-creation', zh: '示例', en: 'Demo', personality: 'quiet', files: { 'idle-calm': file, reading: file } }
+  const draft = { id: 'my-creation', speech:{zh:{hello:'你好'},en:{reading:'Page two!'}}, zh: '示例', en: 'Demo', personality: 'quiet', files: { 'idle-calm': file, reading: file } }
   const pack = await makeSkinPack(draft)
   const imported = (await call('/import', Buffer.from(await pack.arrayBuffer()), 'application/zip')).skin
+  assert.deepEqual(imported.speech,draft.speech)
   assert.equal(imported.name.zh, '示例')
   assert.equal(imported.motion.personality, 'quiet')
   assert.equal(imported.poses.waiting.body, imported.poses['idle-calm'].body)

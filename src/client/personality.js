@@ -75,6 +75,7 @@ export function usePastime(skin, enabled, session, ref, accent, animated) {
 }
 
 export function preset(skin, event, lang) {
+  if (skin?.speech?.[lang]?.[event]) return skin.speech[lang][event]
   if (lang === 'en') return voices[profileName(skin)][event] || english[event]
   return personality(skin).phrases[event] || common[event]
 }

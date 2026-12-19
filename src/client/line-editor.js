@@ -1,19 +1,36 @@
 import { React, h, services } from './runtime.js'
 import { writeSettings } from './state.js'
-import { Bubble, personality, preset } from './personality.js'
+import { Bubble, preset } from './personality.js'
 
-export function LineEditor({ skin, name, settings, t }) {
+import { normalizeSpeech, speechEvents } from '../../actions.js'
+
+export function localSpeech(skin, lines) {
+  const out = {}
+  for (const lang of ['zh','en']) {
+    out[lang] = { ...skin.speech?.[lang] }
+    for (const event of speechEvents) {
+      const custom = lines[skin.id + ':' + lang + ':' + event]?.trim()
+      if (custom) out[lang][event] = custom
+    }
+  }
+  return normalizeSpeech(out)
+}
+
+export function LineEditor({ skin, name, settings, t, draft, onEdit, tools }) {
   const [language, setLanguage] = React.useState('')
   const [example, setExample] = React.useState('')
   const lang = language || services.language()
-  const prefix = settings.skin + ':' + lang + ':'
-  const custom = key => settings.lines[prefix + key] || ''
-  const defaults = skin?.id === 'slime' ? ['stretch', 'peek'] : personality(skin).choices
-  const idle = (skin?.motion?.pastimes || defaults).filter(key =>
-    key === 'stretch' || key === 'peek' || skin?.poses?.[key]?.body)
-  const modified = Object.keys(settings.lines).some(key => key.startsWith(prefix))
+  const prefix = skin.id + ':' + lang + ':'
+  const custom = key => draft ? draft[lang]?.[key] || '' : settings.lines[prefix + key] || ''
+  const idle = speechEvents.slice(5)
+  const modified = speechEvents.some(key=>custom(key))
+  function reset() {
+    if (draft) return onEdit({ ...draft, [lang]:{} })
+    writeSettings({ lines:Object.fromEntries(Object.entries(settings.lines).filter(([key]) => !key.startsWith(prefix))) })
+  }
 
   function change(key, value) {
+    if (draft) return onEdit({ ...draft,[lang]:{ ...draft[lang],[key]:value.slice(0,32) } })
     const lines = { ...settings.lines }
     if (value.trim()) lines[prefix + key] = value.slice(0, 32)
     else delete lines[prefix + key]
@@ -38,16 +55,16 @@ export function LineEditor({ skin, name, settings, t }) {
 
   return h('details', { className: 'dp-lines' },
     h('summary', null, t('lines.title') + ' · ' + name),
-    h('span', { className: 'dp-note' }, t('lines.hint')),
+    h('span', { className: 'dp-note' }, t(draft ? 'lines.packHint' : 'lines.hint')),
+    tools,
     h('div', { className: 'dp-head' },
       h('select', { value: lang, 'aria-label': t('lines.language'), 'data-action': 'line-language',
         onChange: event => setLanguage(event.target.value) },
         h('option', { value: 'zh' }, '中文'), h('option', { value: 'en' }, 'English')),
       h('button', { type: 'button', 'data-action': 'reset-lines', disabled: !modified,
-        onClick: () => writeSettings({ lines: Object.fromEntries(
-          Object.entries(settings.lines).filter(([key]) => !key.startsWith(prefix))) }) }, t('lines.reset'))),
+        onClick: reset }, t('lines.reset'))),
     h('div', { className: 'dp-note' }, t('lines.interaction')),
-    ['hello', 'petted', 'waiting', 'celebrating', 'error'].map(row),
+    speechEvents.slice(0,5).map(row),
     idle.length > 0 && h('div', { className: 'dp-note' }, t('lines.idle')),
     idle.map(row))
 }

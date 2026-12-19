@@ -50,3 +50,18 @@ node scripts/inspect-skin.mjs ./my-pet
 检查器不安装皮肤。它检查文件、图层、帧数和 PNG 画布，无法判断人物是否一致。发布前请确认素材授权，保留原稿。
 
 The inspector does not install anything. File and dimension checks cannot verify character identity. Review all poses visually, keep the originals and verify artwork permissions before distribution.
+
+## Optional bilingual speech · 可选双语台词
+
+```json
+{
+  "speech": {
+    "zh": { "hello": "我来啦！", "petted": "再摸一下～" },
+    "en": { "hello": "Here I am!", "petted": "One more pat!" }
+  }
+}
+```
+
+Events in order are hello, petted, waiting, celebrating, error, idle-full, reading, working-calm, peek and stretch. Use plain single-line strings of up to 32 UTF-16 units per language and event. Omit unused entries. Local edits override skin lines. Missing entries use personality defaults. The master speech switch controls display. See [community submission](COMMUNITY.md).
+
+依次对应问候、摸头、等待确认、完成、出错、饱饱、空闲阅读、轻松输出、探头和伸懒腰。每种语言和场景一条纯文本，可留缺。清空本机修改后回到皮肤台词或性格预设。

@@ -59,3 +59,20 @@ export const spriteLayers = [
   ['earL', 'ear-l', 3], ['earR', 'ear-r', 3], ['blink', 'blink', 3],
   ['fxL', 'fx-l', 4], ['fxR', 'fx-r', 4],
 ]
+
+export const speechEvents = ['hello','petted','waiting','celebrating','error','idle-full','reading','working-calm','peek','stretch']
+
+// Manifest speech is data only. Never render HTML or inherit arbitrary properties.
+export function normalizeSpeech(raw) {
+  const speech = {}
+  for (const lang of ['zh','en']) {
+    const entries = {}
+    for (const key of speechEvents) {
+      const text = raw?.[lang]?.[key]
+      if (typeof text === 'string' && text.trim() && text.length <= 32 && !/[\u0000-\u001f\u007f]/.test(text))
+        entries[key] = text.trim()
+    }
+    if (Object.keys(entries).length) speech[lang] = entries
+  }
+  return speech
+}

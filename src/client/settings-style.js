@@ -93,6 +93,16 @@ export const settingsCSS = `
 .dpet-settings .dp-field input {width:38px;flex:1;min-width:0;padding:0;border:none;background:transparent;color:var(--ink);font:inherit;font-size:13px;text-align:right}
 .dpet-settings .dp-meter {display:flex;gap:2px;height:5px;margin:12px 0 6px;border-radius:4px;overflow:hidden}
 .dpet-settings .dp-meter span {border-radius:2px}
+.dpet-settings .dp-submit {display:grid;gap:12px;border:1px solid var(--rule);border-radius:12px;min-width:0;padding:14px;margin:10px 0}
+.dpet-settings .dp-submit legend {color:var(--accent);font-weight:600}
+.dpet-settings .dp-source,.dpet-settings .dp-consent {display:flex;align-items:center;gap:9px;font-size:12px}
+.dpet-settings .dp-community :is(input,select) {background:var(--surface);color:inherit;font:inherit;font-size:12px;min-width:0;max-width:100%;border:1px solid var(--rule);border-radius:8px;padding:6px}
+.dpet-settings .dp-link,.dpet-settings .dp-tags {font-size:12px;color:var(--accent);overflow-wrap:anywhere}
+.dpet-settings button.dp-fav {position:absolute;right:4px;top:4px;background:var(--surface);padding:3px 7px;font-size:16px}
+.dpet-settings button.dp-fav[aria-pressed=true] {color:var(--accent);background:var(--tint)}
+.dpet-settings [data-catalog-skin] {padding-inline:10px;overflow-wrap:anywhere}
+.dpet-settings .dp-cards:has([data-catalog-skin]) {grid-template-columns:repeat(auto-fill,minmax(min(155px,100%),1fr))}
+.dpet-settings summary {cursor:pointer}
 @container (max-width:410px){
   .dpet-settings .dp-maker-grid {grid-template-columns:repeat(2,minmax(0,1fr))}
 }

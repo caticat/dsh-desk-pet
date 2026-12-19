@@ -1,4 +1,5 @@
-import { required, normalizeMotion, spriteLayers } from './actions.js'
+import { metadata, submissionRoute } from './community.js'
+import { required, normalizeSpeech, normalizeMotion, spriteLayers } from './actions.js'
 /**
  * Host half of dsh-desk-pet.
  *
@@ -232,6 +233,7 @@ function normalizeSkinManifest(manifest, source, baseId) {
   if (source !== 'code' && Object.keys(poses).length === 0) return null
   return {
     id,
+    ...metadata(manifest),
     name: manifest.name && typeof manifest.name === 'object' ? manifest.name : { zh: id, en: id },
     description: manifest.description && typeof manifest.description === 'object' ? manifest.description : { zh: '', en: '' },
     version: typeof manifest.version === 'string' ? manifest.version : '0.1.0',
@@ -242,6 +244,7 @@ function normalizeSkinManifest(manifest, source, baseId) {
     installed: true,
     renderer: manifest.renderer === 'slime' ? 'slime' : 'layers',
     motion: normalizeMotion(manifest.motion),
+    speech: normalizeSpeech(manifest.speech),
     overhang: normalizeOverhang(manifest.overhang),
     preview: isSafeRelPath(manifest.preview)
       ? `${ROUTE_PREFIX}/skins/${encodeURIComponent(id)}/files/${manifest.preview}`
@@ -278,6 +281,10 @@ async function bundledSkins() {
     source: 'code',
     installed: true,
     renderer: 'slime',
+    speech: {
+      zh: { hello:'咕噜～冒个泡！', petted:'软弹弹～', celebrating:'噗啵！完成啦！' },
+      en: { hello:'Bloop! Here I am!', petted:'Squish!', celebrating:'Pop! All done!' },
+    },
     overhang: 0,
     preview: null,
     poses: null,
@@ -361,7 +368,7 @@ let refreshing
 function parseCatalog(data) {
   if (!Array.isArray(data?.skins) || !data.skins.length) throw new Error('Empty catalog')
   const ids = new Set()
-  return data.skins.map(({ id, revision, name, description, version, thumbnail }) => {
+  return data.skins.map(({ id, revision, name, description, version, thumbnail, ...extra }) => {
     if (!isValidSkinId(id) || ids.has(id) || typeof revision !== 'string' || !/^[0-9a-f]{40}$/.test(revision) ||
         typeof version !== 'string' || typeof thumbnail !== 'string' || thumbnail.length > 175000) {
       throw new Error('Invalid catalog entry')
@@ -369,7 +376,7 @@ function parseCatalog(data) {
     ids.add(id)
     validateArtwork('preview.png', Buffer.from(thumbnail, 'base64'))
     return {
-      id, revision, version, name, description,
+      id, revision, version, name, description, ...metadata(extra),
       preview: ROUTE_PREFIX + '/catalog/' + id + '.png?v=' + revision,
       manifestUrl: STORE + revision + '/' + id + '/manifest.json',
     }
@@ -550,6 +557,11 @@ export async function handleDeskPetRequest(req, res) {
           (!!skin.needsRepair || skin.version !== item.version) }
     })
     sendJson(res, 200, { skins, catalog, offline })
+    return
+  }
+
+  if (rest === 'skins/submission' && method === 'POST') {
+    await submissionRoute(req, res, USER_SKINS_DIR, sendJson)
     return
   }
 

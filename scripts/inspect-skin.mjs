@@ -1,7 +1,8 @@
+import { isDeepStrictEqual } from 'node:util'
 // Read-only preflight. Use the same ZIP, filename and layer rules as the Host.
 import fs from 'node:fs'
 import path from 'node:path'
-import { poseKeys, normalizeMotion } from '../actions.js'
+import { poseKeys, normalizeMotion, normalizeSpeech } from '../actions.js'
 import { MAX_ASSET_BYTES, MAX_SKIN_BYTES, parseImport, parseManifest, skinPlan, validateArtwork } from '../skin-files.js'
 
 async function openPack(file) {
@@ -46,6 +47,8 @@ async function inspect(file) {
   const unique = new Set(poseKeys.map(body).filter(Boolean))
   const canvas = dimensions.get(body('idle-calm'))
   const warnings = []
+  if (manifest.speech && !isDeepStrictEqual(manifest.speech,normalizeSpeech(manifest.speech)))
+    warnings.push('Some speech entries are invalid or will be trimmed. Check language, event and 32-unit length.')
   for (const [name, size] of dimensions) {
     if (canvas && size !== canvas && name !== manifest.preview) warnings.push(name + ' uses ' + size + ', idle canvas is ' + canvas)
   }

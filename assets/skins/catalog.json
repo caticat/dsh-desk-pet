@@ -2,6 +2,7 @@
   "skins": [
     {
       "id": "sakiko",
+      "github": "caticat", "author": "caticat", "category": "character", "tags": ["sakiko"], "license": "Legacy fan art",
       "version": "1.1.0",
       "revision": "7aaa48411ebac8716beb52b60012e3900ced973a",
       "name": {

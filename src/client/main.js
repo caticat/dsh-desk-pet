@@ -48,6 +48,8 @@ export default {
         settings: function () {
           const visible = Object.assign({}, store.get().settings)
           delete visible.lines
+          delete visible.contributor
+          delete visible.favorites
           return visible
         },
       }

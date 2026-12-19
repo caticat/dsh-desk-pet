@@ -1,0 +1,197 @@
+import { localSpeech } from './line-editor.js'
+import { React, h } from './runtime.js'
+import { writeSettings, useSnapshot } from './state.js'
+import { routeBase, loadSkins } from './skins.js'
+
+const repo = 'caticat/dsh-desk-pet-skins'
+const home = 'https://github.com/' + repo
+const login = /^[a-z0-9][a-z0-9-]{0,38}$/i
+export const categories = ['character','animal','fantasy','other']
+
+export function link(url, label) {
+  return h('a', { href: url, target: '_blank', rel: 'noopener noreferrer', className: 'dp-link' }, label)
+}
+
+export function selector(label, keys, value, onChange, title, id) {
+  return h('select', { 'aria-label':label, 'data-action':id, value, onChange:e=>onChange(e.target.value) },
+    keys.map(key=>h('option',{ key,value:key },title(key))))
+}
+
+function nextVersion(current) {
+  const parts = typeof current === 'string' ? current.split('.') : null
+  return parts?.length === 3 ? parts[0]+'.'+parts[1]+'.'+(Number(parts[2])+1) : '1.0.0'
+}
+
+export function Submission({ skin, pack, preview, t, catalog, target, account = '' }) {
+  const settings = useSnapshot().settings
+  const [include,setInclude] = React.useState(false)
+  const custom = !pack && Object.keys(settings.lines).some(k=>k.startsWith(skin.id+':'))
+  const speech = custom && include ? localSpeech(skin,settings.lines) : skin.speech || {}
+  const previous = target || catalog.find(item => item.id === skin.id)
+  const original = previous || skin
+  const [fields,setFields] = React.useState(() => ({
+    id:original.id, github:account || original.github || '', author:original.author || '',
+    zh:original.name?.zh || '', en:original.name?.en || '',
+    descZh:original.description?.zh || '', descEn:original.description?.en || '',
+    category:original.category || 'other', tags:(original.tags || []).join(', '), license:original.license || '',
+    version:previous ? nextVersion(previous.version) : skin.version || '1.0.0', rightsConfirmed:false,
+  }))
+  const [confirm,setConfirm] = React.useState(false)
+  const [busy,setBusy] = React.useState(false)
+  const [message,setMessage] = React.useState('')
+  const [url,setUrl] = React.useState('')
+  const name = fields.github.trim()
+  const valid = login.test(name)
+  function change(key,value) {
+    setFields({ ...fields,[key]:value })
+    setConfirm(false)
+    setMessage('')
+    setUrl('')
+  }
+  function field(key,maxLength) {
+    return h('label',{ key },key === 'id' ? 'ID' : t('sub.' + key),
+      h('input',{ 'data-submission':key, value:fields[key], maxLength, type:'text',
+        onChange:e=>change(key,e.target.value) }))
+  }
+  async function send(publish) {
+    if (busy) return
+    if (!valid || !fields.rightsConfirmed || ['author','zh','en','descZh','descEn','license'].some(k=>!fields[k].trim()))
+      return setMessage('sub.invalid')
+    if (publish && !confirm) { setConfirm(true); return }
+    setBusy(true)
+    setConfirm(false)
+    setMessage('')
+    try {
+      const form = new FormData()
+      form.append('metadata',JSON.stringify({
+        id:fields.id.trim(), localId:skin.id, speech, github:name, author:fields.author.trim(),
+        description:{ zh:fields.descZh.trim(), en:fields.descEn.trim() },
+        name:{ zh:fields.zh.trim(),en:fields.en.trim() }, tags:[...new Set(fields.tags.split(/[,，]/).map(v=>v.trim()).filter(Boolean))],
+        rightsConfirmed:fields.rightsConfirmed, license:fields.license.trim(), version:fields.version.trim(), category:fields.category,
+      }))
+      if (pack) form.append('pack',pack,'source.zip')
+      const res = await window.fetch(routeBase()+'/skins/submission',{
+        method:'POST',headers:{ 'X-Desk-Pet':publish ? 'submit' : 'export' },body:form,
+      })
+      if (!res.ok) {
+        const { error } = await res.json()
+        return setMessage('sub.' + (error === 'version' ? 'badVersion' : error === 'github' ? 'failed' : error))
+      }
+      writeSettings({ contributor:name })
+      if (publish) {
+        const pr = await res.json()
+        if (!Number.isSafeInteger(pr.number)) throw Error()
+        setUrl(home+'/pull/'+pr.number)
+      } else {
+        const a = document.createElement('a')
+        a.href = URL.createObjectURL(await res.blob())
+        a.download = fields.id+'.zip'
+        a.click()
+        window.setTimeout(()=>URL.revokeObjectURL(a.href),30000)
+        setMessage('sub.saved')
+      }
+    } catch { setMessage('sub.failed') }
+    finally { setBusy(false) }
+  }
+  return h('fieldset',{ className:'dp-submit',disabled:busy },
+    h('legend',null, previous ? t('sub.revision',previous) : t('sub.new')),
+    h('div',{className:'dp-source'},preview && h('img',{src:preview,alt:'',width:68,height:68}),t('sub.note')),
+    h('div',{className:'dp-maker-meta'},field('id',48),field('version',32),field('zh',48),field('en',48),
+      field('descZh',160),field('descEn',160),field('github',39),field('author',48),field('license',120),
+      h('label',null,t('sub.category'),selector(t('sub.category'),categories,fields.category,v=>change('category',v),k=>t('skin.'+k),'submit-category')),
+      field('tags',126)),
+    custom && h('label',{className:'dp-consent'},h('input',{type:'checkbox','data-action':'include-lines',checked:include,
+      onChange:e=>{setInclude(e.target.checked);setConfirm(false);setUrl('');setMessage('')}}),t('sub.include')),
+    h('details',null,h('summary',null,t('sub.lines')),
+      Object.keys(speech).length ? Object.entries(speech).map(([lang,lines])=>h('div',{key:lang,lang},
+        Object.entries(lines).map(([key,line])=>h('div',{key},lang+' · '+key+' — '+line)))) : t('sub.noLines')),
+    h('label',{className:'dp-consent'},h('input',{type:'checkbox',checked:fields.rightsConfirmed,
+      onChange:e=>change('rightsConfirmed',e.target.checked)}),t('sub.rights')),
+    confirm && h('strong',null,t('sub.public',{user:name})),
+    h('div',{className:'dp-actions'},
+      !url && h('button',{ type:'button','data-action':'submit-pr',disabled:!fields.rightsConfirmed,onClick:()=>send(true) },
+        t(busy ? 'sub.wait' : confirm ? 'sub.confirm' : 'sub.cliButton')),
+      confirm ? h('button',{type:'button',onClick:()=>setConfirm(false)},t('sub.cancel')) :
+        h('button',{type:'button','data-action':'submit-zip',disabled:!fields.rightsConfirmed,onClick:()=>send(false)},t('sub.export')),
+      url && link(url,t('sub.done'))),
+    message && h('span',{role:'status',className:'dp-note'},t(message)),
+    h('details',null,h('summary',null,t('sub.manual')),h('p',null,t('sub.steps')),
+      h('code',null,'skin: '+fields.id+' v'+fields.version),
+      h('div',{className:'dp-actions'},link(home+'/fork',t('sub.forkLink')),
+        valid && link('https://github.com/'+name+'/dsh-desk-pet-skins/upload/main',t('sub.upload')),
+        valid && link(home+'/compare/main...'+name+':dsh-desk-pet-skins:main?expand=1&title='+encodeURIComponent('skin: '+fields.id+' v'+fields.version),t('sub.compare')))))
+}
+
+export function PersonalExport({skin,t,settings}) {
+  const [state,setState] = React.useState('')
+  async function save() {
+    setState('sub.wait')
+    try {
+      const form = new FormData()
+      form.append('metadata',JSON.stringify({personal:true,localId:skin.id,speech:localSpeech(skin,settings.lines)}))
+      const res = await window.fetch(routeBase()+'/skins/submission',{
+        method:'POST',headers:{'X-Desk-Pet':'export'},body:form,
+      })
+      if (!res.ok) throw Error()
+      const a = document.createElement('a')
+      a.href = URL.createObjectURL(await res.blob())
+      a.download = skin.id+'.zip'
+      a.click()
+      window.setTimeout(()=>URL.revokeObjectURL(a.href),30000)
+      setState('')
+    } catch { setState('maker.error') }
+  }
+  return h('div',{className:'dp-actions'},h('button',{type:'button','data-action':'personal-export',
+    disabled:state==='sub.wait',onClick:save},t('sub.personal')),state && t(state))
+}
+
+function status(pr, catalog) {
+  if (pr.state === 'open') return pr.draft ? 'draft' : 'openPR'
+  if (!pr.pull_request?.merged_at) return 'closed'
+  const match = /^skin: ([a-z0-9_-]+) v(\d+\.\d+\.\d+)$/i.exec(pr.title)
+  return match && catalog.some(item=>item.id===match[1] && item.version.localeCompare(match[2],'en',{numeric:true})>=0)
+    ? 'listed' : 'merged'
+}
+
+export function Contributions({t, catalog, installed, label}) {
+  const settings = useSnapshot().settings
+  const [account,setAccount] = React.useState(settings.contributor)
+  const [history,setHistory] = React.useState(null)
+  const [busy,setBusy] = React.useState(false)
+  const [source,setSource] = React.useState('')
+  const [target,setTarget] = React.useState(null)
+  const local = installed.filter(s=>!s.builtin && !s.fromStore && !s.needsRepair)
+  const skin = local.find(s=>s.id===source)
+  const query = encodeURIComponent('repo:'+repo+' is:pr author:'+account)
+  async function refresh() {
+    setBusy(true)
+    setHistory(null)
+    try {
+      const r = await window.fetch('https://api.github.com/search/issues?q='+query+'&sort=updated&order=desc&per_page=50',
+        { credentials:'omit',referrerPolicy:'no-referrer' })
+      if (!r.ok) throw Error()
+      const {items} = await r.json()
+      setHistory(items)
+      writeSettings({contributor:account})
+    } catch { setHistory(false) }
+    finally { setBusy(false) }
+  }
+  return h('div',{className:'dp-community'},
+    h('span',{className:'dp-note'},t('sub.history')),
+    h('div',{className:'dp-actions'},
+      h('input',{type:'text',disabled:busy,maxLength:39,placeholder:t('sub.github'),'aria-label':t('sub.github'),value:account,
+        onChange:e=>{setAccount(e.target.value.trim());setHistory(null);setTarget(null)}}),
+      h('button',{type:'button','data-action':'lookup-pr',disabled:busy || !login.test(account),onClick:refresh},t(busy?'sub.wait':'sub.lookup')),
+      h('button',{type:'button',onClick:()=>loadSkins('?refresh=1')},t('sub.refresh')),
+      login.test(account) && link(home+'/pulls?q='+query,t('sub.link'))),
+    history === false && h('p',{role:'status'},t('sub.failed')),
+    history?.length === 0 && h('p',null,t('sub.none')),
+    Array.isArray(history) && history.map(pr=>h('div',{key:pr.number,className:'dp-item dp-head'},
+      link(home+'/pull/'+pr.number,'#'+pr.number+' '+pr.title),t('sub.'+status(pr,catalog)))),
+    h('p',null,t('sub.choose')),
+    h('div',{className:'dp-actions'},
+      selector(t('sub.source'),['',...local.map(s=>s.id)],source,setSource,k=>k? label(local.find(s=>s.id===k).name)||k : t('sub.source'),'local-source'),
+      selector(t('sub.update'),['',...catalog.filter(s=>account && s.github?.toLowerCase()===account.toLowerCase()).map(s=>s.id)],
+        target?.id || '',v=>setTarget(catalog.find(s=>s.id===v)),k=>k||t('sub.new'),'update-id')),
+    skin && h(Submission,{key:skin.id+':'+target?.id+':'+account,skin,preview:skin.thumbUrl,t,catalog,target,account}))
+}

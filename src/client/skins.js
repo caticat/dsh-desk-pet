@@ -1,4 +1,4 @@
-import { actions, required as BASE_POSES, normalizeMotion } from '../../actions.js'
+import { actions, normalizeSpeech, required as BASE_POSES, normalizeMotion } from '../../actions.js'
 import { React } from './runtime.js'
 import { DEFAULT_SKIN, normalizeSkin, store, writeSettings } from './state.js'
 
@@ -150,10 +150,10 @@ function normalizeSkinEntry(entry) {
     // Older Hosts returned builtin=false for bundled skins. Only user copies are removable.
     fromStore: !!entry.fromStore, needsRepair: !!entry.needsRepair,
     version: entry.version,
-    motion: normalizeMotion(entry.motion),
+    motion: normalizeMotion(entry.motion), speech: normalizeSpeech(entry.speech),
     builtin: entry.source !== 'user',
     overhang: Number.isFinite(entry.overhang) ? entry.overhang : 0,
-    name: entry.name,
+    name: entry.name, github: entry.github, author: entry.author, license: entry.license, tags: entry.tags, category: entry.category,
     description: entry.description,
     thumbUrl: mountPath(entry.preview || entry.thumbUrl),
     poses: remapPoses(entry.poses),

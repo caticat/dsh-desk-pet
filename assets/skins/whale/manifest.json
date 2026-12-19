@@ -1,5 +1,9 @@
 {
   "id": "whale",
+  "speech": {
+    "zh": { "petted": "发饰要歪啦～", "celebrating": "叮！任务上桌啦！", "reading": "让我翻翻菜单～" },
+    "en": { "petted": "Mind my flower!", "celebrating": "Ding! Task served!", "reading": "Let me check the menu." }
+  },
   "name": {
     "zh": "像素大肥鱼",
     "en": "Pixel Whale Maid"

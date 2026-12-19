@@ -249,6 +249,8 @@ var deskPet = (() => {
       passThrough: false,
       lines: {},
       personalities: {},
+      favorites: [],
+      contributor: "",
       snapToSurface: true,
       notifyOnComplete: true,
       notifyWhenFocused: true,
@@ -263,6 +265,8 @@ var deskPet = (() => {
       if (!raw) return next;
       var parsed = JSON.parse(raw);
       if (!parsed || typeof parsed !== "object") return next;
+      if (Array.isArray(parsed.favorites)) next.favorites = parsed.favorites.filter((id) => typeof id === "string" && SKIN_ID_RE.test(id));
+      if (typeof parsed.contributor === "string" && /^[a-z0-9-]{1,39}$/i.test(parsed.contributor)) next.contributor = parsed.contributor;
       for (const [id, value] of Object.entries(parsed.personalities || {})) {
         if (SKIN_ID_RE.test(id) && ["playful", "focused", "quiet"].includes(value)) next.personalities[id] = value;
       }
@@ -448,6 +452,20 @@ var deskPet = (() => {
     ["fxL", "fx-l", 4],
     ["fxR", "fx-r", 4]
   ];
+  var speechEvents = ["hello", "petted", "waiting", "celebrating", "error", "idle-full", "reading", "working-calm", "peek", "stretch"];
+  function normalizeSpeech(raw) {
+    const speech = {};
+    for (const lang of ["zh", "en"]) {
+      const entries = {};
+      for (const key of speechEvents) {
+        const text = raw?.[lang]?.[key];
+        if (typeof text === "string" && text.trim() && text.length <= 32 && !/[\u0000-\u001f\u007f]/.test(text))
+          entries[key] = text.trim();
+      }
+      if (Object.keys(entries).length) speech[lang] = entries;
+    }
+    return speech;
+  }
 
   // src/client/skins.js
   function perchOverhang(skin, size) {
@@ -571,9 +589,15 @@ var deskPet = (() => {
       needsRepair: !!entry.needsRepair,
       version: entry.version,
       motion: normalizeMotion(entry.motion),
+      speech: normalizeSpeech(entry.speech),
       builtin: entry.source !== "user",
       overhang: Number.isFinite(entry.overhang) ? entry.overhang : 0,
       name: entry.name,
+      github: entry.github,
+      author: entry.author,
+      license: entry.license,
+      tags: entry.tags,
+      category: entry.category,
       description: entry.description,
       thumbUrl: mountPath(entry.preview || entry.thumbUrl),
       poses: remapPoses(entry.poses)
@@ -859,6 +883,7 @@ var deskPet = (() => {
     return enabled && activity?.skin === skin && activity?.session === session ? activity.key : null;
   }
   function preset(skin, event, lang) {
+    if (skin?.speech?.[lang]?.[event]) return skin.speech[lang][event];
     if (lang === "en") return voices[profileName(skin)][event] || english[event];
     return personality(skin).phrases[event] || common[event];
   }
@@ -2649,6 +2674,417 @@ var deskPet = (() => {
     );
   }
 
+  // src/client/line-editor.js
+  function localSpeech(skin, lines) {
+    const out = {};
+    for (const lang of ["zh", "en"]) {
+      out[lang] = { ...skin.speech?.[lang] };
+      for (const event of speechEvents) {
+        const custom = lines[skin.id + ":" + lang + ":" + event]?.trim();
+        if (custom) out[lang][event] = custom;
+      }
+    }
+    return normalizeSpeech(out);
+  }
+  function LineEditor({ skin, name, settings, t, draft, onEdit, tools }) {
+    const [language, setLanguage] = React.useState("");
+    const [example, setExample] = React.useState("");
+    const lang = language || services.language();
+    const prefix = skin.id + ":" + lang + ":";
+    const custom = (key) => draft ? draft[lang]?.[key] || "" : settings.lines[prefix + key] || "";
+    const idle = speechEvents.slice(5);
+    const modified = speechEvents.some((key) => custom(key));
+    function reset() {
+      if (draft) return onEdit({ ...draft, [lang]: {} });
+      writeSettings({ lines: Object.fromEntries(Object.entries(settings.lines).filter(([key]) => !key.startsWith(prefix))) });
+    }
+    function change(key, value) {
+      if (draft) return onEdit({ ...draft, [lang]: { ...draft[lang], [key]: value.slice(0, 32) } });
+      const lines = { ...settings.lines };
+      if (value.trim()) lines[prefix + key] = value.slice(0, 32);
+      else delete lines[prefix + key];
+      writeSettings({ lines });
+    }
+    function row(key) {
+      const title = t((["hello", "peek", "stretch"].includes(key) ? "lines." : "pose.") + key);
+      const id = "dpet-line-" + key;
+      return h(
+        "div",
+        { key },
+        h(
+          "div",
+          { className: "dp-line" },
+          h("label", { htmlFor: id }, title),
+          h("input", {
+            id,
+            type: "text",
+            lang,
+            maxLength: 32,
+            "data-line": key,
+            placeholder: preset(skin, key, lang),
+            value: custom(key),
+            onChange: (event) => change(key, event.target.value)
+          }),
+          h("button", {
+            type: "button",
+            "data-preview-line": key,
+            "aria-pressed": example === key,
+            "aria-label": t("lines.preview") + " · " + title,
+            onClick: () => setExample(example === key ? "" : key)
+          }, t("lines.preview"))
+        ),
+        example === key && h(
+          "div",
+          { className: "dp-example", role: "status", lang },
+          h(Bubble, { text: custom(key).trim() || preset(skin, key, lang) })
+        )
+      );
+    }
+    return h(
+      "details",
+      { className: "dp-lines" },
+      h("summary", null, t("lines.title") + " · " + name),
+      h("span", { className: "dp-note" }, t(draft ? "lines.packHint" : "lines.hint")),
+      tools,
+      h(
+        "div",
+        { className: "dp-head" },
+        h(
+          "select",
+          {
+            value: lang,
+            "aria-label": t("lines.language"),
+            "data-action": "line-language",
+            onChange: (event) => setLanguage(event.target.value)
+          },
+          h("option", { value: "zh" }, "中文"),
+          h("option", { value: "en" }, "English")
+        ),
+        h("button", {
+          type: "button",
+          "data-action": "reset-lines",
+          disabled: !modified,
+          onClick: reset
+        }, t("lines.reset"))
+      ),
+      h("div", { className: "dp-note" }, t("lines.interaction")),
+      speechEvents.slice(0, 5).map(row),
+      idle.length > 0 && h("div", { className: "dp-note" }, t("lines.idle")),
+      idle.map(row)
+    );
+  }
+
+  // src/client/community.js
+  var repo = "caticat/dsh-desk-pet-skins";
+  var home = "https://github.com/" + repo;
+  var login = /^[a-z0-9][a-z0-9-]{0,38}$/i;
+  var categories = ["character", "animal", "fantasy", "other"];
+  function link(url, label) {
+    return h("a", { href: url, target: "_blank", rel: "noopener noreferrer", className: "dp-link" }, label);
+  }
+  function selector(label, keys, value, onChange, title, id) {
+    return h(
+      "select",
+      { "aria-label": label, "data-action": id, value, onChange: (e) => onChange(e.target.value) },
+      keys.map((key) => h("option", { key, value: key }, title(key)))
+    );
+  }
+  function nextVersion(current) {
+    const parts = typeof current === "string" ? current.split(".") : null;
+    return parts?.length === 3 ? parts[0] + "." + parts[1] + "." + (Number(parts[2]) + 1) : "1.0.0";
+  }
+  function Submission({ skin, pack, preview, t, catalog, target, account = "" }) {
+    const settings = useSnapshot().settings;
+    const [include, setInclude] = React.useState(false);
+    const custom = !pack && Object.keys(settings.lines).some((k) => k.startsWith(skin.id + ":"));
+    const speech = custom && include ? localSpeech(skin, settings.lines) : skin.speech || {};
+    const previous = target || catalog.find((item) => item.id === skin.id);
+    const original = previous || skin;
+    const [fields, setFields] = React.useState(() => ({
+      id: original.id,
+      github: account || original.github || "",
+      author: original.author || "",
+      zh: original.name?.zh || "",
+      en: original.name?.en || "",
+      descZh: original.description?.zh || "",
+      descEn: original.description?.en || "",
+      category: original.category || "other",
+      tags: (original.tags || []).join(", "),
+      license: original.license || "",
+      version: previous ? nextVersion(previous.version) : skin.version || "1.0.0",
+      rightsConfirmed: false
+    }));
+    const [confirm, setConfirm] = React.useState(false);
+    const [busy, setBusy] = React.useState(false);
+    const [message, setMessage] = React.useState("");
+    const [url, setUrl] = React.useState("");
+    const name = fields.github.trim();
+    const valid = login.test(name);
+    function change(key, value) {
+      setFields({ ...fields, [key]: value });
+      setConfirm(false);
+      setMessage("");
+      setUrl("");
+    }
+    function field(key, maxLength) {
+      return h(
+        "label",
+        { key },
+        key === "id" ? "ID" : t("sub." + key),
+        h("input", {
+          "data-submission": key,
+          value: fields[key],
+          maxLength,
+          type: "text",
+          onChange: (e) => change(key, e.target.value)
+        })
+      );
+    }
+    async function send(publish) {
+      if (busy) return;
+      if (!valid || !fields.rightsConfirmed || ["author", "zh", "en", "descZh", "descEn", "license"].some((k) => !fields[k].trim()))
+        return setMessage("sub.invalid");
+      if (publish && !confirm) {
+        setConfirm(true);
+        return;
+      }
+      setBusy(true);
+      setConfirm(false);
+      setMessage("");
+      try {
+        const form = new FormData();
+        form.append("metadata", JSON.stringify({
+          id: fields.id.trim(),
+          localId: skin.id,
+          speech,
+          github: name,
+          author: fields.author.trim(),
+          description: { zh: fields.descZh.trim(), en: fields.descEn.trim() },
+          name: { zh: fields.zh.trim(), en: fields.en.trim() },
+          tags: [...new Set(fields.tags.split(/[,，]/).map((v) => v.trim()).filter(Boolean))],
+          rightsConfirmed: fields.rightsConfirmed,
+          license: fields.license.trim(),
+          version: fields.version.trim(),
+          category: fields.category
+        }));
+        if (pack) form.append("pack", pack, "source.zip");
+        const res = await window.fetch(routeBase() + "/skins/submission", {
+          method: "POST",
+          headers: { "X-Desk-Pet": publish ? "submit" : "export" },
+          body: form
+        });
+        if (!res.ok) {
+          const { error } = await res.json();
+          return setMessage("sub." + (error === "version" ? "badVersion" : error === "github" ? "failed" : error));
+        }
+        writeSettings({ contributor: name });
+        if (publish) {
+          const pr = await res.json();
+          if (!Number.isSafeInteger(pr.number)) throw Error();
+          setUrl(home + "/pull/" + pr.number);
+        } else {
+          const a = document.createElement("a");
+          a.href = URL.createObjectURL(await res.blob());
+          a.download = fields.id + ".zip";
+          a.click();
+          window.setTimeout(() => URL.revokeObjectURL(a.href), 3e4);
+          setMessage("sub.saved");
+        }
+      } catch {
+        setMessage("sub.failed");
+      } finally {
+        setBusy(false);
+      }
+    }
+    return h(
+      "fieldset",
+      { className: "dp-submit", disabled: busy },
+      h("legend", null, previous ? t("sub.revision", previous) : t("sub.new")),
+      h("div", { className: "dp-source" }, preview && h("img", { src: preview, alt: "", width: 68, height: 68 }), t("sub.note")),
+      h(
+        "div",
+        { className: "dp-maker-meta" },
+        field("id", 48),
+        field("version", 32),
+        field("zh", 48),
+        field("en", 48),
+        field("descZh", 160),
+        field("descEn", 160),
+        field("github", 39),
+        field("author", 48),
+        field("license", 120),
+        h("label", null, t("sub.category"), selector(t("sub.category"), categories, fields.category, (v) => change("category", v), (k) => t("skin." + k), "submit-category")),
+        field("tags", 126)
+      ),
+      custom && h("label", { className: "dp-consent" }, h("input", {
+        type: "checkbox",
+        "data-action": "include-lines",
+        checked: include,
+        onChange: (e) => {
+          setInclude(e.target.checked);
+          setConfirm(false);
+          setUrl("");
+          setMessage("");
+        }
+      }), t("sub.include")),
+      h(
+        "details",
+        null,
+        h("summary", null, t("sub.lines")),
+        Object.keys(speech).length ? Object.entries(speech).map(([lang, lines]) => h(
+          "div",
+          { key: lang, lang },
+          Object.entries(lines).map(([key, line]) => h("div", { key }, lang + " · " + key + " — " + line))
+        )) : t("sub.noLines")
+      ),
+      h("label", { className: "dp-consent" }, h("input", {
+        type: "checkbox",
+        checked: fields.rightsConfirmed,
+        onChange: (e) => change("rightsConfirmed", e.target.checked)
+      }), t("sub.rights")),
+      confirm && h("strong", null, t("sub.public", { user: name })),
+      h(
+        "div",
+        { className: "dp-actions" },
+        !url && h(
+          "button",
+          { type: "button", "data-action": "submit-pr", disabled: !fields.rightsConfirmed, onClick: () => send(true) },
+          t(busy ? "sub.wait" : confirm ? "sub.confirm" : "sub.cliButton")
+        ),
+        confirm ? h("button", { type: "button", onClick: () => setConfirm(false) }, t("sub.cancel")) : h("button", { type: "button", "data-action": "submit-zip", disabled: !fields.rightsConfirmed, onClick: () => send(false) }, t("sub.export")),
+        url && link(url, t("sub.done"))
+      ),
+      message && h("span", { role: "status", className: "dp-note" }, t(message)),
+      h(
+        "details",
+        null,
+        h("summary", null, t("sub.manual")),
+        h("p", null, t("sub.steps")),
+        h("code", null, "skin: " + fields.id + " v" + fields.version),
+        h(
+          "div",
+          { className: "dp-actions" },
+          link(home + "/fork", t("sub.forkLink")),
+          valid && link("https://github.com/" + name + "/dsh-desk-pet-skins/upload/main", t("sub.upload")),
+          valid && link(home + "/compare/main..." + name + ":dsh-desk-pet-skins:main?expand=1&title=" + encodeURIComponent("skin: " + fields.id + " v" + fields.version), t("sub.compare"))
+        )
+      )
+    );
+  }
+  function PersonalExport({ skin, t, settings }) {
+    const [state, setState] = React.useState("");
+    async function save() {
+      setState("sub.wait");
+      try {
+        const form = new FormData();
+        form.append("metadata", JSON.stringify({ personal: true, localId: skin.id, speech: localSpeech(skin, settings.lines) }));
+        const res = await window.fetch(routeBase() + "/skins/submission", {
+          method: "POST",
+          headers: { "X-Desk-Pet": "export" },
+          body: form
+        });
+        if (!res.ok) throw Error();
+        const a = document.createElement("a");
+        a.href = URL.createObjectURL(await res.blob());
+        a.download = skin.id + ".zip";
+        a.click();
+        window.setTimeout(() => URL.revokeObjectURL(a.href), 3e4);
+        setState("");
+      } catch {
+        setState("maker.error");
+      }
+    }
+    return h("div", { className: "dp-actions" }, h("button", {
+      type: "button",
+      "data-action": "personal-export",
+      disabled: state === "sub.wait",
+      onClick: save
+    }, t("sub.personal")), state && t(state));
+  }
+  function status(pr, catalog) {
+    if (pr.state === "open") return pr.draft ? "draft" : "openPR";
+    if (!pr.pull_request?.merged_at) return "closed";
+    const match = /^skin: ([a-z0-9_-]+) v(\d+\.\d+\.\d+)$/i.exec(pr.title);
+    return match && catalog.some((item) => item.id === match[1] && item.version.localeCompare(match[2], "en", { numeric: true }) >= 0) ? "listed" : "merged";
+  }
+  function Contributions({ t, catalog, installed, label }) {
+    const settings = useSnapshot().settings;
+    const [account, setAccount] = React.useState(settings.contributor);
+    const [history, setHistory] = React.useState(null);
+    const [busy, setBusy] = React.useState(false);
+    const [source, setSource] = React.useState("");
+    const [target, setTarget] = React.useState(null);
+    const local = installed.filter((s) => !s.builtin && !s.fromStore && !s.needsRepair);
+    const skin = local.find((s) => s.id === source);
+    const query = encodeURIComponent("repo:" + repo + " is:pr author:" + account);
+    async function refresh() {
+      setBusy(true);
+      setHistory(null);
+      try {
+        const r = await window.fetch(
+          "https://api.github.com/search/issues?q=" + query + "&sort=updated&order=desc&per_page=50",
+          { credentials: "omit", referrerPolicy: "no-referrer" }
+        );
+        if (!r.ok) throw Error();
+        const { items } = await r.json();
+        setHistory(items);
+        writeSettings({ contributor: account });
+      } catch {
+        setHistory(false);
+      } finally {
+        setBusy(false);
+      }
+    }
+    return h(
+      "div",
+      { className: "dp-community" },
+      h("span", { className: "dp-note" }, t("sub.history")),
+      h(
+        "div",
+        { className: "dp-actions" },
+        h("input", {
+          type: "text",
+          disabled: busy,
+          maxLength: 39,
+          placeholder: t("sub.github"),
+          "aria-label": t("sub.github"),
+          value: account,
+          onChange: (e) => {
+            setAccount(e.target.value.trim());
+            setHistory(null);
+            setTarget(null);
+          }
+        }),
+        h("button", { type: "button", "data-action": "lookup-pr", disabled: busy || !login.test(account), onClick: refresh }, t(busy ? "sub.wait" : "sub.lookup")),
+        h("button", { type: "button", onClick: () => loadSkins("?refresh=1") }, t("sub.refresh")),
+        login.test(account) && link(home + "/pulls?q=" + query, t("sub.link"))
+      ),
+      history === false && h("p", { role: "status" }, t("sub.failed")),
+      history?.length === 0 && h("p", null, t("sub.none")),
+      Array.isArray(history) && history.map((pr) => h(
+        "div",
+        { key: pr.number, className: "dp-item dp-head" },
+        link(home + "/pull/" + pr.number, "#" + pr.number + " " + pr.title),
+        t("sub." + status(pr, catalog))
+      )),
+      h("p", null, t("sub.choose")),
+      h(
+        "div",
+        { className: "dp-actions" },
+        selector(t("sub.source"), ["", ...local.map((s) => s.id)], source, setSource, (k) => k ? label(local.find((s) => s.id === k).name) || k : t("sub.source"), "local-source"),
+        selector(
+          t("sub.update"),
+          ["", ...catalog.filter((s) => account && s.github?.toLowerCase() === account.toLowerCase()).map((s) => s.id)],
+          target?.id || "",
+          (v) => setTarget(catalog.find((s) => s.id === v)),
+          (k) => k || t("sub.new"),
+          "update-id"
+        )
+      ),
+      skin && h(Submission, { key: skin.id + ":" + target?.id + ":" + account, skin, preview: skin.thumbUrl, t, catalog, target, account })
+    );
+  }
+
   // image-format.js
   function matchesArtwork(file, bytes) {
     if (bytes.length < 20) return false;
@@ -2685,6 +3121,7 @@ var deskPet = (() => {
       const head = new DataView(new ArrayBuffer(30));
       head.setUint32(0, 67324752, true);
       head.setUint16(4, 20, true);
+      head.setUint16(6, 2048, true);
       head.setUint16(12, 33, true);
       head.setUint32(14, crc32(data), true);
       head.setUint32(18, data.length, true);
@@ -2710,7 +3147,7 @@ var deskPet = (() => {
     if (blob.size > 32 * 1048576) throw Error("skin.limits");
     return blob;
   }
-  async function makeSkinPack({ id, zh, en, personality: personality2, files }) {
+  async function makeSkinPack({ id, zh, en, personality: personality2, files, speech }) {
     if (!/^[a-z0-9][a-z0-9_-]{0,47}$/.test(id) || /^(whale|whale-hoodie|slime|con|prn|aux|nul|com\d|lpt\d)$/.test(id))
       throw Error("skin.badId");
     if (!files["idle-calm"]) throw Error("maker.need");
@@ -2738,6 +3175,7 @@ var deskPet = (() => {
       renderer: "layers",
       preview: poses["idle-calm"].body,
       motion: { personality: personality2 },
+      speech: normalizeSpeech(speech),
       poses
     };
     entries.unshift(["manifest.json", new TextEncoder().encode(JSON.stringify(manifest, null, 2))]);
@@ -2745,11 +3183,14 @@ var deskPet = (() => {
   }
 
   // src/client/maker.js
-  function SkinMaker({ t, busy, install }) {
+  function SkinMaker({ t, busy, install, catalog }) {
+    const [draft, setDraft] = React.useState({});
+    const [submission, setSubmission] = React.useState(null);
     const [meta, setMeta] = React.useState({ id: "", zh: "", en: "", personality: "playful" });
     const [art, setArt] = React.useState({});
     const [error, setError] = React.useState("");
     const [working, setWorking] = React.useState(false);
+    React.useEffect(() => setSubmission(null), [art, meta, draft]);
     const urls = React.useRef(/* @__PURE__ */ new Set());
     React.useEffect(() => () => {
       for (const url of urls.current) URL.revokeObjectURL(url);
@@ -2795,13 +3236,14 @@ var deskPet = (() => {
       setError("");
       try {
         const files = Object.fromEntries(Object.entries(art).map(([key, item]) => [key, item.file]));
-        const zip2 = await makeSkinPack({ ...meta, files });
+        const zip2 = await makeSkinPack({ ...meta, files, speech: draft });
+        if (save === "submit") return setSubmission(zip2);
         if (!save) return install(zip2);
-        const link = document.createElement("a");
-        link.href = URL.createObjectURL(zip2);
-        link.download = meta.id + ".zip";
-        link.click();
-        window.setTimeout(() => URL.revokeObjectURL(link.href), 3e4);
+        const link2 = document.createElement("a");
+        link2.href = URL.createObjectURL(zip2);
+        link2.download = meta.id + ".zip";
+        link2.click();
+        window.setTimeout(() => URL.revokeObjectURL(link2.href), 3e4);
       } catch (err) {
         setError(["maker.need", "skin.limits", "skin.badId", "maker.format"].includes(err.message) ? err.message : "maker.error");
       } finally {
@@ -2869,13 +3311,22 @@ var deskPet = (() => {
           }, "×")
         );
       })),
+      h(LineEditor, { skin: { id: "", motion: { personality: meta.personality } }, name: meta.zh || meta.en || meta.id || t("maker.title"), draft, onEdit: setDraft, t }),
       h(
         "div",
         { className: "dp-actions" },
+        h("button", { type: "button", disabled: locked, "data-action": "maker-submit", onClick: () => build("submit") }, t("sub.open")),
         h("span", null, Object.keys(art).length + " / 16"),
         h("button", { type: "button", disabled: locked, "data-action": "maker-export", onClick: () => build(true) }, t("maker.export")),
         h("button", { type: "button", disabled: locked, "data-action": "maker-install", onClick: () => build(false) }, t("maker.install"))
       ),
+      submission && h(Submission, {
+        skin: { id: meta.id, name: { zh: meta.zh, en: meta.en }, speech: normalizeSpeech(draft) },
+        pack: submission,
+        preview: art["idle-calm"]?.url,
+        t,
+        catalog
+      }),
       error && h("span", { role: "alert", className: "dp-note" }, t(error))
     );
   }
@@ -2975,6 +3426,16 @@ var deskPet = (() => {
 .dpet-settings .dp-field input {width:38px;flex:1;min-width:0;padding:0;border:none;background:transparent;color:var(--ink);font:inherit;font-size:13px;text-align:right}
 .dpet-settings .dp-meter {display:flex;gap:2px;height:5px;margin:12px 0 6px;border-radius:4px;overflow:hidden}
 .dpet-settings .dp-meter span {border-radius:2px}
+.dpet-settings .dp-submit {display:grid;gap:12px;border:1px solid var(--rule);border-radius:12px;min-width:0;padding:14px;margin:10px 0}
+.dpet-settings .dp-submit legend {color:var(--accent);font-weight:600}
+.dpet-settings .dp-source,.dpet-settings .dp-consent {display:flex;align-items:center;gap:9px;font-size:12px}
+.dpet-settings .dp-community :is(input,select) {background:var(--surface);color:inherit;font:inherit;font-size:12px;min-width:0;max-width:100%;border:1px solid var(--rule);border-radius:8px;padding:6px}
+.dpet-settings .dp-link,.dpet-settings .dp-tags {font-size:12px;color:var(--accent);overflow-wrap:anywhere}
+.dpet-settings button.dp-fav {position:absolute;right:4px;top:4px;background:var(--surface);padding:3px 7px;font-size:16px}
+.dpet-settings button.dp-fav[aria-pressed=true] {color:var(--accent);background:var(--tint)}
+.dpet-settings [data-catalog-skin] {padding-inline:10px;overflow-wrap:anywhere}
+.dpet-settings .dp-cards:has([data-catalog-skin]) {grid-template-columns:repeat(auto-fill,minmax(min(155px,100%),1fr))}
+.dpet-settings summary {cursor:pointer}
 @container (max-width:410px){
   .dpet-settings .dp-maker-grid {grid-template-columns:repeat(2,minmax(0,1fr))}
 }
@@ -2990,92 +3451,6 @@ var deskPet = (() => {
 @media (prefers-reduced-motion:reduce) {.dpet-settings *,.dpet-settings *::before{transition:none!important}}
 @media (forced-colors:active) {.dpet-settings input[role="switch"]{appearance:auto;padding:0}.dpet-settings input[role="switch"]::before{display:none}}
 `;
-
-  // src/client/line-editor.js
-  function LineEditor({ skin, name, settings, t }) {
-    const [language, setLanguage] = React.useState("");
-    const [example, setExample] = React.useState("");
-    const lang = language || services.language();
-    const prefix = settings.skin + ":" + lang + ":";
-    const custom = (key) => settings.lines[prefix + key] || "";
-    const defaults = skin?.id === "slime" ? ["stretch", "peek"] : personality(skin).choices;
-    const idle = (skin?.motion?.pastimes || defaults).filter((key) => key === "stretch" || key === "peek" || skin?.poses?.[key]?.body);
-    const modified = Object.keys(settings.lines).some((key) => key.startsWith(prefix));
-    function change(key, value) {
-      const lines = { ...settings.lines };
-      if (value.trim()) lines[prefix + key] = value.slice(0, 32);
-      else delete lines[prefix + key];
-      writeSettings({ lines });
-    }
-    function row(key) {
-      const title = t((["hello", "peek", "stretch"].includes(key) ? "lines." : "pose.") + key);
-      const id = "dpet-line-" + key;
-      return h(
-        "div",
-        { key },
-        h(
-          "div",
-          { className: "dp-line" },
-          h("label", { htmlFor: id }, title),
-          h("input", {
-            id,
-            type: "text",
-            lang,
-            maxLength: 32,
-            "data-line": key,
-            placeholder: preset(skin, key, lang),
-            value: custom(key),
-            onChange: (event) => change(key, event.target.value)
-          }),
-          h("button", {
-            type: "button",
-            "data-preview-line": key,
-            "aria-pressed": example === key,
-            "aria-label": t("lines.preview") + " · " + title,
-            onClick: () => setExample(example === key ? "" : key)
-          }, t("lines.preview"))
-        ),
-        example === key && h(
-          "div",
-          { className: "dp-example", role: "status", lang },
-          h(Bubble, { text: custom(key).trim() || preset(skin, key, lang) })
-        )
-      );
-    }
-    return h(
-      "details",
-      { className: "dp-lines" },
-      h("summary", null, t("lines.title") + " · " + name),
-      h("span", { className: "dp-note" }, t("lines.hint")),
-      h(
-        "div",
-        { className: "dp-head" },
-        h(
-          "select",
-          {
-            value: lang,
-            "aria-label": t("lines.language"),
-            "data-action": "line-language",
-            onChange: (event) => setLanguage(event.target.value)
-          },
-          h("option", { value: "zh" }, "中文"),
-          h("option", { value: "en" }, "English")
-        ),
-        h("button", {
-          type: "button",
-          "data-action": "reset-lines",
-          disabled: !modified,
-          onClick: () => writeSettings({ lines: Object.fromEntries(
-            Object.entries(settings.lines).filter(([key]) => !key.startsWith(prefix))
-          ) })
-        }, t("lines.reset"))
-      ),
-      h("div", { className: "dp-note" }, t("lines.interaction")),
-      ["hello", "petted", "waiting", "celebrating", "error"].map(row),
-      idle.length > 0 && h("div", { className: "dp-note" }, t("lines.idle")),
-      idle.map(row)
-    );
-  }
 
   // src/client/preview.js
   function PosePreview({ skins, current, t }) {
@@ -3658,14 +4033,25 @@ var deskPet = (() => {
     const [removing, setRemoving] = React.useState(null);
     const [query, setQuery] = React.useState("");
     const [filter, setFilter] = React.useState("all");
+    const settings = useSnapshot().settings;
+    const favorites = settings.favorites;
+    const [category, setCategory] = React.useState("category");
+    const [tag, setTag] = React.useState("");
+    const [order, setOrder] = React.useState("featured");
+    const tags = [...new Set(catalog.flatMap((item) => item.tags || []))];
     const byId = new Map(installed.map((skin) => [skin.id, skin]));
     const updates = catalog.filter((item) => item.update && byId.has(item.id));
     const visible = catalog.filter((item) => {
       if (filter === "updates" && !updates.includes(item)) return false;
       if (filter === "available" && byId.has(item.id)) return false;
-      const names = [item.id, skinText(item.name), item.name?.zh, item.name?.en];
+      if (filter === "favorites" && !favorites.includes(item.id)) return false;
+      if (category !== "category" && category !== item.category) return false;
+      if (tag && !item.tags?.includes(tag)) return false;
+      const names = [item.id, item.author, item.github, ...item.tags || [], skinText(item.name), item.name?.zh, item.name?.en];
       return names.join(" ").toLowerCase().includes(query.trim().toLowerCase());
     });
+    if (order === "newest") visible.sort((a, b) => (b.updated || 0) - (a.updated || 0));
+    if (order === "byName") visible.sort((a, b) => skinText(a.name).localeCompare(skinText(b.name), services.language()));
     var busy = !!snapshot.busy || snapshot.refreshing;
     var nameStyle = { fontSize: "12px", textAlign: "center", overflowWrap: "anywhere" };
     React.useEffect(function() {
@@ -3676,7 +4062,7 @@ var deskPet = (() => {
       setRemoving(null);
       tab[1](section);
       refresh[1](refresh[0] + 1);
-      if (section === "store") loadSkins(force ? "?refresh=1" : "?store=1");
+      if (section === "store" || section === "mine") loadSkins(force ? "?refresh=1" : "?store=1");
       else if (section === "installed") loadSkins();
     }
     function run(promise, okKey, selectInstalled) {
@@ -3707,20 +4093,22 @@ var deskPet = (() => {
       }, label);
     }
     function installedPanel() {
+      const skin = byId.get(props.current);
+      const local = skin?.builtin === false && !skin.fromStore && !skin.needsRepair;
       return h(
         "div",
         { style: STACK },
-        h("div", { className: "dp-cards" }, installed.map(function(skin) {
-          const active = skin.id === props.current;
-          const removable = active && skin.builtin === false;
-          const name = skinText(skin.name) || skin.id;
-          const version = !skin.builtin && skin.version ? " · v" + skin.version : "";
+        h("div", { className: "dp-cards" }, installed.map(function(skin2) {
+          const active = skin2.id === props.current;
+          const removable = active && skin2.builtin === false;
+          const name = skinText(skin2.name) || skin2.id;
+          const version = !skin2.builtin && skin2.version ? " · v" + skin2.version : "";
           const question = t("skin.removePrompt", { name });
-          if (removable && removing === skin) {
+          if (removable && removing === skin2) {
             return h(
               "div",
               {
-                key: skin.id,
+                key: skin2.id,
                 className: "dp-card dp-confirm",
                 role: "group",
                 "aria-label": question,
@@ -3732,7 +4120,7 @@ var deskPet = (() => {
                 }
               },
               h("strong", null, question),
-              h("span", { className: "dp-status" }, skin.id + version),
+              h("span", { className: "dp-status" }, skin2.id + version),
               h("button", {
                 type: "button",
                 autoFocus: true,
@@ -3740,44 +4128,44 @@ var deskPet = (() => {
                 onClick: () => setRemoving(null)
               }, t("skin.cancel")),
               action(t("skin.confirmRemove"), "confirm-remove", () => {
-                if (store.get().settings.skin !== skin.id || busy) return;
+                if (store.get().settings.skin !== skin2.id || busy) return;
                 setRemoving(null);
-                run(removeSkin(skin.id), "skin.removed");
-              }, skin.id)
+                run(removeSkin(skin2.id), "skin.removed");
+              }, skin2.id)
             );
           }
-          const status = skin.needsRepair ? "skin.damaged" : active ? "skin.active" : skin.builtin ? "skin.builtin" : skin.fromStore ? "skin.downloadedLabel" : "skin.local";
+          const status2 = skin2.needsRepair ? "skin.damaged" : active ? "skin.active" : skin2.builtin ? "skin.builtin" : skin2.fromStore ? "skin.downloadedLabel" : "skin.local";
           return h(
             "div",
-            { key: skin.id, className: "dp-choice" },
+            { key: skin2.id, className: "dp-choice" },
             h(
               "button",
               {
                 type: "button",
-                "data-skin": skin.id,
+                "data-skin": skin2.id,
                 "data-skin-active": active ? "true" : "false",
                 "aria-pressed": active,
-                title: skinText(skin.description),
+                title: skinText(skin2.description),
                 className: "dp-card",
                 onClick: () => {
                   setRemoving(null);
                   notice[1]("");
-                  writeSettings({ skin: normalizeSkin(skin.id) });
+                  writeSettings({ skin: normalizeSkin(skin2.id) });
                 }
               },
-              preview(skin, skin.thumbUrl),
+              preview(skin2, skin2.thumbUrl),
               h("span", { style: nameStyle }, name),
-              h("span", { className: "dp-status" }, t(status) + version)
+              h("span", { className: "dp-status" }, t(status2) + version)
             ),
             removable && h("button", {
               type: "button",
               className: "dp-trash",
               "data-action": "remove-skin",
-              "data-skin": skin.id,
+              "data-skin": skin2.id,
               title: question,
               "aria-label": question,
               disabled: busy,
-              onClick: () => setRemoving(skin)
+              onClick: () => setRemoving(skin2)
             }, h(
               "svg",
               {
@@ -3795,7 +4183,15 @@ var deskPet = (() => {
             ))
           );
         })),
-        h(PosePreview, { current: props.current, t, skins: installed.map((skin) => ({ ...skin, label: skinText(skin.name) })) })
+        h(PosePreview, { current: props.current, t, skins: installed.map((skin2) => ({ ...skin2, label: skinText(skin2.name) })) }),
+        skin && h(LineEditor, { key: skin.id, skin, name: skinText(skin.name) || skin.id, settings, t, tools: props.tools }),
+        local && h(PersonalExport, { key: "export-" + skin.id, skin, t, settings }),
+        local && h(
+          "details",
+          { key: "submit-" + skin.id },
+          h("summary", null, t("sub.open") + " · " + skinText(skin.name)),
+          h(Submission, { skin, preview: skin.thumbUrl, t, catalog, account: settings.contributor })
+        )
       );
     }
     function storePanel() {
@@ -3824,20 +4220,29 @@ var deskPet = (() => {
               style: { ...NUM_INPUT, width: "auto" },
               onChange: (event) => setFilter(event.target.value)
             },
-            ["all", "available", "updates"].map((key) => h(
+            ["all", "available", "updates", "favorites"].map((key) => h(
               "option",
               { key, value: key },
               t("skin." + key) + (key === "updates" ? " (" + updates.length + ")" : "")
             ))
           )
         ),
+        h(
+          "div",
+          { className: "dp-actions dp-community" },
+          selector(t("skin.category"), ["category", ...categories], category, setCategory, (k) => t("skin." + k), "store-category"),
+          selector(t("skin.filterTag"), ["", ...tags], tag, setTag, (k) => k || t("skin.filterTag"), "store-tag"),
+          selector(t("skin.order"), ["featured", "byName", "newest"], order, setOrder, (k) => t("skin." + k), "store-order")
+        ),
         !visible.length && !busy && h(
           "div",
           { style: ROW, role: "status" },
           t("skin.empty"),
-          (query || filter !== "all") && action(t("skin.reset"), "store-reset", () => {
+          (query || tag || category !== "category" || filter !== "all") && action(t("skin.reset"), "store-reset", () => {
             setQuery("");
             setFilter("all");
+            setTag("");
+            setCategory("category");
           })
         ),
         h("div", { className: "dp-cards" }, visible.map(function(item) {
@@ -3851,8 +4256,20 @@ var deskPet = (() => {
               className: "dp-card",
               title: skinText(item.description)
             },
+            h("button", {
+              type: "button",
+              className: "dp-fav",
+              "data-action": "favorite",
+              "aria-label": t("skin.favorite") + " · " + skinText(item.name),
+              "aria-pressed": favorites.includes(item.id),
+              onClick: () => writeSettings({ favorites: favorites.includes(item.id) ? favorites.filter((id) => id !== item.id) : [...favorites, item.id] })
+            }, favorites.includes(item.id) ? "★" : "☆"),
             preview(item, mountPath(item.preview)),
             h("span", { style: nameStyle }, skinText(item.name)),
+            item.github && link("https://github.com/" + item.github, t("skin.author", { author: item.author || item.github })),
+            h("span", { className: "dp-note" }, skinText(item.description)),
+            item.tags?.length > 0 && h("span", { className: "dp-tags" }, item.tags.map((tag2) => "#" + tag2).join(" ")),
+            item.license && link("https://github.com/caticat/dsh-desk-pet-skins/tree/" + (item.revision || "main") + "/" + item.id, item.license),
             item.version ? h(
               "span",
               { style: SECONDARY },
@@ -3936,7 +4353,7 @@ var deskPet = (() => {
           )
         ),
         h("span", { style: SECONDARY }, t("skin.limits")),
-        h(SkinMaker, { t, busy, install: (zip2) => run(importSkin([zip2], "zip"), "skin.imported", true) }),
+        h(SkinMaker, { t, catalog, busy, install: (zip2) => run(importSkin([zip2], "zip"), "skin.imported", true) }),
         snapshot.busy ? h("span", { style: SECONDARY }, t("skin.importing")) : null
       );
     }
@@ -3946,7 +4363,7 @@ var deskPet = (() => {
       h(
         "div",
         { className: "dp-tabs", role: "group", "aria-label": t("skin.label") },
-        ["installed", "store", "import", "preferences"].map((key) => h(
+        ["installed", "store", "import", "mine", "preferences"].map((key) => h(
           "button",
           {
             key,
@@ -3963,13 +4380,13 @@ var deskPet = (() => {
         "div",
         { className: "dp-head" },
         heading("skin", t(tab[0] === "installed" ? "skin.label" : "skin." + tab[0])),
-        tab[0] !== "import" && action(
+        tab[0] !== "import" && tab[0] !== "mine" && action(
           t(snapshot.refreshing ? "skin.loading" : "skin.refresh"),
           "refresh-skins",
           () => show(tab[0], true)
         )
       ),
-      tab[0] === "preferences" ? null : tab[0] === "installed" ? installedPanel() : tab[0] === "store" ? storePanel() : importPanel(),
+      tab[0] === "preferences" ? null : tab[0] === "installed" ? installedPanel() : tab[0] === "store" ? storePanel() : tab[0] === "mine" ? h(Contributions, { t, catalog, installed, label: skinText }) : importPanel(),
       tab[0] !== "preferences" && snapshot.error ? h("span", { style: SECONDARY }, t("skin.offline")) : null,
       notice[0] ? h("span", { role: "status", style: SECONDARY }, notice[0]) : null
     );
@@ -4067,23 +4484,18 @@ var deskPet = (() => {
         );
       }
       const currentSkin = skinMeta(settings.skin);
-      const speech = h(
+      const tools = behavior(settings, "chatter") && h(
         "div",
-        null,
-        behavior(settings, "chatter") && h(
-          "div",
-          { className: "dp-actions", role: "status" },
-          button("test-speech", "chatter.test", testSpeech),
-          h(Speech, { inline: true, skin: currentSkin, sample: snapshot.speechTest })
-        ),
-        h(LineEditor, { key: settings.skin, skin: currentSkin, name: skinText(currentSkin?.name) || settings.skin, settings, t })
+        { className: "dp-actions", role: "status" },
+        button("test-speech", "chatter.test", testSpeech),
+        h(Speech, { inline: true, skin: currentSkin, sample: snapshot.speechTest })
       );
       const { full, anxious, critical } = thresholds;
       return h(
         "div",
         { className: "dpet-settings" },
         h("style", null, settingsCSS),
-        h(SkinPicker, { t, tab, current: normalizeSkin(settings.skin) }),
+        h(SkinPicker, { t, tab, tools, current: normalizeSkin(settings.skin) }),
         tab[0] === "preferences" && h(
           "div",
           { className: "dp-settings-body" },
@@ -4173,7 +4585,7 @@ var deskPet = (() => {
                 t("profile.hint", { name: skinText(currentSkin?.name) || settings.skin })
               )
             ),
-            ...Object.keys(behaviorDefaults).filter((key) => key === "basicMode" || !settings.basicMode).map((key) => toggle(key, void 0, void 0, key === "chatter" ? speech : null))
+            ...Object.keys(behaviorDefaults).filter((key) => key === "basicMode" || !settings.basicMode).map((key) => toggle(key))
           ),
           group(
             "placement",
@@ -4204,6 +4616,80 @@ var deskPet = (() => {
   // src/client/locale.js
   var NS = "dsh-desk-pet";
   var EN = {
+    "sub.personal": "Export local ZIP with my lines",
+    "sub.include": "Include my private line edits in this public submission",
+    "sub.lines": "Review public lines",
+    "sub.noLines": "No custom lines. Uses personality defaults.",
+    "lines.packHint": "Lines entered here are included in ZIPs and public submissions. Leave blank for personality defaults. Up to 32 characters.",
+    "skin.mine": "My submissions",
+    "skin.favorites": "Favorites",
+    "skin.byName": "Name",
+    "skin.newest": "Recently updated",
+    "skin.featured": "Catalog order",
+    "skin.order": "Sort by",
+    "skin.favorite": "Favorite",
+    "skin.category": "All categories",
+    "skin.filterTag": "All tags",
+    "skin.author": "By {author}",
+    "skin.animal": "Animals",
+    "skin.fantasy": "Fantasy",
+    "skin.character": "Characters",
+    "skin.other": "Other",
+    "sub.open": "Submit to store",
+    "sub.close": "Close submission",
+    "sub.author": "Display name",
+    "sub.github": "GitHub login",
+    "sub.license": "License or permission",
+    "sub.tags": "Tags · up to 6, comma-separated",
+    "sub.version": "Version",
+    "sub.category": "Category",
+    "sub.zh": "Chinese name",
+    "sub.en": "English name",
+    "sub.descZh": "Chinese description",
+    "sub.descEn": "English description",
+    "sub.rights": "I have permission to distribute this artwork under the terms above.",
+    "sub.export": "Export submission ZIP",
+    "sub.cliButton": "Create PR with gh",
+    "sub.public": "This will publish the artwork and form data to a public GitHub branch and open a draft PR as {user}. A public fork may be created.",
+    "sub.confirm": "Confirm public submission",
+    "sub.cancel": "Cancel",
+    "sub.wait": "Processing…",
+    "sub.done": "Open draft and mark ready for review",
+    "sub.manual": "Submit on GitHub",
+    "sub.steps": "Export the ZIP, extract it and upload the entire ID folder to a branch in your fork. Replace the previous folder when updating. Open a PR against main with this title.",
+    "sub.forkLink": "Fork repository",
+    "sub.upload": "Upload to fork",
+    "sub.compare": "Open pull request",
+    "sub.note": "Only declared artwork and public metadata are included. Do not submit private content. A maintainer must approve your PR.",
+    "sub.invalid": "Check both names, descriptions, license, login, tags and the rights checkbox.",
+    "sub.size": "The submission exceeds the size limit.",
+    "sub.id": "Use a valid, non-reserved lowercase ID.",
+    "sub.cli": "Sign in with gh auth login on this computer or use the web option.",
+    "sub.localOnly": "Direct submission requires a local DSH page and local artwork. Use the ZIP option.",
+    "sub.owner": "Only the original contributor may update this ID.",
+    "sub.login": "The GitHub CLI account does not match the form.",
+    "sub.badVersion": "Use x.y.z and increase the version for an update.",
+    "sub.fork": "Fork not ready. Check your GitHub fork and retry.",
+    "sub.failed": "GitHub request failed. Check your connection, permissions and existing PRs before retrying.",
+    "sub.busy": "Another submission is running.",
+    "sub.saved": "Submission ZIP prepared. Follow the web steps below.",
+    "sub.lookup": "Check public PRs",
+    "sub.history": "Search public PRs by GitHub login. The latest 50 results are shown. Refresh the store after a merge.",
+    "sub.openPR": "In review",
+    "sub.closed": "Closed",
+    "sub.merged": "Merged · awaiting catalog",
+    "sub.listed": "Published",
+    "sub.draft": "Draft",
+    "sub.none": "No submissions found.",
+    "sub.link": "All pull requests",
+    "sub.update": "Submit update",
+    "sub.choose": "Choose a local skin or create one under Import. Keep the public ID and increase the version.",
+    "sub.source": "Local artwork",
+    "sub.new": "New submission",
+    "sub.revision": "Update {id} · current {version}",
+    "sub.review": "Review changes",
+    "sub.refresh": "Refresh catalog",
+    "sub.categoryLabel": "Category",
     "maker.format": "The image format does not match its extension. Save it as PNG, WebP or GIF.",
     "maker.title": "Create a skin",
     "maker.hint": "Start with Calm. Other required poses reuse it until you add artwork. Use square images of the same size. Export before leaving this tab.",
@@ -4247,7 +4733,7 @@ var deskPet = (() => {
     "preview.coverage": "{n} of 16 poses defined",
     "preview.strip": "{frames} frames at {fps} fps",
     "preview.reused": "Shared artwork",
-    "skin.search": "Search by name or ID",
+    "skin.search": "Name, ID, author or tag",
     "skin.filter": "Store filter",
     "skin.all": "All skins",
     "skin.updates": "Updates and repairs",
@@ -4287,7 +4773,7 @@ var deskPet = (() => {
     "autonomous.hint": "Occasional activities while idle. Work takes priority.",
     "chatter.label": "Speech bubbles",
     "chatter.test": "Test bubble",
-    "chatter.hint": "Pat the pet, finish a task or wait for approval. Idle chat is limited to once every 45 seconds. No history or model required.",
+    "chatter.hint": "Edit lines under Installed. Idle chat is limited to once every 45 seconds. No history or model required.",
     "preview.open": "Preview poses",
     "preview.close": "Close preview",
     "preview.prev": "Previous pose",
@@ -4372,6 +4858,80 @@ var deskPet = (() => {
     "section.title": "Desk Pet"
   };
   var ZH = {
+    "sub.personal": "导出个人 ZIP（含我的台词）",
+    "sub.include": "将我的本机台词修改一起公开投稿",
+    "sub.lines": "预览将公开的台词",
+    "sub.noLines": "没有附加台词，使用性格预设。",
+    "lines.packHint": "这里填写的台词将随 ZIP 和公开投稿一起分发。每句最多 32 个字符，留空使用性格预设。",
+    "skin.mine": "我的投稿",
+    "skin.favorites": "已收藏",
+    "skin.byName": "按名称",
+    "skin.newest": "最近更新",
+    "skin.featured": "默认排序",
+    "skin.order": "排序",
+    "skin.favorite": "收藏",
+    "skin.category": "全部分类",
+    "skin.filterTag": "全部标签",
+    "skin.author": "作者 · {author}",
+    "skin.animal": "动物",
+    "skin.fantasy": "幻想",
+    "skin.character": "角色",
+    "skin.other": "其他",
+    "sub.open": "投稿到皮肤商店",
+    "sub.close": "收起投稿",
+    "sub.author": "作者显示名",
+    "sub.github": "GitHub 用户名",
+    "sub.license": "授权协议或授权说明",
+    "sub.tags": "标签 · 最多 6 个，逗号分隔",
+    "sub.version": "版本号",
+    "sub.category": "分类",
+    "sub.zh": "中文名称",
+    "sub.en": "英文名称",
+    "sub.descZh": "中文简介",
+    "sub.descEn": "英文简介",
+    "sub.rights": "我确认有权按上述授权条款公开分发这些素材。",
+    "sub.export": "导出投稿包",
+    "sub.cliButton": "用 gh 创建投稿 PR",
+    "sub.public": "将以 {user} 的身份公开上传图片和表单信息，创建草稿 PR，必要时创建公开 Fork。",
+    "sub.confirm": "确认公开投稿",
+    "sub.cancel": "取消",
+    "sub.wait": "处理中…",
+    "sub.done": "打开草稿并标记为可审核",
+    "sub.manual": "通过网页投稿",
+    "sub.steps": "导出并解压投稿包，把完整 ID 文件夹上传到 Fork 的分支中。更新时替换旧目录。向 main 提交 PR，标题使用下方格式。",
+    "sub.forkLink": "创建 Fork",
+    "sub.upload": "上传到 Fork",
+    "sub.compare": "发起 PR",
+    "sub.note": "仅包含清单引用的图片和公开信息。请勿投稿私密素材，合并审核通过后才会上架。",
+    "sub.invalid": "请检查双语名称、简介、授权、账号、标签和授权勾选。",
+    "sub.size": "投稿包超过体积上限。",
+    "sub.id": "请使用未被保留的有效小写 ID。",
+    "sub.cli": "请在本机用 gh auth login 登录，或使用网页投稿。",
+    "sub.localOnly": "直接投稿需使用本机 DSH 和本地素材，也可导出投稿包。",
+    "sub.owner": "仅原投稿者可以更新这个 ID。",
+    "sub.login": "GitHub CLI 账号与表单用户名不一致。",
+    "sub.badVersion": "请填写 x.y.z 格式的版本号，更新需递增。",
+    "sub.fork": "Fork 尚未就绪，请检查 GitHub 后重试。",
+    "sub.failed": "GitHub 请求失败。请检查网络、权限和已有 PR 后再试。",
+    "sub.busy": "已有投稿正在处理。",
+    "sub.saved": "投稿包已生成，请按下方网页投稿步骤操作。",
+    "sub.lookup": "查询公开投稿",
+    "sub.history": "按 GitHub 用户名查询最近 50 个公开 PR。合并后请刷新皮肤商店。",
+    "sub.openPR": "审核中",
+    "sub.closed": "已关闭",
+    "sub.merged": "已合并 · 等待目录更新",
+    "sub.listed": "已上架",
+    "sub.draft": "草稿",
+    "sub.none": "暂无投稿。",
+    "sub.link": "全部 PR",
+    "sub.update": "提交更新",
+    "sub.choose": "选择本地皮肤或前往本地导入制作新版本。沿用公开 ID 并递增版本号。",
+    "sub.source": "本地素材",
+    "sub.new": "新投稿",
+    "sub.revision": "更新 {id} · 当前 {version}",
+    "sub.review": "查看改动",
+    "sub.refresh": "刷新目录",
+    "sub.categoryLabel": "分类",
     "maker.format": "图片实际格式与扩展名不符，请重新保存为 PNG、WebP 或 GIF。",
     "maker.title": "制作皮肤",
     "maker.hint": "先添加悠闲图，其他必需姿态可复用。图片需为同尺寸正方形。离开本页前请导出草稿。",
@@ -4415,7 +4975,7 @@ var deskPet = (() => {
     "preview.coverage": "已定义 {n} / 16 个姿态",
     "preview.strip": "{frames} 帧 · 每秒 {fps} 帧",
     "preview.reused": "复用主体",
-    "skin.search": "按名称或 ID 搜索",
+    "skin.search": "搜索名称、ID、作者或标签",
     "skin.filter": "商店筛选",
     "skin.all": "全部皮肤",
     "skin.updates": "可更新或修复",
@@ -4455,7 +5015,7 @@ var deskPet = (() => {
     "autonomous.hint": "空闲时偶尔做喜欢的事。工作时自动停止。",
     "chatter.label": "角色气泡",
     "chatter.test": "测试气泡",
-    "chatter.hint": "摸头、等待确认或任务结束时显示台词，空闲时每 45 秒最多一次。",
+    "chatter.hint": "台词随角色切换，在「已安装」里编辑。空闲时每 45 秒最多一次。",
     "preview.open": "动作预览",
     "preview.close": "收起预览",
     "preview.prev": "上一个动作",
@@ -4694,6 +5254,8 @@ var deskPet = (() => {
           settings: function() {
             const visible = Object.assign({}, store.get().settings);
             delete visible.lines;
+            delete visible.contributor;
+            delete visible.favorites;
             return visible;
           }
         };

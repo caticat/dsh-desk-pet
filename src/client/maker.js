@@ -1,12 +1,17 @@
+import { LineEditor } from './line-editor.js'
+import { Submission } from './community.js'
 import { React, h } from './runtime.js'
-import { poseKeys, actions } from '../../actions.js'
+import { poseKeys, actions, normalizeSpeech } from '../../actions.js'
 import { makeSkinPack } from '../../skin-pack.js'
 
-export function SkinMaker({ t, busy, install }) {
+export function SkinMaker({ t, busy, install, catalog }) {
+  const [draft,setDraft] = React.useState({})
+  const [submission,setSubmission] = React.useState(null)
   const [meta, setMeta] = React.useState({ id: '', zh: '', en: '', personality: 'playful' })
   const [art, setArt] = React.useState({})
   const [error, setError] = React.useState('')
   const [working, setWorking] = React.useState(false)
+  React.useEffect(()=>setSubmission(null),[art,meta,draft])
   const urls = React.useRef(new Set())
   React.useEffect(() => () => {
     for (const url of urls.current) URL.revokeObjectURL(url)
@@ -52,7 +57,8 @@ export function SkinMaker({ t, busy, install }) {
     setError('')
     try {
       const files = Object.fromEntries(Object.entries(art).map(([key, item]) => [key, item.file]))
-      const zip = await makeSkinPack({ ...meta, files })
+      const zip = await makeSkinPack({ ...meta, files, speech:draft })
+      if (save === 'submit') return setSubmission(zip)
       if (!save) return install(zip)
       const link = document.createElement('a')
       link.href = URL.createObjectURL(zip)
@@ -92,9 +98,13 @@ export function SkinMaker({ t, busy, install }) {
         art[key] && h('button', { type: 'button', disabled: locked, 'aria-label': t('maker.clear') + ' · ' + title,
           onClick: () => remove(key) }, '×'))
     })),
+    h(LineEditor,{skin:{id:'',motion:{personality:meta.personality}},name:meta.zh || meta.en || meta.id || t('maker.title'),draft,onEdit:setDraft,t}),
     h('div', { className: 'dp-actions' },
+      h('button',{type:'button',disabled:locked,'data-action':'maker-submit',onClick:()=>build('submit')},t('sub.open')),
       h('span', null, Object.keys(art).length + ' / 16'),
       h('button', { type: 'button', disabled: locked, 'data-action': 'maker-export', onClick: () => build(true) }, t('maker.export')),
       h('button', { type: 'button', disabled: locked, 'data-action': 'maker-install', onClick: () => build(false) }, t('maker.install'))),
+    submission && h(Submission,{skin:{id:meta.id,name:{zh:meta.zh,en:meta.en},speech:normalizeSpeech(draft)},
+      pack:submission,preview:art['idle-calm']?.url,t,catalog}),
     error && h('span', { role: 'alert', className: 'dp-note' }, t(error)))
 }

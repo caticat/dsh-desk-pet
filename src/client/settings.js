@@ -1,3 +1,4 @@
+import { Submission, Contributions, PersonalExport, categories, selector, link } from './community.js'
 import { SkinMaker } from './maker.js'
 import { settingsCSS } from './settings-style.js'
 import { LineEditor } from './line-editor.js'
@@ -83,14 +84,25 @@ function SkinPicker(props) {
   const [removing, setRemoving] = React.useState(null)
   const [query, setQuery] = React.useState('')
   const [filter, setFilter] = React.useState('all')
+  const settings = useSnapshot().settings
+  const favorites = settings.favorites
+  const [category,setCategory] = React.useState('category')
+  const [tag,setTag] = React.useState('')
+  const [order,setOrder] = React.useState('featured')
+  const tags = [...new Set(catalog.flatMap(item=>item.tags || []))]
   const byId = new Map(installed.map(skin => [skin.id, skin]))
   const updates = catalog.filter(item => item.update && byId.has(item.id))
   const visible = catalog.filter(item => {
     if (filter === 'updates' && !updates.includes(item)) return false
     if (filter === 'available' && byId.has(item.id)) return false
-    const names = [item.id, skinText(item.name), item.name?.zh, item.name?.en]
+    if (filter === 'favorites' && !favorites.includes(item.id)) return false
+    if (category !== 'category' && category !== item.category) return false
+    if (tag && !item.tags?.includes(tag)) return false
+    const names = [item.id, item.author, item.github, ...(item.tags || []), skinText(item.name), item.name?.zh, item.name?.en]
     return names.join(' ').toLowerCase().includes(query.trim().toLowerCase())
   })
+  if (order === 'newest') visible.sort((a,b)=>(b.updated||0)-(a.updated||0))
+  if (order === 'byName') visible.sort((a,b)=>skinText(a.name).localeCompare(skinText(b.name),services.language()))
   var busy = !!snapshot.busy || snapshot.refreshing
   var nameStyle = { fontSize: '12px', textAlign: 'center', overflowWrap: 'anywhere' }
 
@@ -101,7 +113,7 @@ function SkinPicker(props) {
     setRemoving(null)
     tab[1](section)
     refresh[1](refresh[0] + 1)
-    if (section === 'store') loadSkins(force ? '?refresh=1' : '?store=1')
+    if (section === 'store' || section === 'mine') loadSkins(force ? '?refresh=1' : '?store=1')
     else if (section === 'installed') loadSkins()
   }
 
@@ -130,6 +142,8 @@ function SkinPicker(props) {
   }
 
   function installedPanel() {
+    const skin = byId.get(props.current)
+    const local = skin?.builtin === false && !skin.fromStore && !skin.needsRepair
     return h('div', { style: STACK },
       h('div', { className: 'dp-cards' }, installed.map(function (skin) {
         const active = skin.id === props.current
@@ -177,7 +191,11 @@ function SkinPicker(props) {
             strokeWidth: 1.8, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true },
             h('path', { d: 'M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7' }))))
       })),
-      h(PosePreview, { current: props.current, t, skins: installed.map(skin => ({ ...skin, label: skinText(skin.name) })) })
+      h(PosePreview, { current: props.current, t, skins: installed.map(skin => ({ ...skin, label: skinText(skin.name) })) }),
+      skin && h(LineEditor,{key:skin.id,skin,name:skinText(skin.name)||skin.id,settings,t,tools:props.tools}),
+      local && h(PersonalExport,{key:'export-'+skin.id,skin,t,settings}),
+      local && h('details',{key:'submit-'+skin.id},h('summary',null,t('sub.open')+' · '+skinText(skin.name)),
+        h(Submission,{skin,preview:skin.thumbUrl,t,catalog,account:settings.contributor}))
     )
   }
 
@@ -190,10 +208,14 @@ function SkinPicker(props) {
           onChange: event => setQuery(event.target.value) }),
         h('select', { 'aria-label': t('skin.filter'), 'data-action': 'store-filter', value: filter,
           style: { ...NUM_INPUT, width: 'auto' }, onChange: event => setFilter(event.target.value) },
-          ['all', 'available', 'updates'].map(key => h('option', { key, value: key },
+          ['all', 'available', 'updates','favorites'].map(key => h('option', { key, value: key },
             t('skin.' + key) + (key === 'updates' ? ' (' + updates.length + ')' : ''))))),
+      h('div',{className:'dp-actions dp-community'},
+        selector(t('skin.category'),['category',...categories],category,setCategory,k=>t('skin.'+k),'store-category'),
+        selector(t('skin.filterTag'),['',...tags],tag,setTag,k=>k||t('skin.filterTag'),'store-tag'),
+        selector(t('skin.order'),['featured','byName','newest'],order,setOrder,k=>t('skin.'+k),'store-order')),
       !visible.length && !busy && h('div', { style: ROW, role: 'status' }, t('skin.empty'),
-        (query || filter !== 'all') && action(t('skin.reset'), 'store-reset', () => { setQuery(''); setFilter('all') })),
+        (query || tag || category !== 'category' || filter !== 'all') && action(t('skin.reset'), 'store-reset', () => { setQuery(''); setFilter('all'); setTag(''); setCategory('category') })),
       h('div', { className: 'dp-cards' }, visible.map(function (item) {
         var exists = byId.get(item.id)
         var updating = exists && item.update
@@ -202,8 +224,15 @@ function SkinPicker(props) {
           className: 'dp-card',
           title: skinText(item.description),
         },
+          h('button',{type:'button',className:'dp-fav','data-action':'favorite','aria-label':t('skin.favorite')+' · '+skinText(item.name),
+            'aria-pressed':favorites.includes(item.id),onClick:()=>writeSettings({favorites:favorites.includes(item.id)
+              ? favorites.filter(id=>id!==item.id) : [...favorites,item.id]})},favorites.includes(item.id)?'★':'☆'),
           preview(item, mountPath(item.preview)),
           h('span', { style: nameStyle }, skinText(item.name)),
+          item.github && link('https://github.com/'+item.github,t('skin.author',{author:item.author||item.github})),
+          h('span',{className:'dp-note'},skinText(item.description)),
+          item.tags?.length > 0 && h('span',{className:'dp-tags'},item.tags.map(tag=>'#'+tag).join(' ')),
+          item.license && link('https://github.com/caticat/dsh-desk-pet-skins/tree/'+(item.revision||'main')+'/'+item.id,item.license),
           item.version ? h('span', { style: SECONDARY },
             (updating && exists.version && !item.repair ? 'v' + exists.version + ' → ' : '') + 'v' + item.version) : null,
           exists && !updating ? h('span', { style: SECONDARY }, t(!exists.fromStore ? 'skin.idConflict' : exists.version === item.version ? 'skin.current' : 'skin.installed')) :
@@ -251,22 +280,23 @@ function SkinPicker(props) {
           h('strong', null, t('skin.optional')), guide(EXTRA_POSES),
           h('code', { style: { overflowWrap: 'anywhere' } }, '"reading": { "body": "reading.png" }'))),
       h('span', { style: SECONDARY }, t('skin.limits')),
-      h(SkinMaker, { t, busy, install: zip => run(importSkin([zip], 'zip'), 'skin.imported', true) }),
+      h(SkinMaker, { t, catalog, busy, install: zip => run(importSkin([zip], 'zip'), 'skin.imported', true) }),
       snapshot.busy ? h('span', { style: SECONDARY }, t('skin.importing')) : null
     )
   }
 
   return h('div', { style: STACK },
     h('div', { className: 'dp-tabs', role: 'group', 'aria-label': t('skin.label') },
-      ['installed', 'store', 'import', 'preferences'].map(key =>
+      ['installed', 'store', 'import', 'mine', 'preferences'].map(key =>
         h('button', { key, type: 'button', 'aria-pressed': key === tab[0], 'data-action': 'tab-' + key,
           disabled: !!busy, onClick: () => show(key, false) },
         t('skin.' + key) + (key === 'store' && updates.length ? ' (' + updates.length + ')' : '')))),
     tab[0] !== 'preferences' && h('div', { className: 'dp-head' },
       heading('skin', t(tab[0] === 'installed' ? 'skin.label' : 'skin.' + tab[0])),
-      tab[0] !== 'import' && action(t(snapshot.refreshing ? 'skin.loading' : 'skin.refresh'), 'refresh-skins',
+      tab[0] !== 'import' && tab[0] !== 'mine' && action(t(snapshot.refreshing ? 'skin.loading' : 'skin.refresh'), 'refresh-skins',
         () => show(tab[0], true))),
-    tab[0] === 'preferences' ? null : tab[0] === 'installed' ? installedPanel() : tab[0] === 'store' ? storePanel() : importPanel(),
+    tab[0] === 'preferences' ? null : tab[0] === 'installed' ? installedPanel() : tab[0] === 'store' ? storePanel() :
+      tab[0] === 'mine' ? h(Contributions,{t,catalog,installed,label:skinText}) : importPanel(),
     tab[0] !== 'preferences' && snapshot.error ? h('span', { style: SECONDARY }, t('skin.offline')) : null,
     notice[0] ? h('span', { role: 'status', style: SECONDARY }, notice[0]) : null
   )
@@ -349,15 +379,13 @@ export function makeSettingsSection(t, subscribeLocale) {
         h('div', { className: 'dp-panel' }, ...items))
     }
     const currentSkin = skinMeta(settings.skin)
-    const speech = h('div', null,
-      behavior(settings, 'chatter') && h('div', { className: 'dp-actions', role: 'status' },
-        button('test-speech', 'chatter.test', testSpeech),
-        h(Speech, { inline: true, skin: currentSkin, sample: snapshot.speechTest })),
-      h(LineEditor, { key: settings.skin, skin: currentSkin, name: skinText(currentSkin?.name) || settings.skin, settings, t }))
+    const tools = behavior(settings, 'chatter') && h('div', { className: 'dp-actions', role: 'status' },
+      button('test-speech', 'chatter.test', testSpeech),
+      h(Speech, { inline: true, skin: currentSkin, sample: snapshot.speechTest }))
     const { full, anxious, critical } = thresholds
     return h('div', { className: 'dpet-settings' },
       h('style', null, settingsCSS),
-      h(SkinPicker, { t, tab, current: normalizeSkin(settings.skin) }),
+      h(SkinPicker, { t, tab, tools, current: normalizeSkin(settings.skin) }),
       tab[0] === 'preferences' && h('div', { className: 'dp-settings-body' },
         group('display', null,
           h('label', { className: 'dp-item dp-size' },
@@ -400,7 +428,7 @@ export function makeSettingsSection(t, subscribeLocale) {
             h('span', { className: 'dp-note', style: { width: '100%' } },
               t('profile.hint', { name: skinText(currentSkin?.name) || settings.skin }))),
           ...Object.keys(behaviorDefaults).filter(key => key === 'basicMode' || !settings.basicMode)
-            .map(key => toggle(key, undefined, undefined, key === 'chatter' ? speech : null))),
+            .map(key => toggle(key))),
         group('placement', button('reset-position', 'position.reset', () => writeSettings({ x: null, y: null })),
           toggle('passThrough'), toggle('snapToSurface')),
         group('notifications', settings.notifyOnComplete && button('test-notify', 'notify.test',

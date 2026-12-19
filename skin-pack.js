@@ -1,8 +1,7 @@
 import { matchesArtwork } from './image-format.js'
-import { poseKeys, required } from './actions.js'
+import { poseKeys, required, normalizeSpeech } from './actions.js'
 
-// ZIP STORE keeps already-compressed artwork intact. Only fixed ASCII filenames
-// generated from known pose keys are used, never local file paths.
+// ZIP STORE keeps already-compressed artwork intact. Paths are UTF-8.
 function crc32(bytes) {
   let sum = -1
   for (const byte of bytes) {
@@ -12,7 +11,7 @@ function crc32(bytes) {
   return ~sum >>> 0
 }
 
-function zip(entries) {
+export function zip(entries) {
   const content = [], directory = []
   let offset = 0, length = 0
   for (const [file, data] of entries) {
@@ -20,6 +19,7 @@ function zip(entries) {
     const head = new DataView(new ArrayBuffer(30))
     head.setUint32(0, 0x04034b50, true)
     head.setUint16(4, 20, true)
+    head.setUint16(6, 0x800, true)
     head.setUint16(12, 33, true)
     head.setUint32(14, crc32(data), true)
     head.setUint32(18, data.length, true)
@@ -46,7 +46,7 @@ function zip(entries) {
   return blob
 }
 
-export async function makeSkinPack({ id, zh, en, personality, files }) {
+export async function makeSkinPack({ id, zh, en, personality, files, speech }) {
   if (!/^[a-z0-9][a-z0-9_-]{0,47}$/.test(id) || /^(whale|whale-hoodie|slime|con|prn|aux|nul|com\d|lpt\d)$/.test(id))
     throw Error('skin.badId')
   if (!files['idle-calm']) throw Error('maker.need')
@@ -68,7 +68,7 @@ export async function makeSkinPack({ id, zh, en, personality, files }) {
   for (const key of required) poses[key] ??= poses['idle-calm']
   const name = { zh: zh.trim() || en.trim() || id, en: en.trim() || zh.trim() || id }
   const manifest = { id, name, version: '1.0.0', renderer: 'layers', preview: poses['idle-calm'].body,
-    motion: { personality }, poses }
+    motion: { personality }, speech: normalizeSpeech(speech), poses }
   entries.unshift(['manifest.json', new TextEncoder().encode(JSON.stringify(manifest, null, 2))])
   return zip(entries)
 }

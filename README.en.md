@@ -1,4 +1,6 @@
-# Desk Pet for DSH 1.0.1
+# Desk Pet for DSH 1.3.0
+
+[Create and submit community skins](COMMUNITY.md) with bilingual lines, track draft PRs and submit updates. Search the store by author or tag, filter by category and save favorites.
 
 [中文说明](./README.md) · [Acceptance checks](#acceptance-checks)
 
@@ -9,7 +11,7 @@ Desk Pet sits above the composer and follows the selected conversation. Pixel Wh
 Open **Settings → Desk Pet** and choose the **Settings** tab for display, behavior, placement and notifications. The plugin follows the DSH language. Skin names fall back to the translations supplied by their authors.
 
 - **Basic mode** pauses idle activities, naps, pointer reactions, pet animations and speech bubbles. Switching it off restores your choices. Task poses, dragging and notification settings remain available.
-- **Speech bubbles** are off by default. Open **View and edit phrases** to preview or customize each line for the active pet. Each language has separate local overrides. Clear a field to restore its preset. **Restore presets** resets only this pet and language. Bubbles use built-in phrases by default and require no chat history or model calls. Only idle chatter has a 45-second cooldown. Pats, approvals, completed turns and errors can each prompt a response.
+- **Speech bubbles** are off by default. Under Installed, select your pet and open **View and edit phrases** to preview or customize each line for the active pet. Each language has separate local overrides. Clear a field to restore its preset. **Restore presets** resets only this pet and language. Bubbles use skin lines with personality defaults and require no chat history or model calls. Only idle chatter has a 45-second cooldown. Pats, approvals, completed turns and errors can each prompt a response.
 - **Mouse-through** is off by default. When enabled, it hides the pet when the pointer is over it. Hold Ctrl while clicking or dragging. Move away before releasing Ctrl. Turn mouse-through off for direct interaction.
 - **Rest on the composer** follows the input card. Disable it to keep a custom position. The default size is 128 px, adjustable from 32 to 256 px.
 - **Context thresholds** default to 15%, 60% and 85%. Above each threshold the pet changes its resting expression. The working pose changes at 60%.
@@ -35,8 +37,8 @@ Each pose can animate one layer (body, fxL, fxR or tail) with 2–32 square PNG 
 
 ## Acceptance checks
 
-1. Switch DSH to English. Check the settings, skin names, pose descriptions and import guide. Enable **Speech bubbles** with Pixel Whale Maid selected. **Test bubble** should show “Here I am!” for about 3.4 seconds. Repeat immediately, then turn bubbles off to dismiss the text.
-2. Re-enable bubbles. Click the pet directly. If mouse-through is enabled, hold Ctrl until you move away. Expect “One more pat!” without waiting for the idle cooldown.
+1. Switch DSH to English. Check the settings, skin names, pose descriptions and import guide. Enable **Speech bubbles** with Pixel Whale Maid selected. Under Installed, open the phrase editor. **Test bubble** should show “Here I am!” for about 3.4 seconds. Repeat immediately, then turn bubbles off to dismiss the text.
+2. Re-enable bubbles. Click the pet directly. If mouse-through is enabled, hold Ctrl until you move away. Expect “Mind my flower!” without waiting for the idle cooldown.
 3. Ask the assistant to read README.md and run git status in a test conversation. Watch the actual tool calls, reply and completion. Look for the reading pose, execution pose and “Nailed it!” at completion. Loading an old conversation should not replay it.
 4. Enable **Basic mode** and reload DSH. Check that the mode persists, task poses still change, and the notification setting is unchanged. Disable it to restore previous preferences.
 5. Preview both bundled whale skins. Each should define 16 poses. Check the blinking eyes and pause the reading animation. The live pet should be unaffected.
