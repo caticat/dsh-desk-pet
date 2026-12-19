@@ -137,22 +137,27 @@ export const settingsCSS = `
 .dpet-settings input[type=file] {max-width:100%;font:inherit}
 .dpet-settings .dp-detail {display:grid;grid-template-columns:minmax(0,1fr);overflow-wrap:anywhere;gap:10px;min-width:0;padding:14px;border:1px solid var(--rule);border-radius:12px;font-size:13px}
 .dpet-settings .dp-current {gap:0;padding:0 16px}
-.dpet-settings .dp-current>div,.dpet-settings .dp-current>details,.dpet-settings .dp-current>.dp-profile {border-top:1px solid var(--rule);margin:0}
+.dpet-settings .dp-current>div,.dpet-settings :is(.dp-current,.dp-chat-area)>details,.dpet-settings .dp-current>.dp-profile {border-top:1px solid var(--rule);margin:0}
 .dpet-settings .dp-current>.dp-identity {border:none;padding:14px 0}
 .dpet-settings .dp-name {display:flex;align-items:center;gap:8px;font-size:15px;flex-wrap:wrap;min-width:0}
-.dpet-settings .dp-current>.dp-profile {padding:12px 0;gap:3px}
-.dpet-settings .dp-current>details>summary,.dpet-settings .dp-current button[data-action=preview-toggle] {
+.dpet-settings .dp-current .dp-profile {padding:0 0 12px;gap:3px}
+.dpet-settings :is(.dp-current,.dp-chat-area)>details>summary,.dpet-settings .dp-current button[data-action=preview-toggle] {
   display:flex;align-items:center;gap:8px;font-size:13px;font-weight:500;color:inherit;min-height:42px;
   padding:8px 0;list-style:none;width:100%;border:0;border-radius:0;justify-content:space-between;text-align:left}
-.dpet-settings .dp-current>details>summary::-webkit-details-marker {display:none}
-.dpet-settings .dp-current>details>summary::after,.dpet-settings .dp-current button[data-action=preview-toggle]::after {
+.dpet-settings :is(.dp-current,.dp-chat-area)>details>summary::-webkit-details-marker {display:none}
+.dpet-settings :is(.dp-current,.dp-chat-area)>details>summary::after,.dpet-settings .dp-current button[data-action=preview-toggle]::after {
   content:"";flex:none;width:6px;height:6px;margin-right:6px;border-right:1.5px solid currentColor;border-bottom:1.5px solid currentColor;transform:rotate(-45deg);color:var(--muted)}
-.dpet-settings .dp-current>details[open]>summary::after,.dpet-settings .dp-current button[data-action=preview-toggle][aria-expanded=true]::after {transform:rotate(45deg)}
-.dpet-settings .dp-current>details[open] {padding-bottom:10px}
-.dpet-settings .dp-current>details>summary:hover,.dpet-settings .dp-current>details[open]>summary,
+.dpet-settings :is(.dp-current,.dp-chat-area)>details[open]>summary::after,.dpet-settings .dp-current button[data-action=preview-toggle][aria-expanded=true]::after {transform:rotate(45deg)}
+.dpet-settings :is(.dp-current,.dp-chat-area)>details[open] {padding-bottom:10px}
+.dpet-settings :is(.dp-current,.dp-chat-area)>details>summary:hover,.dpet-settings :is(.dp-current,.dp-chat-area)>details[open]>summary,
 .dpet-settings .dp-current button[data-action=preview-toggle]:is(:hover,[aria-expanded=true]) {color:var(--accent);background:none}
 .dpet-settings .dp-chat {display:flex;align-items:center;flex-wrap:wrap;gap:6px 10px}
-.dpet-settings .dp-current>.dp-chat {padding:11px 0}
+.dpet-settings .dp-current>.dp-chat-area {border:none}
+.dpet-settings .dp-chat-area>.dp-chat {padding:11px 0}
+.dpet-settings .dp-current .dp-chat button:not(:disabled) {background:var(--accent);border-color:var(--accent);color:white}
+.dpet-settings .dp-current .dp-chat-area .dp-persona {margin:0}
+.dpet-settings .dp-confirm label {display:flex;align-items:center;gap:4px}
+.dpet-settings .dp-confirm input {flex:none}
 .dpet-settings .dp-chat .dp-note {flex:1 1 160px}
 .dpet-settings .dp-chat button {color:var(--accent)}
 .dpet-settings .dp-current .dp-actions {padding-block:6px}

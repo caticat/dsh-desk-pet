@@ -1,4 +1,4 @@
-import { PetChat, Persona, forgetChat } from './pet-chat.js'
+import { PetChat, deletePet } from './pet-chat.js'
 import { Manager, Maintenance } from './controls.js'
 import { Submission, Contributions, PersonalExport, categories, selector, link } from './community.js'
 import { SkinMaker } from './maker.js'
@@ -88,6 +88,7 @@ function SkinPicker(props) {
   var refresh = React.useState(0)
   var installed = snapshot.list || BUILTIN_SKINS
   var catalog = snapshot.catalog || []
+  const [clearPersonal,setClearPersonal] = React.useState(false)
   const [removing, setRemoving] = React.useState(null)
   const [query, setQuery] = React.useState('')
   const [filter, setFilter] = React.useState('all')
@@ -194,12 +195,14 @@ function SkinPicker(props) {
             } },
             h('strong', null, question),
             h('span', { className: 'dp-status' }, skin.id + version),
+            h('label',null,h('input',{type:'checkbox',checked:clearPersonal,'data-action':'clear-personal',onChange:e=>setClearPersonal(e.target.checked)}),t('chat.clear')),
+            h('small',null,t('chat.retain')),
             h('button', { type: 'button', autoFocus: true, 'data-action': 'cancel-remove',
               onClick: () => setRemoving(null) }, t('skin.cancel')),
             action(t('skin.confirmRemove'), 'confirm-remove', () => {
               if (store.get().settings.skin !== skin.id || busy) return
               setRemoving(null)
-              run(removeSkin(skin.id).then(()=>forgetChat(skin.id)), 'skin.removed')
+              run(deletePet(skin.id,clearPersonal,removeSkin), 'skin.removed')
             }, skin.id))
         }
         const status = skin.needsRepair ? 'skin.damaged' : active ? 'skin.active' : skin.builtin ? 'skin.builtin' :
@@ -219,7 +222,7 @@ function SkinPicker(props) {
             h('span', { className: 'dp-status' }, t(status) + version)),
           removable && h('button', {
             type: 'button', className: 'dp-trash', 'data-action': 'remove-skin', 'data-skin': skin.id,
-            title: question, 'aria-label': question, disabled: busy, onClick: () => setRemoving(skin),
+            title: question, 'aria-label': question, disabled: busy, onClick: () => { setClearPersonal(false);setRemoving(skin) },
           }, h('svg', { width: 15, height: 15, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor',
             strokeWidth: 1.8, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true },
             h('path', { d: 'M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7' }))))
@@ -239,8 +242,9 @@ function SkinPicker(props) {
       h('span',{className:'dp-note'},skinText(skin.description)),
       skin.minPluginVersion && h('span',{className:'dp-note'},'DSH Desk Pet ≥ '+skin.minPluginVersion)),
 
-      h(PetChat,{skin:skin.id,t}),
-      h('label', { className: 'dp-head dp-profile' },
+      h(PetChat,{key:skin.id,skin:skin.id,t}),
+      h(PosePreview, { key:'preview-'+props.current, current: props.current, t, skins: installed.map(skin => ({ ...skin, label: skinText(skin.name) })),
+        profile:h('label', { className: 'dp-head dp-profile' },
         h('span', { className: 'dp-caption' }, t('profile.title')),
         h('select', { 'data-action': 'personality', style: { ...NUM_INPUT, width: 'auto', minHeight: 30 },
           value: Object.hasOwn(settings.personalities, skin.id) ? settings.personalities[skin.id] : 'auto',
@@ -253,8 +257,7 @@ function SkinPicker(props) {
             h('option', { key: value, value }, t('profile.' + value) + (value === 'auto' ? ' · ' + t('profile.' + skinProfile(skin)) : '')))),
         h('span', { className: 'dp-note', style: { width: '100%' } },
           t('profile.hint', { range: idleRange(skin) }))),
-      h(Persona,{key:'role-'+skin.id,skin:skin.id,t}),
-      h(PosePreview, { key:'preview-'+props.current, current: props.current, t, skins: installed.map(skin => ({ ...skin, label: skinText(skin.name) })) }),
+      }),
       h(LineEditor,{key:skin.id,skin,name:skinText(skin.name)||skin.id,settings,t,tools:props.tools}),
       h(Manager,{key:'manage-'+skin.id,skin,t,busy,run}),
       local && h(PersonalExport,{key:'export-'+skin.id,skin,t,settings}),

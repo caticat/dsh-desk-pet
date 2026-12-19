@@ -70,10 +70,10 @@ try {
   assert.equal(await project(marker,200),directory)
   assert.deepEqual(fs.readdirSync(root),[])
   // Test the actual HTTP handler and DSH prompt hook with isolated workspace membership.
-  const petProject={path:directory,sessionIds:['whale-chat','slime-chat','ordinary']}
+  const petProject={id:'pets',path:directory,sessionIds:['whale-chat','slime-chat','ordinary']}
   const hooks = new Map()
   const ctx={
-    get:name=>name==='workspaceRegistry'?{get:key=>key==='pets'?petProject:null}:null,
+    get:name=>name==='workspaceRegistry'?{resolveByPath:p=>p===directory?petProject:null,get:key=>key==='pets'?petProject:null}:null,
     webServer:{register(){}},on(name,fn){hooks.set(name,fn);return ()=>hooks.delete(name)}
   }
   apply(ctx)
@@ -109,6 +109,11 @@ try {
   await bind('whale-chat','whale','New address')
   apply(ctx)
   assert.match((await assemble('whale-chat')).text,/New address/)
+  let history
+  await handleDeskPetRequest({url:'/dsh-desk-pet/pet-project',method:'POST',headers:{...marker,'x-pet-skin':'whale'}},
+    {writeHead(n){assert.equal(n,200)},end(bytes){history=JSON.parse(bytes)}},ctx)
+  assert.deepEqual(history,{path:directory,history:['whale-chat']})
+  await bind('ordinary','my-creation','Pat')
   petProject.sessionIds=[]
   assert.equal(await assemble('whale-chat'),undefined)
   console.log('Pet project, role persistence and model context isolation passed')
@@ -127,6 +132,12 @@ try {
   await assert.rejects(makeSkinPack({ ...draft, files: {} }), /maker.need/)
   await assert.rejects(makeSkinPack({ ...draft, id: 'whale' }), /skin.badId/)
   await assert.rejects(makeSkinPack({ ...draft, files: { 'idle-calm': new File([image], 'wrong.gif') } }), /maker.format/)
+  petProject.sessionIds=['ordinary','whale-chat']
+  assert.match((await assemble('ordinary')).text,/Pat/)
+  await handleDeskPetRequest({url:'/dsh-desk-pet/skins/my-creation',method:'DELETE',headers:{'x-dsh-desk-pet':'clear-settings'}},
+    {writeHead(n){assert.equal(n,200)},end(){}},ctx)
+  assert.equal(await assemble('ordinary'),undefined)
+  assert.match((await assemble('whale-chat')).text,/New address/)
   const initial = await call('')
   for (const id of ['whale', 'whale-hoodie']) {
     const skin = initial.skins.find(s => s.id === id)

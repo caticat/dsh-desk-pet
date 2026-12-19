@@ -213,7 +213,17 @@ export async function submissionRoute(req,res,root,send) {
       return res.end(bytes)
     }
     const pack = await prepareSubmission(input,source)
-    if (publish) {
+    if (publish || req.headers['x-desk-pet']==='review') {
+      if (!archive) requireValue(input.sourceRevision===source.manifest.revision,'changed')
+      requireValue((input.publicPrompt || '')===(pack.manifest.persona || ''),'changed')
+      const hash=createHash('sha256')
+      for (const [file,bytes] of pack.entries) {
+        hash.update(JSON.stringify([file,bytes.length]))
+        hash.update(bytes)
+      }
+      const fingerprint=hash.digest('hex')
+      if (!publish) return send(res,200,{fingerprint})
+      requireValue(input.fingerprint===fingerprint,'changed')
       requireValue(!publishing,'busy')
       publishing = locked = true
       return send(res,200,await submitPR(pack))
@@ -222,7 +232,7 @@ export async function submissionRoute(req,res,root,send) {
     res.writeHead(200,{'Content-Type':'application/zip','Content-Disposition':'attachment; filename="'+pack.manifest.id+'.zip"','Cache-Control':'no-store'})
     res.end(bytes)
   } catch (err) {
-    const keys = ['branch','conflict','cli','github','fork','login','owner','version','localOnly','id','busy','size']
+    const keys = ['changed','branch','conflict','cli','github','fork','login','owner','version','localOnly','id','busy','size']
     send(res,400,{error:keys.includes(err.message) ? err.message : 'invalid'})
   } finally {
     if (locked) publishing = false

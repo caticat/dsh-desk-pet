@@ -149,7 +149,7 @@ function normalizeSkinEntry(entry) {
     kind: entry.renderer === 'slime' || entry.kind === 'slime' ? 'slime' : 'layers',
     // Older Hosts returned builtin=false for bundled skins. Only user copies are removable.
     fromStore: !!entry.fromStore, needsRepair: !!entry.needsRepair,
-    version: entry.version, backupVersion:entry.backupVersion,minPluginVersion:entry.minPluginVersion,
+    version: entry.version, revision:entry.revision, backupVersion:entry.backupVersion,minPluginVersion:entry.minPluginVersion,
     persona: publicPersona(entry.persona),
     motion: normalizeMotion(entry.motion), speech: normalizeSpeech(entry.speech),
     builtin: entry.source !== 'user',
@@ -333,11 +333,11 @@ export async function importSkin(files, kind, replace) {
   }
 }
 
-export function removeSkin(id) {
+export function removeSkin(id,clear=false) {
   if (typeof window.fetch !== 'function') return Promise.reject(new Error('unsupported'))
   putSkins({ busy: id })
   return window
-    .fetch(routeBase() + '/skins/' + encodeURIComponent(id), { method: 'DELETE' })
+    .fetch(routeBase() + '/skins/' + encodeURIComponent(id), { method:'DELETE',headers:clear ? {'x-dsh-desk-pet':'clear-settings'} : {} })
     .then(function (resp) {
       return resp.json().then(function (data) {
         if (!resp.ok) throw new Error((data && data.error) || 'HTTP ' + resp.status)

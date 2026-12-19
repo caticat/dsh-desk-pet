@@ -680,6 +680,30 @@ function roleFile(id) {
     path.join(ROLE_DIR,Buffer.from(id).toString('hex')+'.json') : null
 }
 
+// Only disclose membership, never role text. Existing installations use the
+// same per-session files, so losing browser storage needs no migration.
+async function roleHistory(ctx, directory, skin) {
+  if (!isValidSkinId(skin)) return []
+  const project = await ctx.get('workspaceRegistry').resolveByPath(directory)
+  const history = []
+  for (const id of project?.sessionIds || []) {
+    const file = roleFile(id)
+    if (!file) continue
+    const role = await readJsonFile(file)
+    if (role?.skin===skin && role.workspaceId===project.id) history.push({id,at:role.savedAt || 0})
+  }
+  return history.sort((a,b)=>b.at-a.at).map(row=>row.id)
+}
+
+async function clearRoles(skin) {
+  const files = await fsp.readdir(ROLE_DIR).catch(err=>{if(err.code==='ENOENT')return [];throw err})
+  for (const name of files) {
+    if (!/^[a-f0-9]+[.]json$/.test(name)) continue
+    const file=path.join(ROLE_DIR,name)
+    if ((await readJsonFile(file))?.skin===skin) await fsp.unlink(file)
+  }
+}
+
 async function saveRole(ctx, data) {
   const {sessionId,workspaceId,skin,role} = data
   const file = roleFile(sessionId)
@@ -693,7 +717,7 @@ async function saveRole(ctx, data) {
   const temp = file+'.'+randomUUID()+'.tmp'
   try {
     const {name,address,prompt}=role
-    await fsp.writeFile(temp,JSON.stringify({skin,workspaceId,name,address,prompt}),{flag:'wx',mode:0o600})
+    await fsp.writeFile(temp,JSON.stringify({skin,workspaceId,name,address,prompt,savedAt:Date.now()}),{flag:'wx',mode:0o600})
     await fsp.rename(temp,file)
   } finally {
     await fsp.unlink(temp).catch(()=>{})
@@ -768,7 +792,9 @@ export async function handleDeskPetRequest(req, res, ctx) {
         try { await fsp.mkdir(dir, {mode:0o700}) } catch (err) { if (err.code !== 'EEXIST') throw err }
         if (!(await fsp.lstat(dir)).isDirectory()) throw Error('Invalid project directory')
       }
-      sendJson(res, 200, { path: await fsp.realpath(PET_PROJECT) })
+      const directory=await fsp.realpath(PET_PROJECT)
+      const history=await roleHistory(ctx,directory,req.headers['x-pet-skin'])
+      sendJson(res, 200, { path:directory, history })
     } catch {
       sendJson(res, 500, { error:'Pet project unavailable' })
     }
@@ -904,6 +930,7 @@ export async function handleDeskPetRequest(req, res, ctx) {
     }
     changing.add(id)
     try {
+      if (req.headers?.['x-dsh-desk-pet']==='clear-settings' && req.headers?.['sec-fetch-site']!=='cross-site') await clearRoles(id)
       await fsp.rm(target, { recursive: true, force: true })
       await fsp.rm(backupDir(id), {recursive:true,force:true})
     } finally { changing.delete(id) }

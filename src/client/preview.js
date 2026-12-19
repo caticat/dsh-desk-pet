@@ -6,7 +6,7 @@ import { React, h } from './runtime.js'
 import { PetArt, WhaleArt } from './artwork.js'
 
 // Local controls only. Never dispatch a session event or change the active skin.
-export function PosePreview({ skins, current, t }) {
+export function PosePreview({ skins, current, t, profile }) {
   const [compare, setCompare] = React.useState(false)
   const [frame, setFrame] = React.useState(null)
   const [paused, setPaused] = React.useState(false)
@@ -107,6 +107,7 @@ export function PosePreview({ skins, current, t }) {
   return h('div', { style: { fontSize: '13px' } },
     h('button', { type: 'button', style: button, 'data-action': 'preview-toggle', 'aria-expanded': opened,
       onClick: () => { selectPose(pose); setOpened(!opened) } }, t('preview.open')),
+    h('div',{hidden:!opened},profile),
     opened && h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 14, justifyContent: 'center', alignItems: 'center', padding: '0 0 14px' } },
       picture(pose, 128),
       h('div', { style: { display: 'grid', gap: 8, flex: '1 1 234px', minWidth: 0 } },

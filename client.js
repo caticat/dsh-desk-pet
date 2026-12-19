@@ -664,6 +664,7 @@ var deskPet = (() => {
       fromStore: !!entry.fromStore,
       needsRepair: !!entry.needsRepair,
       version: entry.version,
+      revision: entry.revision,
       backupVersion: entry.backupVersion,
       minPluginVersion: entry.minPluginVersion,
       persona: publicPersona(entry.persona),
@@ -851,10 +852,10 @@ var deskPet = (() => {
       putSkins({ busy: null });
     }
   }
-  function removeSkin(id) {
+  function removeSkin(id, clear = false) {
     if (typeof window.fetch !== "function") return Promise.reject(new Error("unsupported"));
     putSkins({ busy: id });
-    return window.fetch(routeBase() + "/skins/" + encodeURIComponent(id), { method: "DELETE" }).then(function(resp) {
+    return window.fetch(routeBase() + "/skins/" + encodeURIComponent(id), { method: "DELETE", headers: clear ? { "x-dsh-desk-pet": "clear-settings" } : {} }).then(function(resp) {
       return resp.json().then(function(data) {
         if (!resp.ok) throw new Error(data && data.error || "HTTP " + resp.status);
         return data;
@@ -1727,11 +1728,18 @@ var deskPet = (() => {
   var storageKey = "dsh-desk-pet.chats.v2";
   var volatileLinks = null;
   var pending = /* @__PURE__ */ new Map();
+  var tail = Promise.resolve();
+  function serialized(task) {
+    const result = tail.then(() => window.navigator?.locks?.request ? window.navigator.locks.request(storageKey, task) : task());
+    tail = result.catch(() => {
+    });
+    return result;
+  }
   function readLinks() {
     if (volatileLinks) return volatileLinks;
     try {
       const pairs = JSON.parse(window.localStorage.getItem(storageKey) || "[]");
-      return new Map(pairs.filter(([key, chat]) => typeof key === "string" && typeof chat?.id === "string" && chat.id && typeof chat.workspaceId === "string"));
+      return new Map(pairs.filter(([key, chat]) => typeof key === "string" && typeof chat?.id === "string" && (chat.id || chat.detached) && typeof chat.workspaceId === "string"));
     } catch {
       return /* @__PURE__ */ new Map();
     }
@@ -1743,23 +1751,39 @@ var deskPet = (() => {
     } catch {
       volatileLinks = links;
     }
+    store.put({ chatRevision: (store.get().chatRevision || 0) + 1 });
+  }
+  function deletePet(skin, clear, remove) {
+    pending.delete(skin);
+    return serialized(async () => {
+      await remove(skin, clear);
+      forgetChat(skin);
+      if (!clear) return;
+      window.localStorage.removeItem(roleKey(skin));
+      const settings = store.get().settings;
+      const patch = { favorites: settings.favorites.filter((id) => id !== skin) };
+      for (const key of ["lines", "personalities", "poseOverrides", "defaultActions"]) {
+        patch[key] = Object.fromEntries(Object.entries(settings[key]).filter(([id]) => id !== skin && !id.startsWith(skin + ":")));
+      }
+      writeSettings(patch);
+    });
   }
   function forgetChat(skin) {
     pending.delete(skin);
     const links = readLinks();
     if (links.delete(skin)) save(links);
   }
-  async function petProject(projects) {
+  async function petProject(projects, skin) {
     try {
       const res = await window.fetch(routeBase() + "/pet-project", {
         method: "POST",
-        headers: { "x-dsh-desk-pet": "project" }
+        headers: { "x-dsh-desk-pet": "project", "x-pet-skin": skin }
       });
       if (res.ok) {
-        const { path } = await res.json();
+        const { path, history = [] } = await res.json();
         if (typeof path === "string" && path) {
           const project = await projects.create({ path });
-          if (project?.workspaceId && Array.isArray(project.sessionIds)) return project;
+          if (project?.workspaceId && Array.isArray(project.sessionIds) && Array.isArray(history)) return { ...project, history };
         }
       }
     } catch {
@@ -1804,16 +1828,18 @@ var deskPet = (() => {
     }
     throw Error("role.error");
   }
-  function Persona({ skin, t }) {
+  function Persona({ skin, t, manage }) {
     const [draft, setDraft] = React.useState(() => readRole(skin, t));
     const [status2, setStatus] = React.useState("");
+    const [undo, setUndo] = React.useState(null);
+    const [large, setLarge] = React.useState(false);
     const busy = status2 === "role.saveBusy";
     const author = skinMeta(skin)?.persona;
     const approved = !!author && draft.approved === author;
     const defaults = preset2(skin, t);
     const source = approved && draft.prompt === author ? "role.applied" : draft.prompt === defaults.prompt ? "role.base" : "role.custom";
     function edit(key, value) {
-      setStatus("");
+      setStatus("role.dirty");
       setDraft({ ...draft, [key]: value });
     }
     const field = (key) => h(
@@ -1828,34 +1854,50 @@ var deskPet = (() => {
         onChange: (e) => edit(key, e.target.value)
       })
     );
-    async function saveRole(role) {
+    async function saveRole(role, restore = false) {
       if (busy) return;
       setStatus("role.saveBusy");
       try {
-        window.localStorage.setItem(roleKey(skin), JSON.stringify(role));
-      } catch {
-        setStatus("role.saveFailed");
-        return;
-      }
-      setDraft(role);
-      try {
-        const chat = readLinks().get(skin);
-        if (chat && services.sessions?.list?.getSnapshot()?.byId?.[chat.id]) await syncRole(skin, chat, role);
-        setStatus("role.saved");
+        const result = await serialized(async () => {
+          const previous = readRole(skin, t);
+          try {
+            window.localStorage.setItem(roleKey(skin), JSON.stringify(role));
+          } catch {
+            return "role.saveFailed";
+          }
+          if (restore) setUndo(null);
+          else if (JSON.stringify(previous) !== JSON.stringify(role)) setUndo(previous);
+          setDraft(role);
+          const links = readLinks();
+          const chat = links.get(skin);
+          if (!chat?.id) return "role.local";
+          const list = services.sessions?.list?.getSnapshot?.();
+          if (list?.phase && list.phase !== "ready" || !list?.byId?.[chat.id]) return "role.syncFailed";
+          await syncRole(skin, chat, role);
+          if (chat.keepHost) {
+            links.set(skin, { id: chat.id, workspaceId: chat.workspaceId });
+            save(links);
+          }
+          return "role.saved";
+        });
+        setStatus(result);
       } catch {
         setStatus("role.syncFailed");
       }
     }
+    const changed = author && draft.approved && !approved;
     return h(
       "details",
       { className: "dp-lines dp-persona" },
       h("summary", null, t("role.title")),
-      h("span", { className: "dp-note" }, t("role.hint")),
+      manage,
+      h("p", { className: "dp-note" }, t("role.hint")),
       author && h(
         "details",
         { key: author, className: "dp-review" },
-        h("summary", null, t("role.review")),
+        h("summary", null, t(changed ? "role.updated" : "role.review")),
         h("p", { className: "dp-note" }, t("role.reviewNote")),
+        changed && h("details", null, h("summary", null, t("role.previous")), h("pre", { className: "dp-prompt", dir: "auto" }, draft.approved)),
         h("pre", { className: "dp-prompt", dir: "auto" }, author),
         h("button", {
           type: "button",
@@ -1867,17 +1909,24 @@ var deskPet = (() => {
       field("name"),
       field("address"),
       h(
-        "label",
+        "div",
         { className: "dp-prompt-field" },
-        h("span", { className: "dp-head" }, t("role.prompt"), h("small", { className: "dp-note" }, t(source))),
+        h("div", { className: "dp-head" }, t("role.prompt"), h("small", { className: "dp-note" }, t(source))),
         h("textarea", {
           className: "dp-prompt",
+          "aria-label": t("role.prompt"),
           "data-role-field": "prompt",
-          rows: 6,
+          rows: large ? 16 : 5,
           disabled: busy,
           value: draft.prompt,
           onChange: (e) => edit("prompt", e.target.value)
-        })
+        }),
+        h(
+          "div",
+          { className: "dp-head" },
+          h("small", { className: "dp-note" }, t("role.count", { count: [...draft.prompt].length })),
+          h("button", { type: "button", "aria-expanded": large, onClick: () => setLarge(!large) }, t(large ? "role.small" : "role.large"))
+        )
       ),
       h(
         "div",
@@ -1887,18 +1936,24 @@ var deskPet = (() => {
           "data-action": "save-role",
           disabled: busy || !draft.name.trim(),
           onClick: () => saveRole(draft)
-        }, t("role.save")),
+        }, t(status2 === "role.syncFailed" ? "role.retry" : "role.save")),
         h("button", {
           type: "button",
           "data-action": "reset-role",
           disabled: busy,
           onClick: () => saveRole(approved ? { ...defaults, prompt: author, approved: author } : defaults)
-        }, t("role.reset"))
+        }, t("role.reset")),
+        (undo || status2 === "role.dirty") && h("button", { type: "button", "data-action": "undo-role", disabled: busy, onClick: () => {
+          if (status2 === "role.dirty") {
+            setDraft(readRole(skin, t));
+            setStatus("");
+          } else return saveRole(undo, true);
+        } }, t("role.undo"))
       ),
       status2 && h("span", { className: "dp-note", role: "status" }, t(status2))
     );
   }
-  async function openChat(skin, token, origin) {
+  async function openChat(skin, token, origin, mode, target) {
     const { sessions, workspace, projects } = services;
     if (!sessions?.create || !sessions.using || !workspace?.openSession || !projects?.create) throw Error("chat.unavailable");
     const bound = () => pending.get(skin) === token && services.sessions === sessions && services.workspace === workspace && services.projects === projects;
@@ -1910,12 +1965,29 @@ var deskPet = (() => {
       return list.byId;
     }
     snapshot();
-    const { workspaceId, sessionIds } = await petProject(projects);
+    const { workspaceId, sessionIds, history } = await petProject(projects, skin);
     if (!active()) return false;
     const rows = snapshot();
     let links = readLinks();
     let chat = links.get(skin);
     const shared = (id) => [...links].some(([other, value]) => other !== skin && value.id === id);
+    if (mode === "new" || chat?.detached) chat = null;
+    if (mode === "attach" || mode === "resume" && !links.get(skin)?.detached && (!chat || !sessionIds.includes(chat.id) || shared(chat.id))) {
+      const id = mode === "attach" ? target : history.find((id2) => sessionIds.includes(id2) && !shared(id2));
+      if (mode === "attach" && (!history.includes(id) || !sessionIds.includes(id) || shared(id))) throw Error("chat.missing");
+      if (id) {
+        if (!Object.hasOwn(rows, id)) throw Error("chat.loading");
+        let keepHost = true;
+        try {
+          keepHost = !window.localStorage.getItem(roleKey(skin));
+        } catch {
+        }
+        chat = { id, workspaceId, keepHost };
+        links.set(skin, chat);
+        save(links);
+      }
+    }
+    if (chat && sessionIds.includes(chat.id) && !Object.hasOwn(rows, chat.id)) throw Error("chat.loading");
     if (!chat || chat.workspaceId !== workspaceId || !sessionIds.includes(chat.id) || shared(chat.id) || !Object.hasOwn(rows, chat.id)) {
       const existing = /* @__PURE__ */ new Set([...Object.keys(rows), ...sessionIds]);
       if (store.get().sessionId) existing.add(store.get().sessionId);
@@ -1946,7 +2018,7 @@ var deskPet = (() => {
       save(current);
     }
     if (!active()) return false;
-    await syncRole(skin, chat, readRole(skin, services.t));
+    if (!chat.keepHost) await syncRole(skin, chat, readRole(skin, services.t));
     if (!active()) return false;
     if (store.get().sessionId !== chat.id) await workspace.openSession(chat.id);
     return true;
@@ -1955,41 +2027,92 @@ var deskPet = (() => {
     const snapshot = useSnapshot();
     const [busy, setBusy] = React.useState(false);
     const [error, setError] = React.useState("");
+    const [history, setHistory] = React.useState(null);
+    const [choice, setChoice] = React.useState("");
     const links = readLinks();
+    const link2 = links.get(skin);
     const other = snapshot.sessionId && [...links].some(([owner, chat]) => owner !== skin && chat.id === snapshot.sessionId);
-    const here = !other && snapshot.sessionId && links.get(skin)?.id === snapshot.sessionId && !links.get(skin)?.needsTitle;
-    async function enter() {
+    const here = !other && snapshot.sessionId && link2?.id === snapshot.sessionId && !link2?.needsTitle;
+    async function enter(mode = "resume", target) {
       if (pending.has(skin) || store.get().settings.skin !== skin) return;
       const token = {};
       pending.set(skin, token);
       setBusy(true);
       setError("");
-      const run = () => openChat(skin, token, snapshot.speechScope);
       try {
-        const opened = window.navigator?.locks?.request ? await window.navigator.locks.request(storageKey, run) : await run();
-        if (opened) close?.();
+        await serialized(async () => {
+          if (pending.get(skin) !== token || store.get().settings.skin !== skin) return;
+          if (mode === "detach") {
+            const current = readLinks();
+            current.set(skin, { id: "", workspaceId: "", detached: true });
+            save(current);
+            setHistory(null);
+            return;
+          }
+          if (mode === "list") {
+            const project = await petProject(services.projects, skin);
+            const list = services.sessions?.list?.getSnapshot?.();
+            const rows = list?.byId;
+            const options = project.history.filter((id) => project.sessionIds.includes(id));
+            if (!rows || list.phase && list.phase !== "ready" || options.some((id) => !rows[id])) throw Error("chat.loading");
+            const titles = options.map((id) => rows[id].title || rows[id].displayTitle || id);
+            setChoice(options[0] || "");
+            setHistory(options.map((id, i) => ({
+              id,
+              title: titles.indexOf(titles[i]) === titles.lastIndexOf(titles[i]) ? titles[i] : titles[i] + " · " + id.slice(-8)
+            })));
+            return;
+          }
+          if (await openChat(skin, token, snapshot.speechScope, mode, target)) {
+            setHistory(null);
+            close?.();
+          }
+        });
       } catch (err) {
-        setError(["chat.unavailable", "chat.loading", "chat.project", "chat.title", "role.error"].includes(err?.message) ? err.message : "chat.failed");
+        setError(["chat.unavailable", "chat.loading", "chat.project", "chat.title", "chat.missing", "role.error"].includes(err?.message) ? err.message : "chat.failed");
       } finally {
         if (pending.get(skin) === token) pending.delete(skin);
         setBusy(false);
       }
     }
+    const btn = (mode, label2, disabled = false) => h("button", {
+      type: "button",
+      disabled: busy || disabled,
+      "data-action": "chat-" + mode,
+      onClick: () => enter(mode, choice)
+    }, t("chat." + label2));
+    const manage = !close && h(
+      "details",
+      { className: "dp-review" },
+      h("summary", null, t("chat.manage")),
+      h("p", { className: "dp-note" }, t("chat.manageHint")),
+      h("div", { className: "dp-actions" }, btn("new", "new"), btn("list", "list"), link2?.id && btn("detach", "detach")),
+      history && (history.length ? h(
+        "div",
+        { className: "dp-actions" },
+        h(
+          "select",
+          { "aria-label": t("chat.list"), value: choice, onChange: (e) => setChoice(e.target.value) },
+          history.map(({ id, title }) => h("option", { key: id, value: id }, title + " · " + id.slice(-6)))
+        ),
+        btn("attach", "attach", !choice)
+      ) : h("span", { className: "dp-note" }, t("chat.empty")))
+    );
+    const label = busy ? "chat.opening" : here ? "chat.here" : link2?.id ? "chat.resume" : link2?.detached ? "chat.create" : "chat.open";
     return h(
       "div",
-      { className: "dp-chat" },
-      h("button", {
-        type: "button",
-        "data-action": "pet-chat",
-        disabled: !!here || busy,
-        onClick: enter,
-        title: t("chat.hint")
-      }, t(busy ? "chat.opening" : here ? "chat.here" : "chat.open")),
-      (!close || error || other || volatileLinks) && h(
-        "span",
-        { className: "dp-note", role: "status" },
-        t(error || (other ? "chat.other" : volatileLinks ? "chat.temporary" : "chat.hint"))
-      )
+      { className: "dp-chat-area" },
+      h(
+        "div",
+        { className: "dp-chat" },
+        h("button", { type: "button", "data-action": "pet-chat", disabled: !!here || busy, onClick: () => enter(), title: t("chat.hint") }, t(label)),
+        (!close || error || other || volatileLinks) && h(
+          "span",
+          { className: "dp-note", role: "status" },
+          t(error || (other ? "chat.other" : volatileLinks ? "chat.temporary" : link2?.keepHost ? "chat.restored" : "chat.hint"))
+        )
+      ),
+      !close && h(Persona, { key: "role-" + skin, skin, t, manage })
     );
   }
 
@@ -2339,22 +2462,27 @@ var deskPet = (() => {
 .dpet-settings input[type=file] {max-width:100%;font:inherit}
 .dpet-settings .dp-detail {display:grid;grid-template-columns:minmax(0,1fr);overflow-wrap:anywhere;gap:10px;min-width:0;padding:14px;border:1px solid var(--rule);border-radius:12px;font-size:13px}
 .dpet-settings .dp-current {gap:0;padding:0 16px}
-.dpet-settings .dp-current>div,.dpet-settings .dp-current>details,.dpet-settings .dp-current>.dp-profile {border-top:1px solid var(--rule);margin:0}
+.dpet-settings .dp-current>div,.dpet-settings :is(.dp-current,.dp-chat-area)>details,.dpet-settings .dp-current>.dp-profile {border-top:1px solid var(--rule);margin:0}
 .dpet-settings .dp-current>.dp-identity {border:none;padding:14px 0}
 .dpet-settings .dp-name {display:flex;align-items:center;gap:8px;font-size:15px;flex-wrap:wrap;min-width:0}
-.dpet-settings .dp-current>.dp-profile {padding:12px 0;gap:3px}
-.dpet-settings .dp-current>details>summary,.dpet-settings .dp-current button[data-action=preview-toggle] {
+.dpet-settings .dp-current .dp-profile {padding:0 0 12px;gap:3px}
+.dpet-settings :is(.dp-current,.dp-chat-area)>details>summary,.dpet-settings .dp-current button[data-action=preview-toggle] {
   display:flex;align-items:center;gap:8px;font-size:13px;font-weight:500;color:inherit;min-height:42px;
   padding:8px 0;list-style:none;width:100%;border:0;border-radius:0;justify-content:space-between;text-align:left}
-.dpet-settings .dp-current>details>summary::-webkit-details-marker {display:none}
-.dpet-settings .dp-current>details>summary::after,.dpet-settings .dp-current button[data-action=preview-toggle]::after {
+.dpet-settings :is(.dp-current,.dp-chat-area)>details>summary::-webkit-details-marker {display:none}
+.dpet-settings :is(.dp-current,.dp-chat-area)>details>summary::after,.dpet-settings .dp-current button[data-action=preview-toggle]::after {
   content:"";flex:none;width:6px;height:6px;margin-right:6px;border-right:1.5px solid currentColor;border-bottom:1.5px solid currentColor;transform:rotate(-45deg);color:var(--muted)}
-.dpet-settings .dp-current>details[open]>summary::after,.dpet-settings .dp-current button[data-action=preview-toggle][aria-expanded=true]::after {transform:rotate(45deg)}
-.dpet-settings .dp-current>details[open] {padding-bottom:10px}
-.dpet-settings .dp-current>details>summary:hover,.dpet-settings .dp-current>details[open]>summary,
+.dpet-settings :is(.dp-current,.dp-chat-area)>details[open]>summary::after,.dpet-settings .dp-current button[data-action=preview-toggle][aria-expanded=true]::after {transform:rotate(45deg)}
+.dpet-settings :is(.dp-current,.dp-chat-area)>details[open] {padding-bottom:10px}
+.dpet-settings :is(.dp-current,.dp-chat-area)>details>summary:hover,.dpet-settings :is(.dp-current,.dp-chat-area)>details[open]>summary,
 .dpet-settings .dp-current button[data-action=preview-toggle]:is(:hover,[aria-expanded=true]) {color:var(--accent);background:none}
 .dpet-settings .dp-chat {display:flex;align-items:center;flex-wrap:wrap;gap:6px 10px}
-.dpet-settings .dp-current>.dp-chat {padding:11px 0}
+.dpet-settings .dp-current>.dp-chat-area {border:none}
+.dpet-settings .dp-chat-area>.dp-chat {padding:11px 0}
+.dpet-settings .dp-current .dp-chat button:not(:disabled) {background:var(--accent);border-color:var(--accent);color:white}
+.dpet-settings .dp-current .dp-chat-area .dp-persona {margin:0}
+.dpet-settings .dp-confirm label {display:flex;align-items:center;gap:4px}
+.dpet-settings .dp-confirm input {flex:none}
 .dpet-settings .dp-chat .dp-note {flex:1 1 160px}
 .dpet-settings .dp-chat button {color:var(--accent)}
 .dpet-settings .dp-current .dp-actions {padding-block:6px}
@@ -3903,7 +4031,7 @@ var deskPet = (() => {
     const [approvedLines, setApprovedLines] = React.useState(null);
     const custom = !pack && Object.entries(settings.lines).some(([key, line]) => key.startsWith(skin.id + ":") && line.trim());
     const personal = custom ? localSpeech(skin, settings.lines) : null;
-    const content = JSON.stringify([skin.id, skin.version, skin.speech, skin.persona, personal]);
+    const content = JSON.stringify([skin.id, skin.version, skin.revision, skin.speech, skin.persona, personal]);
     const include = custom && approvedLines === content;
     const speech = include ? personal : skin.speech || {};
     const previous = target;
@@ -3924,7 +4052,7 @@ var deskPet = (() => {
     }));
     const [review, setReview] = React.useState(false);
     const [confirmedContent, setConfirm] = React.useState(null);
-    const confirm = confirmedContent === content;
+    const confirm = confirmedContent?.content === content;
     React.useEffect(() => {
       setApprovedLines(null);
       setConfirm(null);
@@ -3962,16 +4090,16 @@ var deskPet = (() => {
       if (previous && fields.version.trim().localeCompare(previous.version, "en", { numeric: true }) <= 0) return setMessage("sub.badVersion");
       if (!valid || !fields.rightsConfirmed || ["author", "zh", "en", "descZh", "descEn", "license"].some((k) => !fields[k].trim()))
         return setMessage("sub.invalid");
-      if (publish && !confirm) {
-        setConfirm(content);
-        return;
-      }
+      const checking = publish && !confirm;
       setBusy(true);
       setConfirm(null);
       setMessage("");
       try {
         const form = new FormData();
         form.append("metadata", JSON.stringify({
+          fingerprint: confirmedContent?.fingerprint,
+          publicPrompt: skin.persona,
+          sourceRevision: skin.revision,
           id: fields.id.trim(),
           update: !!previous,
           localId: skin.id,
@@ -3989,12 +4117,19 @@ var deskPet = (() => {
         if (pack) form.append("pack", pack, "source.zip");
         const res = await window.fetch(routeBase() + "/skins/submission", {
           method: "POST",
-          headers: { "X-Desk-Pet": publish ? "submit" : "export" },
+          headers: { "X-Desk-Pet": checking ? "review" : publish ? "submit" : "export" },
           body: form
         });
         if (!res.ok) {
           const { error } = await res.json();
+          if (error === "changed") setConfirm(null);
           return setMessage("sub." + (error === "version" ? "badVersion" : error === "github" ? "failed" : error));
+        }
+        if (checking) {
+          const { fingerprint } = await res.json();
+          if (!fingerprint) throw Error();
+          setConfirm({ content, fingerprint });
+          return;
         }
         writeSettings({ contributor: name });
         if (publish) {
@@ -4703,7 +4838,7 @@ var deskPet = (() => {
   }
 
   // src/client/preview.js
-  function PosePreview({ skins, current, t }) {
+  function PosePreview({ skins, current, t, profile }) {
     const [compare, setCompare] = React.useState(false);
     const [frame, setFrame] = React.useState(null);
     const [paused, setPaused] = React.useState(false);
@@ -4831,6 +4966,7 @@ var deskPet = (() => {
           setOpened(!opened);
         }
       }, t("preview.open")),
+      h("div", { hidden: !opened }, profile),
       opened && h(
         "div",
         { style: { display: "flex", flexWrap: "wrap", gap: 14, justifyContent: "center", alignItems: "center", padding: "0 0 14px" } },
@@ -5404,6 +5540,7 @@ var deskPet = (() => {
     var refresh = React.useState(0);
     var installed = snapshot.list || BUILTIN_SKINS;
     var catalog = snapshot.catalog || [];
+    const [clearPersonal, setClearPersonal] = React.useState(false);
     const [removing, setRemoving] = React.useState(null);
     const [query, setQuery] = React.useState("");
     const [filter, setFilter] = React.useState("all");
@@ -5517,6 +5654,8 @@ var deskPet = (() => {
               },
               h("strong", null, question),
               h("span", { className: "dp-status" }, skin2.id + version),
+              h("label", null, h("input", { type: "checkbox", checked: clearPersonal, "data-action": "clear-personal", onChange: (e) => setClearPersonal(e.target.checked) }), t("chat.clear")),
+              h("small", null, t("chat.retain")),
               h("button", {
                 type: "button",
                 autoFocus: true,
@@ -5526,7 +5665,7 @@ var deskPet = (() => {
               action(t("skin.confirmRemove"), "confirm-remove", () => {
                 if (store.get().settings.skin !== skin2.id || busy) return;
                 setRemoving(null);
-                run(removeSkin(skin2.id).then(() => forgetChat(skin2.id)), "skin.removed");
+                run(deletePet(skin2.id, clearPersonal, removeSkin), "skin.removed");
               }, skin2.id)
             );
           }
@@ -5561,7 +5700,10 @@ var deskPet = (() => {
               title: question,
               "aria-label": question,
               disabled: busy,
-              onClick: () => setRemoving(skin2)
+              onClick: () => {
+                setClearPersonal(false);
+                setRemoving(skin2);
+              }
             }, h(
               "svg",
               {
@@ -5604,30 +5746,34 @@ var deskPet = (() => {
             h("span", { className: "dp-note" }, skinText(skin.description)),
             skin.minPluginVersion && h("span", { className: "dp-note" }, "DSH Desk Pet ≥ " + skin.minPluginVersion)
           ),
-          h(PetChat, { skin: skin.id, t }),
-          h(
-            "label",
-            { className: "dp-head dp-profile" },
-            h("span", { className: "dp-caption" }, t("profile.title")),
-            h("select", {
-              "data-action": "personality",
-              style: { ...NUM_INPUT, width: "auto", minHeight: 30 },
-              value: Object.hasOwn(settings.personalities, skin.id) ? settings.personalities[skin.id] : "auto",
-              onChange: (event) => {
-                const personalities = { ...settings.personalities };
-                if (event.target.value === "auto") delete personalities[skin.id];
-                else personalities[skin.id] = event.target.value;
-                writeSettings({ personalities });
-              }
-            }, ["auto", "playful", "focused", "quiet"].map((value) => h("option", { key: value, value }, t("profile." + value) + (value === "auto" ? " · " + t("profile." + skinProfile(skin)) : "")))),
-            h(
-              "span",
-              { className: "dp-note", style: { width: "100%" } },
-              t("profile.hint", { range: idleRange(skin) })
+          h(PetChat, { key: skin.id, skin: skin.id, t }),
+          h(PosePreview, {
+            key: "preview-" + props.current,
+            current: props.current,
+            t,
+            skins: installed.map((skin2) => ({ ...skin2, label: skinText(skin2.name) })),
+            profile: h(
+              "label",
+              { className: "dp-head dp-profile" },
+              h("span", { className: "dp-caption" }, t("profile.title")),
+              h("select", {
+                "data-action": "personality",
+                style: { ...NUM_INPUT, width: "auto", minHeight: 30 },
+                value: Object.hasOwn(settings.personalities, skin.id) ? settings.personalities[skin.id] : "auto",
+                onChange: (event) => {
+                  const personalities = { ...settings.personalities };
+                  if (event.target.value === "auto") delete personalities[skin.id];
+                  else personalities[skin.id] = event.target.value;
+                  writeSettings({ personalities });
+                }
+              }, ["auto", "playful", "focused", "quiet"].map((value) => h("option", { key: value, value }, t("profile." + value) + (value === "auto" ? " · " + t("profile." + skinProfile(skin)) : "")))),
+              h(
+                "span",
+                { className: "dp-note", style: { width: "100%" } },
+                t("profile.hint", { range: idleRange(skin) })
+              )
             )
-          ),
-          h(Persona, { key: "role-" + skin.id, skin: skin.id, t }),
-          h(PosePreview, { key: "preview-" + props.current, current: props.current, t, skins: installed.map((skin2) => ({ ...skin2, label: skinText(skin2.name) })) }),
+          }),
           h(LineEditor, { key: skin.id, skin, name: skinText(skin.name) || skin.id, settings, t, tools: props.tools }),
           h(Manager, { key: "manage-" + skin.id, skin, t, busy, run }),
           local && h(PersonalExport, { key: "export-" + skin.id, skin, t, settings }),
@@ -6177,6 +6323,29 @@ var deskPet = (() => {
   // src/client/locale.js
   var NS = "dsh-desk-pet";
   var EN = {
+    "chat.new": "New chat",
+    "chat.create": "Create chat",
+    "chat.resume": "Continue chat",
+    "chat.manage": "Chat history and links",
+    "chat.manageHint": "Only this pet’s chats are listed. Starting a new chat or unlinking keeps the history.",
+    "chat.list": "Find previous chats",
+    "chat.attach": "Link and open",
+    "chat.detach": "Unlink",
+    "chat.clear": "Clear personal settings",
+    "chat.retain": "Chat history is kept.",
+    "chat.restored": "Recovered the saved chat. Its previous persona stays in effect until you save.",
+    "chat.missing": "Chat unavailable. Refresh history.",
+    "chat.empty": "No previous chats found.",
+    "role.updated": "Skin prompt updated · Review changes",
+    "role.previous": "Previously approved text",
+    "role.dirty": "Unsaved changes",
+    "role.local": "Saved locally. Opens with your next pet chat.",
+    "role.count": "{count} characters · Uses model context",
+    "role.small": "Collapse",
+    "role.large": "Expand",
+    "role.retry": "Retry sync",
+    "role.undo": "Undo",
+    "sub.changed": "The submission changed. Refresh and review again.",
     "role.public": "Public skin prompt",
     "role.author": "Optional. Included in the ZIP and public submissions. Do not include personal information. Users must review it before activation.",
     "role.review": "Review skin prompt",
@@ -6187,9 +6356,9 @@ var deskPet = (() => {
     "role.base": "Plugin default",
     "role.saveBusy": "Saving…",
     "role.saveFailed": "Could not save the prompt. Check available browser storage.",
-    "role.syncFailed": "Saved locally. Reopen this pet’s chat to retry syncing with DSH.",
+    "role.syncFailed": "Saved locally. Sync failed. Please retry.",
     "maker.manifestSize": "The public manifest exceeds 64 KiB. Shorten the public text before exporting.",
-    "role.title": "Chat persona",
+    "role.title": "Chat and persona",
     "role.name": "Pet name",
     "role.address": "Call me",
     "role.auto": "Use a natural form of address",
@@ -6420,7 +6589,7 @@ var deskPet = (() => {
     "profile.quiet": "Quiet",
     "profile.hint": "Idle activities start after about {range} seconds of inactivity. Personality also supplies missing phrases.",
     "skin.preferences": "Settings",
-    "lines.title": "View and edit phrases",
+    "lines.title": "Bubbles and phrases",
     "lines.hint": "Auto-saved per pet and language. Add up to 5 lines per event, 32 characters each. Clear to restore the preset.",
     "lines.reset": "Reset this language",
     "lines.hello": "Greeting",
@@ -6481,7 +6650,7 @@ var deskPet = (() => {
     "chatter.label": "Speech bubbles",
     "chatter.test": "Test bubble",
     "chatter.hint": "Edit lines under Installed. Idle chat is limited to once every 45 seconds. No history or model required.",
-    "preview.open": "Preview and customize actions",
+    "preview.open": "Actions and personality",
     "preview.close": "Close preview",
     "preview.prev": "Previous pose",
     "preview.next": "Next pose",
@@ -6565,6 +6734,29 @@ var deskPet = (() => {
     "section.title": "Desk Pet"
   };
   var ZH = {
+    "chat.new": "新建对话",
+    "chat.create": "创建对话",
+    "chat.resume": "继续对话",
+    "chat.manage": "会话管理",
+    "chat.manageHint": "只列出本角色的对话。新建或解除关联都保留原聊天记录。",
+    "chat.list": "找回历史对话",
+    "chat.attach": "关联并打开",
+    "chat.detach": "解除关联",
+    "chat.clear": "清除个人设置",
+    "chat.retain": "保留聊天记录",
+    "chat.restored": "已找回历史会话。保存新设定前沿用原人设。",
+    "chat.missing": "对话不可用，请刷新历史列表。",
+    "chat.empty": "未找到历史对话。",
+    "role.updated": "皮肤预设有更新 · 查看变化",
+    "role.previous": "上次确认的原文",
+    "role.dirty": "尚未保存",
+    "role.local": "已保存到本机，打开专属对话时生效。",
+    "role.count": "{count} 字符 · 占用模型上下文",
+    "role.small": "缩小",
+    "role.large": "放大编辑",
+    "role.retry": "重试同步",
+    "role.undo": "撤销",
+    "sub.changed": "投稿内容已变化，请刷新并重新核对。",
     "role.public": "皮肤公开提示词",
     "role.author": "可选。将随 ZIP 和投稿一起公开，请勿填写私人信息。使用者确认后才会启用。",
     "role.review": "查看皮肤预设",
@@ -6575,9 +6767,9 @@ var deskPet = (() => {
     "role.base": "插件默认提示词",
     "role.saveBusy": "正在保存…",
     "role.saveFailed": "未能保存提示词，请检查浏览器可用存储空间。",
-    "role.syncFailed": "已保存到本机，未同步到 DSH。请重新打开专属对话重试。",
+    "role.syncFailed": "已保存到本机，尚未同步至 DSH，请重试。",
     "maker.manifestSize": "皮肤公开清单超过 64 KiB，请精简公开内容后再导出。",
-    "role.title": "对话设定",
+    "role.title": "对话与人设",
     "role.name": "角色名",
     "role.address": "称呼我",
     "role.auto": "留空则自然称呼",
@@ -6808,7 +7000,7 @@ var deskPet = (() => {
     "profile.quiet": "安静",
     "profile.hint": "开启自主活动后，空闲约 {range} 秒会做小动作。没有个人或皮肤台词时使用性格预设。",
     "skin.preferences": "桌宠设置",
-    "lines.title": "查看和编辑台词",
+    "lines.title": "气泡与台词",
     "lines.hint": "按角色和语言自动保存在本机。每行一句，每个场景最多 5 句，每句限 32 字。清空恢复预设。",
     "lines.reset": "重置当前语言",
     "lines.hello": "问候",
@@ -6869,7 +7061,7 @@ var deskPet = (() => {
     "chatter.label": "角色气泡",
     "chatter.test": "测试气泡",
     "chatter.hint": "台词随角色切换，在「已安装」里编辑。空闲时每 45 秒最多一次。",
-    "preview.open": "预览和设置动作",
+    "preview.open": "动作与性格",
     "preview.close": "收起预览",
     "preview.prev": "上一个动作",
     "preview.next": "下一个动作",

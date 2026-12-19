@@ -2334,6 +2334,7 @@ console.log('dedicated pet chats')
   let authorText = '# Author preset\nUse a warm tone.'
   local.storage.set('dsh-desk-pet.chats.v1',JSON.stringify([['whale','work']]))
   const workspaces={create:async ({path})=>{paths.add(path);return {workspaceId:'pets',sessionIds:Object.keys(sessions.summary.byId).filter(id=>id!=='work')}}}
+  let history=[]
   local.window.fetch = async (url,opts) => {
     if (url.endsWith('/skins')) return {ok:true,json:async()=>({skins:[
       {id:'whale',name:{en:'Pixel Whale Maid'}},
@@ -2342,7 +2343,7 @@ console.log('dedicated pet chats')
     ]})}
     if (url.endsWith('/pet-role')) {roles.push(JSON.parse(opts.body));return {ok:true,json:async()=>({ok:true})}}
     if (!url.endsWith('/pet-project') || opts?.headers?.['x-dsh-desk-pet']!=='project') throw Error('no route')
-    return {ok:true,json:async()=>({path:'/home/u/DSH Desk Pet/宠物'})}
+    return {ok:true,json:async()=>({path:'/home/u/DSH Desk Pet/宠物',history})}
   }
   let failTitle=false
   sessions.using=async(id,opts,callback)=>callback({binding:{session:{
@@ -2451,6 +2452,52 @@ console.log('dedicated pet chats')
   check('a skin update cannot overwrite a private prompt',roles.at(-1).role.prompt===personal)
   await updated.find(p=>p['data-action']==='reset-role').props.onClick()
   check('reset never approves an updated prompt',roles.at(-1).role.prompt!==authorText && roles.at(-1).role.prompt!==personal)
+  updated.select('whale')
+  const runChat=key=>updated.find(p=>p['data-action']===key).props.onClick()
+  const change=value=>updated.find(p=>p['data-role-field']==='prompt').props.onChange({target:{value}})
+  const fetch=local.window.fetch
+  let unblock,signal
+  const blocked=new Promise(resolve=>{signal=resolve})
+  local.window.fetch=async(url,opts)=>{
+    if(url.endsWith('/pet-role') && !unblock) {
+      signal()
+      await new Promise(resolve=>{unblock=resolve})
+    }
+    return fetch(url,opts)
+  }
+  const opening=updated.enter()
+  await blocked
+  change('Latest')
+  const saving=runChat('save-role')
+  unblock()
+  await Promise.all([opening,saving])
+  local.window.fetch=fetch
+  check('a concurrent open cannot overwrite a later save',roles.at(-1).role.prompt==='Latest')
+  updated.switchTab('pet-1')
+  const row=sessions.summary.byId['pet-1']
+  delete sessions.summary.byId['pet-1']
+  change('Retry me')
+  const count=roles.length
+  await runChat('save-role')
+  check('missing session offers retry instead of claiming sync success',roles.length===count &&
+    JSON.stringify(updated.find(p=>p['data-action']==='save-role').children).includes('Retry sync'))
+  sessions.summary.byId['pet-1']=row
+  await runChat('save-role')
+  check('retry works inside the active conversation',roles.at(-1).role.prompt==='Retry me')
+  await runChat('undo-role')
+  check('retry preserves undo',roles.at(-1).role.prompt==='Latest')
+  updated.switchTab('work')
+  history=['pet-1']
+  local.storage.delete('dsh-desk-pet.chats.v2')
+  const previousCount=requests.length
+  await updated.enter()
+  check('missing browser link recovers a matching host session',requests.length===previousCount && opens.at(-1)==='pet-1')
+  await runChat('chat-new')
+  check('new chat retains the previous session',requests.length===previousCount+1 && opens.at(-1)!=='pet-1' && sessions.summary.byId['pet-1'])
+  await runChat('chat-detach')
+  await runChat('chat-list')
+  await runChat('chat-attach')
+  check('relinking never creates another session',requests.length===previousCount+1 && opens.at(-1)==='pet-1')
   restored.select('slime')
   const totalCreated=requests.length
   workspaces.create=async()=>{throw Error('no project')}

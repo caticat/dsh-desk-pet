@@ -27,7 +27,7 @@ export function Submission({ skin, pack, preview, t, catalog, target, account = 
   const [approvedLines,setApprovedLines] = React.useState(null)
   const custom = !pack && Object.entries(settings.lines).some(([key,line])=>key.startsWith(skin.id+':') && line.trim())
   const personal = custom ? localSpeech(skin,settings.lines) : null
-  const content = JSON.stringify([skin.id,skin.version,skin.speech,skin.persona,personal])
+  const content = JSON.stringify([skin.id,skin.version,skin.revision,skin.speech,skin.persona,personal])
   const include = custom && approvedLines === content
   const speech = include ? personal : skin.speech || {}
   const previous = target
@@ -41,7 +41,7 @@ export function Submission({ skin, pack, preview, t, catalog, target, account = 
   }))
   const [review,setReview] = React.useState(false)
   const [confirmedContent,setConfirm] = React.useState(null)
-  const confirm = confirmedContent === content
+  const confirm = confirmedContent?.content === content
   React.useEffect(() => {
     setApprovedLines(null)
     setConfirm(null)
@@ -69,13 +69,14 @@ export function Submission({ skin, pack, preview, t, catalog, target, account = 
     if (previous && fields.version.trim().localeCompare(previous.version,'en',{numeric:true})<=0) return setMessage('sub.badVersion')
     if (!valid || !fields.rightsConfirmed || ['author','zh','en','descZh','descEn','license'].some(k=>!fields[k].trim()))
       return setMessage('sub.invalid')
-    if (publish && !confirm) { setConfirm(content); return }
+    const checking = publish && !confirm
     setBusy(true)
     setConfirm(null)
     setMessage('')
     try {
       const form = new FormData()
       form.append('metadata',JSON.stringify({
+        fingerprint:confirmedContent?.fingerprint,publicPrompt:skin.persona,sourceRevision:skin.revision,
         id:fields.id.trim(), update:!!previous, localId:skin.id, speech, github:name, author:fields.author.trim(),
         description:{ zh:fields.descZh.trim(), en:fields.descEn.trim() },
         name:{ zh:fields.zh.trim(),en:fields.en.trim() }, tags:[...new Set(fields.tags.split(/[,，]/).map(v=>v.trim()).filter(Boolean))],
@@ -83,11 +84,18 @@ export function Submission({ skin, pack, preview, t, catalog, target, account = 
       }))
       if (pack) form.append('pack',pack,'source.zip')
       const res = await window.fetch(routeBase()+'/skins/submission',{
-        method:'POST',headers:{ 'X-Desk-Pet':publish ? 'submit' : 'export' },body:form,
+        method:'POST',headers:{ 'X-Desk-Pet':checking ? 'review' : publish ? 'submit' : 'export' },body:form,
       })
       if (!res.ok) {
         const { error } = await res.json()
+        if (error==='changed') setConfirm(null)
         return setMessage('sub.' + (error === 'version' ? 'badVersion' : error === 'github' ? 'failed' : error))
+      }
+      if (checking) {
+        const {fingerprint}=await res.json()
+        if (!fingerprint) throw Error()
+        setConfirm({content,fingerprint})
+        return
       }
       writeSettings({ contributor:name })
       if (publish) {

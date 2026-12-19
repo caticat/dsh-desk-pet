@@ -1,18 +1,27 @@
 import { routeBase, skinMeta } from './skins.js'
 import { React, h, services } from './runtime.js'
-import { store, useSnapshot } from './state.js'
+import { store, useSnapshot, writeSettings } from './state.js'
 
 // Session IDs belong to this DSH installation. Never include them in a skin,
 // settings backup, diagnostic output or a message to the model.
 const storageKey = 'dsh-desk-pet.chats.v2'
 let volatileLinks = null
 const pending = new Map()
+// Opening, retrying, saving and deleting must agree on the last write.
+// Web Locks also orders independent windows. The queue covers older hosts.
+let tail=Promise.resolve()
+function serialized(task) {
+  const result=tail.then(()=>window.navigator?.locks?.request ?
+    window.navigator.locks.request(storageKey,task) : task())
+  tail=result.catch(()=>{})
+  return result
+}
 
 function readLinks() {
   if (volatileLinks) return volatileLinks
   try {
     const pairs = JSON.parse(window.localStorage.getItem(storageKey) || '[]')
-    return new Map(pairs.filter(([key,chat]) => typeof key === 'string' && typeof chat?.id === 'string' && chat.id && typeof chat.workspaceId === 'string'))
+    return new Map(pairs.filter(([key,chat]) => typeof key === 'string' && typeof chat?.id === 'string' && (chat.id || chat.detached) && typeof chat.workspaceId === 'string'))
   } catch {
     return new Map()
   }
@@ -25,25 +34,42 @@ function save(links) {
   } catch {
     volatileLinks = links
   }
+  store.put({chatRevision:(store.get().chatRevision || 0)+1})
 }
 
-export function forgetChat(skin) {
+export function deletePet(skin,clear,remove) {
+  pending.delete(skin)
+  return serialized(async()=>{
+    await remove(skin,clear)
+    forgetChat(skin)
+    if (!clear) return
+    window.localStorage.removeItem(roleKey(skin))
+    const settings=store.get().settings
+    const patch={favorites:settings.favorites.filter(id=>id!==skin)}
+    for (const key of ['lines','personalities','poseOverrides','defaultActions']) {
+      patch[key]=Object.fromEntries(Object.entries(settings[key]).filter(([id])=>id!==skin && !id.startsWith(skin+':')))
+    }
+    writeSettings(patch)
+  })
+}
+
+function forgetChat(skin) {
   pending.delete(skin)
   const links = readLinks()
   if (links.delete(skin)) save(links)
 }
 
-async function petProject(projects) {
+async function petProject(projects,skin) {
   try {
     const res = await window.fetch(routeBase()+'/pet-project', {
-      method:'POST', headers:{'x-dsh-desk-pet':'project'}
+      method:'POST', headers:{'x-dsh-desk-pet':'project','x-pet-skin':skin}
     })
     if (res.ok) {
-      const {path} = await res.json()
+      const {path,history=[]} = await res.json()
       if (typeof path === 'string' && path) {
         // DSH resolves an existing project by its canonical path, not by display name.
         const project = await projects.create({path})
-        if (project?.workspaceId && Array.isArray(project.sessionIds)) return project
+        if (project?.workspaceId && Array.isArray(project.sessionIds) && Array.isArray(history)) return {...project,history}
       }
     }
   } catch { /* Report a localized error without exposing host paths. */ }
@@ -87,9 +113,11 @@ async function syncRole(skin,chat,role) {
   throw Error('role.error')
 }
 
-export function Persona({skin,t}) {
+function Persona({skin,t,manage}) {
   const [draft,setDraft]=React.useState(()=>readRole(skin,t))
   const [status,setStatus]=React.useState('')
+  const [undo,setUndo]=React.useState(null)
+  const [large,setLarge]=React.useState(false)
   const busy=status==='role.saveBusy'
   const author=skinMeta(skin)?.persona
   const approved=!!author && draft.approved===author
@@ -97,7 +125,7 @@ export function Persona({skin,t}) {
   const source=approved && draft.prompt===author ? 'role.applied' :
     draft.prompt===defaults.prompt ? 'role.base' : 'role.custom'
   function edit(key,value) {
-    setStatus('')
+    setStatus('role.dirty')
     setDraft({...draft,[key]:value})
   }
   const field=key=>h('label',{className:'dp-line',key},
@@ -105,45 +133,65 @@ export function Persona({skin,t}) {
     h('input',{'data-role-field':key,value:draft[key],disabled:busy,
       placeholder:key==='address'?t('role.auto'):undefined,onChange:e=>edit(key,e.target.value)}))
 
-  async function saveRole(role) {
+  async function saveRole(role,restore=false) {
     if (busy) return
     setStatus('role.saveBusy')
     try {
-      window.localStorage.setItem(roleKey(skin),JSON.stringify(role))
-    } catch {
-      setStatus('role.saveFailed')
-      return
-    }
-    setDraft(role)
-    try {
-      const chat=readLinks().get(skin)
-      if (chat && services.sessions?.list?.getSnapshot()?.byId?.[chat.id]) await syncRole(skin,chat,role)
-      setStatus('role.saved')
+      const result=await serialized(async()=>{
+        const previous=readRole(skin,t)
+        try { window.localStorage.setItem(roleKey(skin),JSON.stringify(role)) }
+        catch { return 'role.saveFailed' }
+        if (restore) setUndo(null)
+        else if (JSON.stringify(previous)!==JSON.stringify(role)) setUndo(previous)
+        setDraft(role)
+        const links=readLinks()
+        const chat=links.get(skin)
+        if (!chat?.id) return 'role.local'
+        const list=services.sessions?.list?.getSnapshot?.()
+        if ((list?.phase && list.phase!=='ready') || !list?.byId?.[chat.id]) return 'role.syncFailed'
+        await syncRole(skin,chat,role)
+        if (chat.keepHost) {
+          links.set(skin,{id:chat.id,workspaceId:chat.workspaceId})
+          save(links)
+        }
+        return 'role.saved'
+      })
+      setStatus(result)
     } catch { setStatus('role.syncFailed') }
   }
+  const changed=author && draft.approved && !approved
   return h('details',{className:'dp-lines dp-persona'},
     h('summary',null,t('role.title')),
-    h('span',{className:'dp-note'},t('role.hint')),
+    manage,
+    h('p',{className:'dp-note'},t('role.hint')),
     author && h('details',{key:author,className:'dp-review'},
-      h('summary',null,t('role.review')),
+      h('summary',null,t(changed?'role.updated':'role.review')),
       h('p',{className:'dp-note'},t('role.reviewNote')),
+      changed && h('details',null,h('summary',null,t('role.previous')),h('pre',{className:'dp-prompt',dir:'auto'},draft.approved)),
       h('pre',{className:'dp-prompt',dir:'auto'},author),
       h('button',{type:'button','data-action':'use-persona',disabled:busy || !draft.name.trim(),
         onClick:()=>saveRole({...draft,prompt:author,approved:author})},t('role.accept'))),
     field('name'),field('address'),
-    h('label',{className:'dp-prompt-field'},
-      h('span',{className:'dp-head'},t('role.prompt'),h('small',{className:'dp-note'},t(source))),
-      h('textarea',{className:'dp-prompt','data-role-field':'prompt',rows:6,disabled:busy,
-        value:draft.prompt,onChange:e=>edit('prompt',e.target.value)})),
+    h('div',{className:'dp-prompt-field'},
+      h('div',{className:'dp-head'},t('role.prompt'),h('small',{className:'dp-note'},t(source))),
+      h('textarea',{className:'dp-prompt','aria-label':t('role.prompt'),'data-role-field':'prompt',rows:large?16:5,disabled:busy,
+        value:draft.prompt,onChange:e=>edit('prompt',e.target.value)}),
+      h('div',{className:'dp-head'},
+        h('small',{className:'dp-note'},t('role.count',{count:[...draft.prompt].length})),
+        h('button',{type:'button','aria-expanded':large,onClick:()=>setLarge(!large)},t(large?'role.small':'role.large')))),
     h('div',{className:'dp-actions'},
       h('button',{type:'button','data-action':'save-role',disabled:busy || !draft.name.trim(),
-        onClick:()=>saveRole(draft)},t('role.save')),
+        onClick:()=>saveRole(draft)},t(status==='role.syncFailed'?'role.retry':'role.save')),
       h('button',{type:'button','data-action':'reset-role',disabled:busy,
-        onClick:()=>saveRole(approved ? {...defaults,prompt:author,approved:author} : defaults)},t('role.reset'))),
+        onClick:()=>saveRole(approved ? {...defaults,prompt:author,approved:author} : defaults)},t('role.reset')),
+      (undo || status==='role.dirty') && h('button',{type:'button','data-action':'undo-role',disabled:busy,onClick:()=>{
+        if (status==='role.dirty') { setDraft(readRole(skin,t));setStatus('') }
+        else return saveRole(undo,true)
+      }},t('role.undo'))),
     status && h('span',{className:'dp-note',role:'status'},t(status)))
 }
 
-async function openChat(skin, token, origin) {
+async function openChat(skin, token, origin,mode,target) {
   const { sessions, workspace, projects } = services
   if (!sessions?.create || !sessions.using || !workspace?.openSession || !projects?.create) throw Error('chat.unavailable')
   const bound = () => pending.get(skin)===token && services.sessions===sessions &&
@@ -156,12 +204,27 @@ async function openChat(skin, token, origin) {
     return list.byId
   }
   snapshot()
-  const {workspaceId,sessionIds} = await petProject(projects)
+  const {workspaceId,sessionIds,history} = await petProject(projects,skin)
   if (!active()) return false
   const rows = snapshot()
   let links = readLinks()
   let chat = links.get(skin)
   const shared = id => [...links].some(([other,value])=>other!==skin && value.id===id)
+  if (mode==='new' || chat?.detached) chat=null
+  if (mode==='attach' || (mode==='resume' && !links.get(skin)?.detached &&
+      (!chat || !sessionIds.includes(chat.id) || shared(chat.id)))) {
+    const id=mode==='attach' ? target : history.find(id=>sessionIds.includes(id) && !shared(id))
+    if (mode==='attach' && (!history.includes(id) || !sessionIds.includes(id) || shared(id))) throw Error('chat.missing')
+    if (id) {
+      if (!Object.hasOwn(rows,id)) throw Error('chat.loading')
+      let keepHost=true
+      try { keepHost=!window.localStorage.getItem(roleKey(skin)) } catch {}
+      chat={id,workspaceId,keepHost}
+      links.set(skin,chat)
+      save(links)
+    }
+  }
+  if (chat && sessionIds.includes(chat.id) && !Object.hasOwn(rows,chat.id)) throw Error('chat.loading')
   if (!chat || chat.workspaceId!==workspaceId || !sessionIds.includes(chat.id) ||
       shared(chat.id) || !Object.hasOwn(rows,chat.id)) {
     const existing = new Set([...Object.keys(rows),...sessionIds])
@@ -190,7 +253,7 @@ async function openChat(skin, token, origin) {
     save(current)
   }
   if (!active()) return false
-  await syncRole(skin,chat,readRole(skin,services.t))
+  if (!chat.keepHost) await syncRole(skin,chat,readRole(skin,services.t))
   if (!active()) return false
   if (store.get().sessionId!==chat.id) await workspace.openSession(chat.id)
   return true
@@ -200,30 +263,69 @@ export function PetChat({skin,t,close}) {
   const snapshot = useSnapshot()
   const [busy,setBusy] = React.useState(false)
   const [error,setError] = React.useState('')
+  const [history,setHistory] = React.useState(null)
+  const [choice,setChoice] = React.useState('')
   const links = readLinks()
+  const link = links.get(skin)
   const other = snapshot.sessionId && [...links].some(([owner,chat])=>owner!==skin && chat.id===snapshot.sessionId)
-  const here = !other && snapshot.sessionId && links.get(skin)?.id===snapshot.sessionId && !links.get(skin)?.needsTitle
-  async function enter() {
+  const here = !other && snapshot.sessionId && link?.id===snapshot.sessionId && !link?.needsTitle
+
+  async function enter(mode='resume',target) {
     if (pending.has(skin) || store.get().settings.skin!==skin) return
     const token = {}
     pending.set(skin,token)
     setBusy(true)
     setError('')
-    const run = () => openChat(skin,token,snapshot.speechScope)
     try {
-      const opened = window.navigator?.locks?.request ?
-        await window.navigator.locks.request(storageKey,run) : await run()
-      if (opened) close?.()
+      await serialized(async()=>{
+        if (pending.get(skin)!==token || store.get().settings.skin!==skin) return
+        if (mode==='detach') {
+          const current=readLinks()
+          current.set(skin,{id:'',workspaceId:'',detached:true})
+          save(current)
+          setHistory(null)
+          return
+        }
+        if (mode==='list') {
+          const project=await petProject(services.projects,skin)
+          const list=services.sessions?.list?.getSnapshot?.()
+          const rows=list?.byId
+          const options=project.history.filter(id=>project.sessionIds.includes(id))
+          if (!rows || (list.phase && list.phase!=='ready') || options.some(id=>!rows[id])) throw Error('chat.loading')
+          const titles=options.map(id=>rows[id].title || rows[id].displayTitle || id)
+          setChoice(options[0] || '')
+          setHistory(options.map((id,i)=>({
+            id,title:titles.indexOf(titles[i])===titles.lastIndexOf(titles[i]) ? titles[i] : titles[i]+' · '+id.slice(-8)
+          })))
+          return
+        }
+        if (await openChat(skin,token,snapshot.speechScope,mode,target)) {
+          setHistory(null)
+          close?.()
+        }
+      })
     } catch (err) {
-      setError(['chat.unavailable','chat.loading','chat.project','chat.title','role.error'].includes(err?.message) ? err.message : 'chat.failed')
+      setError(['chat.unavailable','chat.loading','chat.project','chat.title','chat.missing','role.error'].includes(err?.message) ? err.message : 'chat.failed')
     } finally {
       if (pending.get(skin)===token) pending.delete(skin)
       setBusy(false)
     }
   }
-  return h('div', {className:'dp-chat'},
-    h('button',{type:'button','data-action':'pet-chat',disabled:!!here || busy,onClick:enter,
-      title:t('chat.hint')},t(busy?'chat.opening':here?'chat.here':'chat.open')),
-    (!close || error || other || volatileLinks) && h('span',{className:'dp-note',role:'status'},
-      t(error || (other ? 'chat.other' : volatileLinks ? 'chat.temporary' : 'chat.hint'))))
+  const btn=(mode,label,disabled=false)=>h('button',{type:'button',disabled:busy || disabled,
+    'data-action':'chat-'+mode,onClick:()=>enter(mode,choice)},t('chat.'+label))
+  const manage=!close && h('details',{className:'dp-review'},
+    h('summary',null,t('chat.manage')),
+    h('p',{className:'dp-note'},t('chat.manageHint')),
+    h('div',{className:'dp-actions'},btn('new','new'),btn('list','list'),link?.id && btn('detach','detach')),
+    history && (history.length ? h('div',{className:'dp-actions'},
+      h('select',{'aria-label':t('chat.list'),value:choice,onChange:e=>setChoice(e.target.value)},
+        history.map(({id,title})=>h('option',{key:id,value:id},title+' · '+id.slice(-6)))),
+      btn('attach','attach',!choice)) : h('span',{className:'dp-note'},t('chat.empty'))))
+  const label=busy?'chat.opening':here?'chat.here':link?.id?'chat.resume':link?.detached?'chat.create':'chat.open'
+  return h('div',{className:'dp-chat-area'},
+    h('div', {className:'dp-chat'},
+      h('button',{type:'button','data-action':'pet-chat',disabled:!!here || busy,onClick:()=>enter(),title:t('chat.hint')},t(label)),
+      (!close || error || other || volatileLinks) && h('span',{className:'dp-note',role:'status'},
+        t(error || (other ? 'chat.other' : volatileLinks ? 'chat.temporary' : link?.keepHost ? 'chat.restored' : 'chat.hint')))),
+    !close && h(Persona,{key:'role-'+skin,skin,t,manage}))
 }

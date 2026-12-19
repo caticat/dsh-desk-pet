@@ -69,6 +69,23 @@ try {
       (_,code,json)=>assert.fail(code+' '+JSON.stringify(json)))
     return (await unpack(bytes)).manifest
   }
+  async function review(extra={}) {
+    const body=new FormData()
+    body.append('metadata',JSON.stringify({...meta,localId:'demo',publicPrompt:'Public character',...extra}))
+    const response=new Response(body)
+    const req=Readable.fromWeb(response.body)
+    req.socket=local.socket
+    req.headers={...local.headers,'content-type':response.headers.get('content-type'),'x-desk-pet':'review'}
+    let reply
+    await submissionRoute(req,{},root,(_,code,data)=>{reply={code,...data}})
+    return reply
+  }
+  const checked=await review()
+  assert.match(checked.fingerprint,/^[a-f0-9]{64}$/)
+  assert.deepEqual(await review(),checked)
+  assert.notEqual((await review({version:'1.0.2'})).fingerprint,checked.fingerprint)
+  assert.equal((await review({publicPrompt:'outdated'})).error,'changed')
+  assert.equal((await review({sourceRevision:'outdated'})).error,'changed')
   const privateLines = {en:{hello:'Personal line'}}
   const exported = await exportSkin({localId:'demo',personal:true,speech:privateLines})
   assert.deepEqual(exported.speech,privateLines)

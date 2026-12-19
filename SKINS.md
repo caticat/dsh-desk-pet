@@ -18,7 +18,7 @@ Open **Import → Create a skin**. Enter a unique ID, names and personality. Add
 }
 ```
 
-这段文字随 ZIP 和投稿公开。不要在这里填写私人称呼或个人信息。公开清单整体限制为 64 KiB。用户在「已安装 → 对话设定」确认后才会使用。私人的自定义提示词独立存储，不受清单大小限制。
+这段文字随 ZIP 和投稿公开。不要在这里填写私人称呼或个人信息。公开清单整体限制为 64 KiB。用户在「已安装 → 对话与人设」确认后才会使用。私人的自定义提示词独立存储，不受清单大小限制。
 
 The optional top-level `persona` string is public author text. The complete manifest must fit in 64 KiB. Users must opt in after reviewing the text. Private overrides never enter a public pack.
 
@@ -105,9 +105,9 @@ Map an event to a pose in the same skin. The player resolves one mapping, then t
 
 ### 个人设置与皮肤默认值 / Personal overrides
 
-在「已安装 → 预览和设置动作」为场景指定姿态后，该场景直接播放选中的姿态，暂停它的皮肤序列。选择「跟随皮肤」即可恢复。若皮肤更新后缺少选中的姿态，插件临时使用皮肤默认行为。点击「清除此设置」可移除失效选择。开启「使用默认动作和空闲活动」会暂时跳过所有个人动作、皮肤序列、映射及自定义空闲列表。
+在「已安装 → 动作与性格」为场景指定姿态后，该场景直接播放选中的姿态，暂停它的皮肤序列。选择「跟随皮肤」即可恢复。若皮肤更新后缺少选中的姿态，插件临时使用皮肤默认行为。点击「清除此设置」可移除失效选择。开启「使用默认动作和空闲活动」会暂时跳过所有个人动作、皮肤序列、映射及自定义空闲列表。
 
-An explicit pose under **Installed → Preview and customize actions** takes priority over that event’s sequence and mapping. **Skin default** clears the override. If a skin update removes a selected pose, the skin default runs until the pose returns or the user clears the choice. The default actions switch suspends overrides, sequences, mappings and custom pastimes.
+An explicit pose under **Installed → Actions and personality** takes priority over that event’s sequence and mapping. **Skin default** clears the override. If a skin update removes a selected pose, the skin default runs until the pose returns or the user clears the choice. The default actions switch suspends overrides, sequences, mappings and custom pastimes.
 
 ## 2.0 动画时间轴 / Timelines
 
