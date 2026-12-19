@@ -44,12 +44,13 @@ export const behaviorDefaults = {
 }
 
 export function behavior(settings, key) {
-  return !settings.basicMode && settings[key]
+  return !settings.basicMode && !(settings.focusMode && ['autonomous','chatter','pointerReaction'].includes(key)) && settings[key]
 }
 
-function readSettings() {
+export function readSettings(backup) {
   var next = {
     ...behaviorDefaults,
+    schema:2, focusMode:false, routines:true, dayCycle:false, quickMenu:true, updateAlerts:false,
     passThrough: false,
     lines: {},
     personalities: {},
@@ -66,10 +67,11 @@ function readSettings() {
     y: null,
   }
   try {
-    var raw = window.localStorage.getItem(STORAGE_KEY)
+    var raw = backup || window.localStorage.getItem(STORAGE_KEY)
     if (!raw) return next
     var parsed = JSON.parse(raw)
     if (!parsed || typeof parsed !== 'object') return next
+    for (const key of ['focusMode','routines','dayCycle','quickMenu','updateAlerts']) if(typeof parsed[key]==='boolean')next[key]=parsed[key]
     if (Array.isArray(parsed.favorites)) next.favorites = parsed.favorites.filter(id => typeof id === 'string' && SKIN_ID_RE.test(id))
     if (typeof parsed.contributor === 'string' && /^[a-z0-9-]{1,39}$/i.test(parsed.contributor)) next.contributor = parsed.contributor
     for (const [id,value] of Object.entries(parsed.defaultActions || {})) {
@@ -106,7 +108,7 @@ function readSettings() {
     // Positions saved by older builds were pinned by a drag and then shadowed
     // every later placement change. With "Rest on panels" on, the pet stands on
     // the composer card instead, so a stored position is discarded once.
-    if (next.snapToSurface && !parsed.surfaceMigration) {
+    if (!backup && next.snapToSurface && !parsed.surfaceMigration) {
       next.x = null
       next.y = null
       try {
@@ -189,12 +191,14 @@ export var store = (function () {
 export function writeSettings(patch) {
   var current = store.get()
   var settings = Object.assign({}, current.settings, patch)
+  let persisted=true
   if (patch && patch.thresholds !== undefined) {
     settings.thresholds = normalizeThresholds(patch.thresholds)
   }
   try {
     window.localStorage.setItem(STORAGE_KEY, JSON.stringify(Object.assign({}, settings, { surfaceMigration: true })))
   } catch (error) {
+    persisted=false
     /* Storage is best effort; the in-memory value still applies. */
   }
   var nextPatch = { settings: settings }
@@ -202,6 +206,7 @@ export function writeSettings(patch) {
     nextPatch.level = levelOf(current.pressure, settings.thresholds)
   }
   store.put(nextPatch)
+  return persisted
 }
 
 export function useSnapshot() {

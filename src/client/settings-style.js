@@ -96,7 +96,7 @@ export const settingsCSS = `
 .dpet-settings .dp-submit {display:grid;gap:12px;border:1px solid var(--rule);border-radius:12px;min-width:0;padding:14px;margin:10px 0}
 .dpet-settings .dp-submit legend {color:var(--accent);font-weight:600}
 .dpet-settings .dp-source,.dpet-settings .dp-consent {display:flex;align-items:center;gap:9px;font-size:12px}
-.dpet-settings .dp-community :is(input,select) {background:var(--surface);color:inherit;font:inherit;font-size:12px;min-width:0;max-width:100%;border:1px solid var(--rule);border-radius:8px;padding:6px}
+.dpet-settings .dp-detail select,.dpet-settings .dp-community :is(input,select) {background:var(--surface);color:inherit;font:inherit;font-size:12px;min-width:0;max-width:100%;border:1px solid var(--rule);border-radius:8px;padding:6px}
 .dpet-settings .dp-link,.dpet-settings .dp-tags {font-size:12px;color:var(--accent);overflow-wrap:anywhere}
 .dpet-settings button.dp-fav {position:absolute;right:4px;top:4px;background:var(--surface);padding:3px 7px;font-size:16px}
 .dpet-settings button.dp-fav[aria-pressed=true] {color:var(--accent);background:var(--tint)}
@@ -105,7 +105,8 @@ export const settingsCSS = `
 .dpet-settings summary {cursor:pointer}
 .dpet-settings [hidden] {display:none!important}
 .dpet-settings textarea {font:inherit;resize:vertical;max-width:100%;min-width:0}
-.dpet-settings .dp-detail {display:grid;gap:10px;min-width:0;padding:14px;border:1px solid var(--rule);border-radius:12px;font-size:13px}
+.dpet-settings input[type=file] {max-width:100%;font:inherit}
+.dpet-settings .dp-detail {display:grid;grid-template-columns:minmax(0,1fr);overflow-wrap:anywhere;gap:10px;min-width:0;padding:14px;border:1px solid var(--rule);border-radius:12px;font-size:13px}
 .dpet-settings .dp-detail>.dp-lines {margin:0}
 .dpet-settings .dp-detail>.dp-actions {margin:0}
 .dpet-settings .dp-bindings {margin:14px 0}

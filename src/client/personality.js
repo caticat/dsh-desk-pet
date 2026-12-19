@@ -34,6 +34,7 @@ export function personality(skin) {
 export function usePastime(skin, enabled, session, ref, accent, animated) {
   const [activity, setActivity] = React.useState(null)
   const previous = React.useRef(null)
+  const dayCycle=store.get().settings.dayCycle
   const profile = personality(skin)
   const standard = store.get().settings.defaultActions?.[skin?.id]
   React.useEffect(() => {
@@ -52,8 +53,10 @@ export function usePastime(skin, enabled, session, ref, accent, animated) {
       if (document.hidden) return
       start = window.setTimeout(() => {
         if (document.hidden) return
+        const hour = new Date().getHours()
+        const preferred = hour<6 || hour>=22 ? 'reading' : hour<11 ? 'stretch' : hour<14 ? 'idle-full' : 'peek'
         const available = choices.filter(key => key !== previous.current || choices.length === 1)
-        const key = available[Math.floor(Math.random() * available.length)]
+        const key = dayCycle && available.includes(preferred) ? preferred : available[Math.floor(Math.random() * available.length)]
         previous.current = key
         setActivity({ key, skin, session })
         if (key === 'stretch' || key === 'peek') animation = accent(ref, key)
@@ -72,7 +75,7 @@ export function usePastime(skin, enabled, session, ref, accent, animated) {
       window.removeEventListener('keydown', reset)
       window.removeEventListener('pointerdown', reset, true)
     }
-  }, [enabled, skin, session, animated, profile, standard])
+  }, [enabled, skin, session, animated, profile, standard, dayCycle])
   return enabled && activity?.skin === skin && activity?.session === session ? activity.key : null
 }
 
@@ -87,7 +90,13 @@ function phrase(skin, event) {
   const lang = services.language()
   const settings = store.get().settings
   const key = settings.skin + ':' + lang + ':' + event
-  const line = settings.lines[key]?.trim() || chooseLine(skin?.speech?.[lang]?.[event],recent.get(key)) || preset(skin,event,lang)
+  const hour = new Date().getHours()
+  const slot = hour<6 || hour>=22 ? 0 : hour<11 ? 1 : hour<14 ? 2 : hour<18 ? 3 : 4
+  const timed = settings.dayCycle && event==='hello' ?
+    (lang==='zh'?['夜深了，早点休息。','早安！','午安，记得吃饭。','下午好！','晚上好！']:
+      ['Rest well tonight.','Good morning!','Time for lunch!','Good afternoon!','Good evening!'])[slot] : ''
+  const line = settings.lines[key]?.trim() || (timed!==recent.get(key) && timed) || chooseLine(skin?.speech?.[lang]?.[event],recent.get(key)) || preset(skin,event,lang)
+  if (recent.size>256) recent.clear()
   recent.set(key,line)
   return line
 }
@@ -127,9 +136,11 @@ export function Speech({ skin, event, idle, token, sample, x, y, size, inline, d
   }, [line])
   if (!line || dragging) return null
   if (inline) return h(Bubble, { text: line.text })
-  const center = Math.max(88, Math.min(window.innerWidth - 88, x + size / 2))
+  const half = Math.min(88,window.innerWidth*.475)
+  const center = Math.max(half, Math.min(window.innerWidth - half, x + size / 2))
+  const below = y < 108 && y+size+108 <= window.innerHeight
   return h(Bubble, { text: line.text, style: {
     position: 'absolute', left: center - x, transform: 'translateX(-50%)',
-    ...(y < 100 ? { top: '100%' } : { bottom: '100%' }), pointerEvents: 'none',
+    ...(below ? {top:'100%'} : {bottom:Math.min(size,y+size-108)}), pointerEvents: 'none',
   } })
 }

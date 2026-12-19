@@ -1,7 +1,7 @@
 import { services } from './runtime.js'
 import { rectOf, lastAnchorTrace } from './anchor.js'
 import { store } from './state.js'
-import { loadSkins } from './skins.js'
+import { loadSkins,skinState } from './skins.js'
 import { sessionsBecameAvailable, SelectedSessionProbe, detachSessions } from './sessions.js'
 import { PetLayer } from './overlay.js'
 import { makeSettingsSection } from './settings.js'
@@ -14,6 +14,7 @@ export default {
     var i18n = makeTranslator(ctx)
     var t = i18n.t
     services.language = i18n.language
+    services.t = t
 
     // Every registration is an effect on this plugin's context, so
     // unloading the plugin removes the pet, its probe and the settings page
@@ -26,6 +27,13 @@ export default {
       }
       run()
     }
+
+    own('pet: update reminders',()=>{
+      const check=()=>{if(store.get().settings.updateAlerts && !document.hidden && !skinState.busy && !skinState.refreshing) loadSkins('?refresh=1')}
+      if(!window.setInterval)return
+      const id=window.setInterval(check,6*3600000)
+      return ()=>window.clearInterval(id)
+    })
 
     // A small read-only handle for diagnosing placement from the page console.
     // It exposes measurements only, never page content, and is removed on
@@ -86,6 +94,7 @@ export default {
     })
 
     var Settings = makeSettingsSection(t, i18n.subscribe)
+    services.Panel = Settings
     own('pet: settings', function () {
       return ctx.slots.inject('settings.section', function () {
         return ctx.slots.register(
@@ -109,7 +118,7 @@ export default {
     // Fetch the skin list once, so a downloaded skin is already known before
     // the settings panel is opened.
     try {
-      loadSkins()
+      loadSkins(store.get().settings.updateAlerts ? '?refresh=1' : '')
     } catch (error) {
       /* The built-in skins remain available. */
     }

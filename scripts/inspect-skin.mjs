@@ -53,6 +53,12 @@ async function inspect(file) {
     if (canvas && size !== canvas && name !== manifest.preview) warnings.push(name + ' uses ' + size + ', idle canvas is ' + canvas)
   }
   for (const key of Object.keys(poses)) if (!poseKeys.includes(key)) warnings.push('Unknown pose: ' + key)
+  const sequences = normalizeMotion(motion).sequences || {}
+  for (const [key,seq] of Object.entries(sequences)) {
+    for(const frames of Object.values(seq)) if(Array.isArray(frames)) {
+      for(const target of frames) if(!poses[target]) warnings.push(key+' refers to missing pose '+target)
+    }
+  }
   if (motion?.personality && !normalizeMotion(motion).personality) warnings.push('Unknown personality')
   if (['whale', 'whale-hoodie'].includes(id)) warnings.push('Bundled ID. Rename before local import.')
   for (const lang of ['en','zh']) if (!manifest.name?.[lang]) warnings.push('Missing name.' + lang)

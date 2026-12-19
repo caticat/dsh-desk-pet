@@ -100,11 +100,11 @@ export function skinKindOf(id) {
 // A skin without a pose table is the code-drawn slime, so returning null here
 // lets WhaleArt fall through to PetArt. Layer skins always carry poses, which
 // the Host resolves to asset URLs.
-export function layersOf(id, pose) {
+export function layersOf(id, pose, literal) {
   var meta = skinMeta(id)
   var poses = meta && meta.poses
   if (!poses) return null
-  return poses[resolvePose(meta,pose,store.get().settings.defaultActions?.[id])] || null
+  return poses[resolvePose(meta,pose,literal || store.get().settings.defaultActions?.[id])] || null
 }
 
 // The Host reports asset paths rooted at the bare route segment, because the
@@ -149,7 +149,7 @@ function normalizeSkinEntry(entry) {
     kind: entry.renderer === 'slime' || entry.kind === 'slime' ? 'slime' : 'layers',
     // Older Hosts returned builtin=false for bundled skins. Only user copies are removable.
     fromStore: !!entry.fromStore, needsRepair: !!entry.needsRepair,
-    version: entry.version,
+    version: entry.version, backupVersion:entry.backupVersion,minPluginVersion:entry.minPluginVersion,
     motion: normalizeMotion(entry.motion), speech: normalizeSpeech(entry.speech),
     builtin: entry.source !== 'user',
     overhang: Number.isFinite(entry.overhang) ? entry.overhang : 0,
@@ -212,12 +212,21 @@ export function loadSkins(query) {
 export function downloadSkin(id, activate) {
   var previous = store.get().settings.skin
   if (typeof window.fetch !== 'function') return Promise.reject(new Error('unsupported'))
-  putSkins({ busy: id })
+  const key=window.crypto?.randomUUID?.() || (window.crypto?.getRandomValues && Array.from(window.crypto.getRandomValues(new Uint32Array(4)),v=>v.toString(16).padStart(8,'0')).join(''))
+  const url=routeBase()+'/skins/progress?key='+key
+  let timer
+  if (key) timer=window.setInterval(async()=>{
+    try {
+      const result=await (await window.fetch(url,{cache:'no-store'})).json()
+      if (skinState.job===url && result.total) putSkins({progress:result})
+    } catch { /* The download request reports the final result. */ }
+  },600)
+  putSkins({ busy: id, job:key?url:null, progress:null, retry:null })
   return window
     .fetch(routeBase() + '/skins/download', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ id: id }),
+      body: JSON.stringify({ id, key }),
     })
     .then(function (resp) {
       return resp.json().then(function (data) {
@@ -234,12 +243,27 @@ export function downloadSkin(id, activate) {
       if (activate && store.get().settings.skin === previous) writeSettings({ skin: id })
     })
     .catch(function (error) {
-      putSkins({ busy: null })
+      putSkins({ busy: null, retry:error.message==='Cancelled'?null:{id,activate} })
       throw error
-    })
+    }).finally(()=>{if(timer)window.clearInterval(timer);putSkins({job:null,progress:null})})
+}
+
+export async function manageSkin(action,id,copyId) {
+  putSkins({busy:id})
+  try {
+    const response = await window.fetch(routeBase()+'/skins/manage',{method:'POST',
+      headers:{'content-type':'application/json'},body:JSON.stringify({action,id,copyId})})
+    const data = await response.json()
+    if (!response.ok) throw Error(data.error)
+    await loadSkins()
+    if (skinState.error || !skinMeta(data.skin.id)) throw Error('Missing skin')
+    if (action==='copy') writeSettings({skin:data.skin.id})
+  } finally {putSkins({busy:null})}
 }
 
 export function importError(message, t) {
+  if (message==='Cancelled') return t('v.cancelled')
+  if (/Incompatible/.test(message)) return t('v.incompatible')
   var detail = message.slice(message.indexOf(':') + 1).trim()
   if (/already exists|already installed/i.test(message)) return t('skin.conflict')
   if (/skin is busy/i.test(message)) return t('skin.busy')
@@ -255,7 +279,7 @@ export function importError(message, t) {
   return message
 }
 
-export async function importSkin(files, kind) {
+export async function importSkin(files, kind, replace) {
   putSkins({ busy: ':import' })
   try {
     var body
@@ -297,7 +321,7 @@ export async function importSkin(files, kind) {
       if (body.size > limit) throw new Error('ZIP exceeds 32 MiB')
       headers['content-type'] = 'application/zip'
     }
-    var resp = await window.fetch(routeBase() + '/skins/import', { method: 'POST', headers: headers, body: body })
+    var resp = await window.fetch(routeBase() + '/skins/import'+(replace?'?replace='+encodeURIComponent(replace):''), { method: 'POST', headers: headers, body: body })
     var result = await resp.json()
     if (!resp.ok || !result.skin) throw new Error(result.error || 'HTTP ' + resp.status)
     await loadSkins()

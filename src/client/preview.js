@@ -12,6 +12,15 @@ export function PosePreview({ skins, current, t }) {
   const [selection, setSelection] = React.useState('')
   const [pose, setPose] = React.useState('idle-calm')
   const skin = skins.find(item => item.id === selection) || skins.find(item => item.id === current) || skins[0]
+  const [step,setStep]=React.useState(-1)
+  const sequence=skin?.motion?.sequences?.[pose]
+  const timeline=sequence ? ['start','loop','variants','repeat','end'].flatMap(k=>sequence[k]||[]).filter(k=>skin.poses?.[k]) : []
+  React.useEffect(()=>setStep(-1),[skin?.id,pose,opened])
+  React.useEffect(()=>{
+    if(step<0 || !sequence || !opened || paused || !window.setTimeout)return
+    const timer=window.setTimeout(()=>setStep(step+1<timeline.length ? step+1 : -1),1000/sequence.fps)
+    return ()=>window.clearTimeout(timer)
+  },[step,sequence,opened,paused,timeline.length])
   if (!skin) return null
   const layerSkin = skin.kind !== 'slime'
   const defined = key => !layerSkin || !!skin.poses?.[key]?.body
@@ -25,16 +34,18 @@ export function PosePreview({ skins, current, t }) {
   const clip = skin.motion?.strips?.[actual]
   const frameIndex = frame?.skin === skin.id && frame.pose === pose && clip && frame.index < clip.frames ? frame.index : null
   function scrub(index) {
+    setStep(-1)
     setFrame({ skin: skin.id, pose, index })
     setPaused(true)
   }
   function picture(key, size) {
+    const literal=size===128 && timeline[step]
     const level = actions[key].level || 'calm'
     return h('div', { key: skin.id + key, 'data-pet-pose': key, 'data-pet-skin-kind': skin.kind,
       'data-pet-animated': size < 128 ? 'false' : 'true',
       'data-pet-paused': paused ? 'true' : 'false', 'data-pet': level,
       style: { width: size, height: size, position: 'relative', flexShrink: 0 } },
-      h(layerSkin ? WhaleArt : PetArt, { level, pose: key, size, skin: skin.id, preview: true, frame: size === 128 ? frameIndex : null }))
+      h(layerSkin ? WhaleArt : PetArt, { level, pose: literal || key, literal:!!literal, size, skin: skin.id, preview: true, frame: size === 128 ? frameIndex : null }))
   }
   const control = { minWidth: 0, maxWidth: '100%', border: '1px solid var(--dsw-alias-border-l1)', borderRadius: 6,
     padding: '5px 8px', font: 'inherit', background: 'var(--dsw-alias-bg-layer-1)', color: 'inherit' }
@@ -58,6 +69,9 @@ export function PosePreview({ skins, current, t }) {
         h('span', { role: 'status' }, poseKeys.indexOf(pose) + 1 + ' / ' + poseKeys.length + ' · ' + pose),
         h('span', { 'data-action': 'trigger-hint' }, t('trigger.' + pose)),
         actual && actual !== pose && actual === skin.motion?.bindings?.[pose] && h('span',null,t('bind.show')+' · '+t('pose.'+actual)),
+        timeline.length>0 && h('button',{type:'button','data-action':'preview-sequence',onClick:()=>{
+          setPaused(false);setFrame(null);setStep(step<0?0:-1)
+        }},t('seq.title')+' · '+(step<0?t('preview.play'):'■ '+(step+1)+' / '+timeline.length)),
         clip && h('label', { className: 'dp-size' },
           h('span', null, frameIndex === null ? t('preview.strip', clip) :
             t('preview.frame') + ' ' + (frameIndex + 1) + '/' + clip.frames),

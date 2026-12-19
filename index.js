@@ -276,7 +276,8 @@ async function bundledSkins() {
       zh: '16 种姿态，随上下文变色，查阅时翻书，执行时打开终端。',
       en: '16 poses with context colours, a book and a terminal.',
     },
-    version: '1.0.0',
+    version: '2.0.0',
+    motion:{sequences:{petted:{fps:4,repeat:['celebrating','petted','idle-full','petted']}}},
     builtin: true,
     source: 'code',
     installed: true,
@@ -434,6 +435,8 @@ async function listUserSkins() {
     if (!normalized) continue
     // Validate every installed layer once per file, including shared images.
     const root = path.join(USER_SKINS_DIR, entry.name)
+    const backup = await readJsonFile(path.join(backupDir(entry.name),'manifest.json'))
+    if (backup?.id===entry.name) normalized.backupVersion = backup.version || '—'
     const checks = new Map()
     function present(file, frames) {
       if (!isSafeRelPath(file)) return false
@@ -504,15 +507,54 @@ async function updateCatalog() {
   return catalog
 }
 
-async function fetchBytes(url) {
+async function fetchBytes(url,job) {
   if (!url.startsWith(STORE)) throw new Error('Invalid skin source')
-  const resp = await fetch(url, { redirect: 'error', signal: AbortSignal.timeout(20000) })
+  const timeout = AbortSignal.timeout(20000)
+  const signal = job ? (AbortSignal.any ? AbortSignal.any([job.controller.signal, timeout]) : job.controller.signal) : timeout
+  const resp = await fetch(url, { redirect: 'error', signal })
   if (!resp.ok) throw new Error('GitHub HTTP ' + resp.status)
   return readLimited(resp.body, MAX_ASSET_BYTES)
 }
 
 const changing = new Set()
-async function installSkin(manifest, read, origin, revision) {
+const jobs = new Map()
+const backupDir = id => path.join(USER_SKINS_DIR,'.backup-'+id)
+function compatible(m) {
+  return m.minPluginVersion === undefined || (typeof m.minPluginVersion==='string' &&
+    !!semver.valid(m.minPluginVersion) && semver.lte(m.minPluginVersion,'2.0.0'))
+}
+async function diskSource(dir,id) {
+  if (!(await fsp.lstat(dir)).isDirectory()) throw Error('Invalid skin directory')
+  const root = await fsp.realpath(dir)
+  async function read(file) {
+    const full = await fsp.realpath(path.join(root,file))
+    const rel = path.relative(root,full)
+    if (rel.startsWith('..') || path.isAbsolute(rel)) throw Error('Invalid skin path')
+    const stat = await fsp.stat(full)
+    if (!stat.isFile() || stat.size > MAX_ASSET_BYTES) throw Error('Invalid image size')
+    return fsp.readFile(full)
+  }
+  const manifest = JSON.parse(await read('manifest.json'))
+  if (manifest.id !== id) throw Error('Invalid skin id')
+  return {manifest,read}
+}
+async function manageSkin({id,action,copyId}) {
+  if (!isValidSkinId(id) || CODE_SKINS.has(id) || changing.has(id)) throw Error('Invalid or busy skin id')
+  const bundle = path.join(BUNDLED_SKINS_DIR,id)
+  const source = action==='rollback' ? backupDir(id) : fs.existsSync(bundle) ? bundle : path.join(USER_SKINS_DIR,id)
+  const {manifest,read} = await diskSource(source,id)
+  if (action==='rollback') {
+    return installSkin(manifest,read,manifest.installSource==='store'?'store':'local',manifest.revision,{rollback:true})
+  }
+  if (action!=='copy' || !isValidSkinId(copyId) || copyId===id) throw Error('Invalid skin id')
+  const copy = {...manifest,id:copyId,name:{zh:(manifest.name?.zh||id)+' · '+copyId,en:(manifest.name?.en||id)+' · '+copyId}}
+  delete copy.rightsConfirmed
+  delete copy.builtin
+  return installSkin(copy,read,'local')
+}
+async function installSkin(manifest, read, origin, revision, options={}) {
+  if (!compatible(manifest)) throw Error('Incompatible skin version')
+  const {job,replace,rollback} = options
   const id = manifest?.id
   if (!isValidSkinId(id) || CODE_SKINS.has(id) || fs.existsSync(path.join(BUNDLED_SKINS_DIR, id)) ||
       /^(con|prn|aux|nul|com\d|lpt\d)$/i.test(id)) throw new Error('Invalid or reserved skin id')
@@ -521,17 +563,23 @@ async function installSkin(manifest, read, origin, revision) {
   try {
     const { files, strips } = skinPlan(manifest)
     const target = path.join(USER_SKINS_DIR, id)
+    if (job) job.total=files.size
     const replacing = fs.existsSync(target)
+    if ((replace && replace!==id) || ((rollback || replace) && !replacing)) throw Error('Skin id mismatch')
+    let keep = false
     if (replacing) {
       const old = await readJsonFile(path.join(target, 'manifest.json'))
       // 0.2.0 installed Sakiko without an origin marker.
       const legacy = old?.id === 'sakiko' && old.version === '1.0.0' && !old.installSource
-      if (origin !== 'store' || (!legacy && old?.installSource !== 'store')) {
+      if (old?.id!==id || !(await fsp.lstat(target)).isDirectory()) throw Error('Invalid skin id')
+      keep = rollback || !!replace || old.version !== manifest.version
+      const allowLocal = replace===id && old.installSource==='local' && origin==='local'
+      if (!rollback && !allowLocal && (origin !== 'store' || (!legacy && old?.installSource !== 'store'))) {
         throw new Error('Skin id already exists: ' + id)
       }
-      if (!upgradeAllowed(old.version, manifest.version)) throw new Error('Refusing skin downgrade')
+      if (!rollback && !replace && !upgradeAllowed(old.version, manifest.version)) throw new Error('Refusing skin downgrade')
     }
-    const saved = { ...manifest, installSource: origin, revision }
+    const saved = { ...manifest, installSource: origin, revision:revision || Date.now().toString(36) }
     await fsp.mkdir(USER_SKINS_DIR, { recursive: true })
     const tmp = await fsp.mkdtemp(path.join(USER_SKINS_DIR, '.tmp-'))
     try {
@@ -545,17 +593,28 @@ async function installSkin(manifest, read, origin, revision) {
         if (!dest) throw new Error('Invalid file path')
         await fsp.mkdir(path.dirname(dest), { recursive: true })
         await fsp.writeFile(dest, bytes, { flag: 'wx' })
+        if (job) job.done++
       }
       await fsp.writeFile(path.join(tmp, 'manifest.json'), JSON.stringify(saved, null, 2))
-      const previous = tmp + '.old'
-      if (replacing) await fsp.rename(target, previous)
+      job?.controller.signal.throwIfAborted()
+      if (job) job.committing=true
+      const backup=backupDir(id)
+      const previous = keep ? backup : tmp + '.old'
+      const rotated = keep && fs.existsSync(backup)
+      if (rotated) await fsp.rename(backup,tmp+'.retired')
       try {
-        await fsp.rename(tmp, target)
-      } catch (err) {
-        if (replacing) await fsp.rename(previous, target)
+        if (replacing) await fsp.rename(target, previous)
+        try {
+          await fsp.rename(tmp, target)
+        } catch (err) {
+          if (replacing) await fsp.rename(previous, target)
+          throw err
+        }
+      } catch(err) {
+        if (rotated && !fs.existsSync(backup)) await fsp.rename(tmp+'.retired',backup)
         throw err
       }
-      if (replacing) await fsp.rm(previous, { recursive: true, force: true }).catch(() => {})
+      if (rotated || replacing && !keep) await fsp.rm(rotated?tmp+'.retired':previous, { recursive: true, force: true }).catch(() => {})
     } catch (err) {
       await fsp.rm(tmp, { recursive: true, force: true }).catch(() => {})
       throw err
@@ -566,13 +625,14 @@ async function installSkin(manifest, read, origin, revision) {
   }
 }
 
-async function downloadCatalogSkin(id) {
+async function downloadCatalogSkin(id,job) {
   const entry = (await readCatalog()).find(item => item.id === id)
   if (!entry) throw new Error('Unknown skin')
-  const manifest = JSON.parse((await fetchBytes(entry.manifestUrl)).toString('utf8'))
+  if (!compatible(entry)) throw Error('Incompatible skin version')
+  const manifest = JSON.parse((await fetchBytes(entry.manifestUrl,job)).toString('utf8'))
   if (manifest.id !== id || (entry.version && entry.version !== manifest.version)) throw new Error('Mismatched manifest')
   const base = new URL('.', entry.manifestUrl)
-  return installSkin(manifest, file => fetchBytes(new URL(file, base).href), 'store', entry.revision)
+  return installSkin(manifest, file => fetchBytes(new URL(file, base).href,job), 'store', entry.revision,{job})
 }
 
 function serveStaticFile(res, rootDir, relPath) {
@@ -654,7 +714,7 @@ export async function handleDeskPetRequest(req, res) {
     const skins = [...bundled, ...userSkins]
     const catalog = (await readCatalog()).map(item => {
       const skin = skins.find(s => s.id === item.id)
-      return { ...item, installed: !!skin, repair: !!skin?.needsRepair && skin.version === item.version,
+      return { ...item, incompatible:!compatible(item), installed: !!skin, repair: !!skin?.needsRepair && skin.version === item.version,
         update: !!skin?.fromStore && upgradeAllowed(skin.version, item.version) &&
           (!!skin.needsRepair || skin.version !== item.version) }
     })
@@ -662,6 +722,19 @@ export async function handleDeskPetRequest(req, res) {
     return
   }
 
+  if (rest==='skins/manage' && method==='POST') {
+    try {
+      const skin=await manageSkin(JSON.parse(await readBody(req)))
+      sendJson(res,200,{skin})
+    } catch(error) {sendJson(res,400,{error:error.message})}
+    return
+  }
+  if (rest==='skins/progress' && (method==='GET'||method==='POST')) {
+    const job=jobs.get(url.searchParams.get('key'))
+    if (job && method==='POST' && !job.committing) job.controller.abort()
+    sendJson(res,200,job ? {done:job.done,total:job.total,committing:!!job.committing} : {})
+    return
+  }
   if (rest === 'skins/submission' && method === 'POST') {
     await submissionRoute(req, res, USER_SKINS_DIR, sendJson)
     return
@@ -670,7 +743,7 @@ export async function handleDeskPetRequest(req, res) {
   if (rest === 'skins/import' && method === 'POST') {
     try {
       const { manifest, read } = await parseImport(req)
-      const skin = await installSkin(manifest, read, 'local')
+      const skin = await installSkin(manifest, read, 'local',undefined,{replace:url.searchParams.get('replace')})
       sendJson(res, 200, { ok: true, skin })
     } catch (err) {
       sendJson(res, 400, { error: err.message })
@@ -692,13 +765,20 @@ export async function handleDeskPetRequest(req, res) {
       sendJson(res, 400, { error: 'invalid skin id' })
       return
     }
+    const key = body.key
+    if (key && (typeof key!=='string'|| !/^[a-z0-9-]{8,64}$/i.test(key) || jobs.has(key))) {
+      sendJson(res,400,{error:'Invalid job'})
+      return
+    }
+    const job = key ? {controller:new AbortController(),done:0,total:0} : null
+    if (job) jobs.set(key,job)
     try {
-      const skin = await downloadCatalogSkin(id)
+      const skin = await downloadCatalogSkin(id,job)
       sendJson(res, 200, { ok: true, skin })
     } catch (err) {
       const status = err && Number.isInteger(err.status) ? err.status : 502
-      sendJson(res, status, { error: err instanceof Error ? err.message : 'download failed' })
-    }
+      sendJson(res, status, { error: job?.controller.signal.aborted ? 'Cancelled' : err instanceof Error ? err.message : 'download failed' })
+    } finally { if (job) jobs.delete(key) }
     return
   }
 
@@ -738,7 +818,11 @@ export async function handleDeskPetRequest(req, res) {
       sendJson(res, 400, { error: 'only a downloaded skin can be removed' })
       return
     }
-    await fsp.rm(target, { recursive: true, force: true })
+    changing.add(id)
+    try {
+      await fsp.rm(target, { recursive: true, force: true })
+      await fsp.rm(backupDir(id), {recursive:true,force:true})
+    } finally { changing.delete(id) }
     sendJson(res, 200, { ok: true, id })
     return
   }

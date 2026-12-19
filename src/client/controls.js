@@ -1,0 +1,135 @@
+import { React,h,services } from './runtime.js'
+import { store,writeSettings,readSettings,clampSize,useSnapshot } from './state.js'
+import { useSkins,skinMeta,manageSkin,importSkin } from './skins.js'
+
+const button=(title,onClick,props={})=>h('button',{type:'button',onClick,...props},title)
+
+export function Manager({skin,t,busy,run}) {
+  const [id,setId]=React.useState('')
+  const [confirm,setConfirm]=React.useState('')
+  const [file,setFile]=React.useState(null)
+  if (skin.kind==='slime') return null
+  const canCopy=!skin.needsRepair && /^[a-z0-9][a-z0-9_-]{0,47}$/.test(id) && id!==skin.id
+  function accept() {
+    const task=confirm==='replace'?importSkin([file],'zip',skin.id):manageSkin(confirm,skin.id,id)
+    run(task,'v.done')
+    setConfirm('')
+    setFile(null)
+  }
+  return h('details',null,h('summary',null,t('v.manage')),
+    h('p',{className:'dp-note'},t('v.manageHint')),
+    h('div',{className:'dp-actions dp-community'},
+      h('input',{type:'text',maxLength:48,placeholder:t('v.copyId'),'aria-label':t('v.copyId'),value:id,
+        onChange:e=>{setId(e.target.value.trim());setConfirm('')}}),
+      button(t('v.copy'),()=>setConfirm('copy'),{disabled:busy||!canCopy}),
+      skin.backupVersion && button(t('v.rollback')+' · '+skin.backupVersion,()=>setConfirm('rollback'),{disabled:busy}),
+      !skin.builtin && !skin.fromStore && h('label',null,t('v.replace'),
+        h('input',{type:'file',accept:'.zip',disabled:busy,onChange:e=>{
+          const f=e.target.files[0]
+          if(f){setFile(f);setConfirm('replace')}
+          e.target.value=''
+        }}))),
+    confirm && h('div',{className:'dp-actions'},t('v.'+confirm)+' · '+skin.id+' → '+
+      (confirm==='replace'?file.name:confirm==='copy'?id:skin.backupVersion),
+      button(t('v.confirm'),accept,{disabled:busy}),button(t('skin.cancel'),()=>setConfirm(''))))
+}
+
+export function Maintenance({t}) {
+  const snap=useSnapshot(), skins=useSkins()
+  const [restore,setRestore]=React.useState(null)
+  const [msg,setMsg]=React.useState('')
+  const skin=skinMeta(snap.settings.skin)
+  function save() {
+    const a=document.createElement('a')
+    a.href=URL.createObjectURL(new Blob([JSON.stringify({plugin:'dsh-desk-pet',schema:2,settings:snap.settings},null,2)],{type:'application/json'}))
+    a.download='desk-pet-settings.json'
+    a.click()
+    window.setTimeout(()=>URL.revokeObjectURL(a.href),30000)
+  }
+  async function load(e) {
+    const file=e.target.files[0]
+    e.target.value=''
+    setRestore(null)
+    setMsg('')
+    if (!file) return
+    try {
+      if (file.size>4*1048576) throw Error()
+      const data=JSON.parse(await file.text())
+      if(data.plugin!=='dsh-desk-pet'||![1,2].includes(data.schema)||typeof data.settings?.skin!=='string'||
+        !/^[a-z0-9][a-z0-9_-]{0,47}$/.test(data.settings.skin)||!Number.isFinite(data.settings.size))throw Error()
+      const settings=readSettings(JSON.stringify(data.settings))
+      if(!skinMeta(settings.skin)) settings.skin='whale'
+      setRestore(settings)
+    } catch {setMsg('v.badBackup')}
+  }
+  return h('details',{className:'dp-maker'},h('summary',null,t('v.tools')),
+    h('p',{className:'dp-note'},t('v.private')),
+    h('div',{className:'dp-actions'},button(t('v.backup'),save),
+      h('label',null,t('v.restore'),h('input',{type:'file',accept:'.json','data-action':'settings-file',onChange:load}))),
+    restore && h('div',{className:'dp-actions'},t('v.restore')+' · '+restore.skin+' · '+restore.size+'px',
+      button(t('v.confirm'),()=>{const ok=writeSettings(restore);setRestore(null);setMsg(ok?'v.done':'v.temporary')},{'data-action':'restore-settings'}),
+      button(t('skin.cancel'),()=>setRestore(null))),
+    msg && h('p',{role:'status'},t(msg)),
+    h('h4',null,t('v.diagnostics')),
+    h('div',{className:'dp-note'},'DSH Desk Pet 2.0.0 · '+snap.settings.skin+' · '+(skin?.version||'—')+' · '+
+      (skin?.kind==='slime' ? 'SVG' : Object.keys(skin?.poses||{}).length+'/16')+' · '+(snap.activity||'idle')),
+    h('div',{className:'dp-note'},t('skin.store')+' · '+ (skins.offline||skins.error?t('skin.cached'):skins.catalog.length)+' · '+
+      t('notify.label')+' · '+(snap.notifyOffline || snap.notifyError ? t('notify.offline') : window.Notification?.permission || '—')),
+    skin?.needsRepair && h('p',null,t('skin.damaged')))
+}
+
+export function useVisibility(snapshot) {
+  const [inactive,setInactive]=React.useState(!!document.hidden)
+  const hide=snapshot.hide
+  React.useEffect(()=>{
+    const change=e=>setInactive(e.type==='blur'||document.hidden || (e.type!=='focus' && document.hasFocus?.()===false))
+    document.addEventListener('visibilitychange',change)
+    window.addEventListener('focus',change)
+    window.addEventListener('blur',change)
+    return ()=>{
+      document.removeEventListener('visibilitychange',change)
+      window.removeEventListener('focus',change)
+      window.removeEventListener('blur',change)
+    }
+  },[])
+  React.useEffect(()=>{
+    if (!hide) return
+    if (hide.until) {
+      const timer=window.setTimeout(()=>store.put({hide:null}),Math.max(0,hide.until-Date.now()))
+      return ()=>window.clearTimeout(timer)
+    }
+    if (snapshot.sessionId!==hide.session) store.put({hide:null})
+  },[hide,snapshot.sessionId])
+  return inactive || !!hide
+}
+
+export function Quick({point,close}) {
+  const t=services.t
+  const {settings,sessionId}=useSnapshot()
+  const {list}=useSkins()
+  const [panel,setPanel]=React.useState(false)
+  const ref=React.useRef(null)
+  React.useEffect(()=>{
+    function dismiss(e){if(e.key==='Escape' || e.type==='pointerdown' && !ref.current?.contains(e.target))close()}
+    window.addEventListener('pointerdown',dismiss,true)
+    window.addEventListener('keydown',dismiss)
+    return ()=>{window.removeEventListener('pointerdown',dismiss,true);window.removeEventListener('keydown',dismiss)}
+  },[])
+  const width=Math.min(panel?570:235,window.innerWidth-20)
+  function hide(minutes){store.put({hide:minutes?{until:Date.now()+60000*minutes}:{session:sessionId}});close()}
+  return h('div',{ref,role:'dialog','aria-label':t('skin.preferences'),className:'dpet-settings',style:{
+    position:'fixed',pointerEvents:'auto',top:Math.max(8,Math.min(point.y,window.innerHeight-(panel?650:350))),
+    left:Math.max(8,Math.min(point.x,window.innerWidth-width-10)),width,maxHeight:'94vh',overflow:'auto',
+    borderRadius:14,boxShadow:'0 8px 32px #0003',padding:14,gap:9,background:'var(--dsw-alias-bg-layer-1,Canvas)',
+    color:'var(--dsw-alias-label-primary,CanvasText)',fontSize:13}},
+    h('div',{className:'dp-head'},h('strong',null,t('skin.label')),button('×',close,{'aria-label':t('v.close')})),
+    panel ? h(services.Panel) : h('div',{className:'dp-detail'},
+      h('select',{value:settings.skin,'aria-label':t('skin.label'),onChange:e=>writeSettings({skin:e.target.value})},
+        (list||[]).map(item=>h('option',{key:item.id,value:item.id},typeof item.name?.[services.language()]==='string'?item.name[services.language()]:item.id))),
+      h('div',{className:'dp-head'},button('−',()=>writeSettings({size:clampSize(settings.size-8)})),settings.size+' px',
+        button('+',()=>writeSettings({size:clampSize(settings.size+8)}))),
+      button(t(settings.basicMode?'v.resume':'v.pause'),()=>writeSettings({basicMode:!settings.basicMode})),
+      button(t('v.hide10'),()=>hide(10)),button(t('v.hide30'),()=>hide(30)),
+      sessionId && button(t('v.session'),()=>hide(0)),
+      button(t('skin.preferences'),()=>setPanel(true))))
+}

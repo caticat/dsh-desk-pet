@@ -393,7 +393,7 @@ check('injects three slots', applied.slots.length === 3, applied.slots.join(',')
 check('shell.overlay occupant', applied.registrations.some((r) => r.slot === 'shell.overlay' && r.id === 'pet'))
 check('session probe occupant', applied.registrations.some((r) => r.slot === 'conversation.composer.dock' && r.id === 'pet.session-probe'))
 check('settings occupant', applied.registrations.some((r) => r.slot === 'settings.section' && r.id === 'pet'))
-check('registrations, diagnostics and notify poller are owned effects', applied.effects.length === 5, applied.effects.join(' | '))
+check('registrations, diagnostics and notify poller are owned effects', applied.effects.length === 6, applied.effects.join(' | '))
 check('sessions and locale are optional injections',
   applied.injections.some((deps) => deps[0] === 'sessions') &&
   applied.injections.some((deps) => deps[0] === 'locale'),
@@ -1412,7 +1412,7 @@ const resetPosition = findAll(settingsTree, (n) => n.props && n.props['data-acti
 check('size slider is present and bounded up to 256', !!slider && slider.props.min === 32 && slider.props.max === 256,
   slider && JSON.stringify(slider.props))
 check('three custom threshold inputs are present', thresholdInputs.length === 3, String(thresholdInputs.length))
-check('all ten preferences are labelled keyboard switches', toggles.length === 10 &&
+check('all fifteen preferences are labelled keyboard switches', toggles.length === 15 &&
   toggles.every(n => n.props.role === 'switch' && n.props['aria-label'] && !n.props.disabled))
 check('display, behavior, placement and notifications have separate groups',
   findAll(settingsTree, n => n.props?.className === 'dp-group').length === 4)
@@ -1679,8 +1679,18 @@ console.log('optional skin download')
   check('settings tab isolates general controls', !!action('reset-position') && !action('preview-toggle'))
   const line = key => findAll(render(), n => n.props?.['data-line'] === key)[0]
   check('mouse-through defaults off', !findAll(render(), n => n.props?.['data-setting'] === 'passThrough')[0].props.checked)
-  action('personality').props.onChange({ target: { value: 'quiet' } })
   check('global preferences hide the line editor', !line('hello'))
+  async function restore(settings,schema) {
+    await action('settings-file').props.onChange({target:{files:[new File([JSON.stringify({plugin:'dsh-desk-pet',schema,settings})],'backup.json')]}})
+  }
+  await restore({skin:'whale',size:140},9)
+  check('future backup schemas cannot replace preferences',!action('restore-settings'))
+  await restore({skin:'missing',size:999,thresholds:{full:30,anxious:12},extra:'ignored'},1)
+  check('restore requires confirmation',!!action('restore-settings') && local.window.__DSH_DESK_PET__.settings().size!==256)
+  action('restore-settings').props.onClick()
+  const restored=local.window.__DSH_DESK_PET__.settings()
+  check('restore migrates, clamps and drops unknown fields',restored.skin==='whale' && restored.size===256 && restored.thresholds.anxious===31 && !restored.extra)
+  action('personality').props.onChange({ target: { value: 'quiet' } })
   action('tab-installed').props.onClick()
   check('quiet profile changes the active preset', line('hello').props.placeholder === 'I’m here.')
   action('tab-preferences').props.onClick()
@@ -1760,7 +1770,7 @@ console.log('optional skin download')
   check('store hides settings', !action('reset-position'))
   check('catalog is passive on startup', downloads === 0 && current() === 'whale')
   check('only a dedicated button can download, never the preview or card',
-    card?.type === 'div' && controls.length === 3 && button.type === 'button' &&
+    card?.type === 'div' && controls.length === 4 && button.type === 'button' &&
     button.props.type === 'button' && button.props['data-action'] === 'download-skin')
   check('catalog preview is local and mount-aware', findAll(render(), n => n.props?.src === '/app/x/dsh-desk-pet/skins/catalog-previews/files/sakiko.png').length === 1)
   action('view-sheet').props.onClick()
@@ -1865,7 +1875,7 @@ console.log('extended pet actions')
     for (const listener of listeners) listener()
   }
   local.window.fetch = async () => ({ ok: true, json: async () => ({ skins: [
-    { id: 'whale', motion: { pastimes: ['idle-full'], strips: { thinking: { layer: 'fxL', frames: 16, fps: 8 } },
+    { id: 'whale', motion: { sequences:{petted:{start:['thinking'],loop:['idle-full'],repeat:['idle-calm'],fps:4}}, pastimes: ['idle-full'], strips: { thinking: { layer: 'fxL', frames: 16, fps: 8 } },
       durations: { petted: 2100, reading: -10 } }, poses: { 'idle-full': { body: 'snack.png' }, 'idle-calm': { body: 'calm.png' }, thinking: { body: 'think.png', tail: 'tail.png', earL: 'l.png', earR: 'r.png', fxL: 'spark.png', fxR: 'drop.png' } } },
   ] }) })
   const app = applyPlugin(loadPlugin(local, { passThrough: false }), local, sessions)
@@ -1902,6 +1912,17 @@ console.log('extended pet actions')
   check('test greeting expires', !speech())
   testSpeech().props.onClick()
   check('manual speech test bypasses cooldown', speech() === greeting)
+  toggleOption('focusMode',true)
+  check('focus mode suppresses chatter without losing preference',!speech() && setting('chatter').props.checked)
+  toggleOption('focusMode',false)
+  let opened=false
+  render().props.onContextMenu({clientX:100,clientY:50,preventDefault(){opened=true},stopPropagation(){}})
+  check('right click opens a quick menu',opened && !!findAll(expand(panel.render({})),n=>n.props?.role==='dialog').length)
+  const buttons=findAll(expand(panel.render({})),n=>n.type==='button')
+  buttons.find(n=>n.children?.[0]==='Hide for 10 minutes')?.props.onClick()
+  check('temporary hide keeps pet mounted but noninteractive',render().props['data-pet-hidden']==='true' && render().props.style.pointerEvents==='none')
+  findAll(preferences.render({}),n=>n.props?.['data-action']==='show-pet')[0]?.props.onClick()
+  check('settings can immediately restore hidden pet',render().props['data-pet-hidden']==='false')
   toggleOption('basicMode', true)
   check('basic mode suppresses speech and test button', !speech() && !testSpeech())
   check('basic mode pauses effects and hides optional controls',
@@ -2015,10 +2036,23 @@ console.log('extended pet actions')
   pet.props.onPointerMove({ ...pointer, clientX: 11 })
   pet.props.onPointerUp(pointer)
   expect('petted', 'click with tiny pointer jitter pets instead of throwing')
-  advance(1500)
+  check('pat uses intro without changing event',render().props['data-pet-frame']==='thinking')
+  advance(250)
+  check('pat enters loop',render().props['data-pet-frame']==='idle-full')
+  advance(1250)
   expect('petted', 'skin can configure petting duration')
   advance(600)
   expect('idle-calm', 'petting ends at the configured duration')
+  for(let i=0;i<2;i++){
+    const view=render()
+    view.props.onPointerDown(pointer)
+    view.props.onPointerUp(pointer)
+    render()
+    advance(250)
+  }
+  check('repeat pat uses dedicated pose',render().props['data-pet-frame']==='idle-calm')
+  toggleOption('routines',false)
+  check('disabling sequences restores ordinary pose',render().props['data-pet-frame']==='petted')
   globalThis.window = env.window
   globalThis.document = env.document
 }

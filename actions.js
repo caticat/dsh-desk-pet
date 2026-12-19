@@ -35,6 +35,18 @@ export function normalizeMotion(raw) {
     if (target !== key && poseKeys.includes(target)) bindings[key] = target
   }
   if (Object.keys(bindings).length) motion.bindings = bindings
+  const sequences = {}
+  for (const key of poseKeys) {
+    const source = raw?.sequences?.[key]
+    if (!source || typeof source !== 'object') continue
+    const seq = { fps:Number.isInteger(source.fps) && source.fps>=1 && source.fps<=12 ? source.fps : 4 }
+    for (const phase of ['start','loop','end','variants','repeat']) {
+      const list = source[phase]
+      if (Array.isArray(list)) seq[phase] = list.filter(k=>poseKeys.includes(k)).slice(0,24)
+    }
+    if (Object.values(seq).some(list=>list.length)) sequences[key]=seq
+  }
+  if (Object.keys(sequences).length) motion.sequences=sequences
   const durations = {}
   for (const key of poseKeys) {
     const ms = raw?.durations?.[key]

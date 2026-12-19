@@ -1,3 +1,4 @@
+import { Timeline } from './sequence.js'
 import { draftStore } from './draft.js'
 import { LineEditor } from './line-editor.js'
 import { Submission } from './community.js'
@@ -7,6 +8,22 @@ import { makeSkinPack } from '../../skin-pack.js'
 
 function storageAvailable() {
   try { return !!window.indexedDB } catch { return false }
+}
+
+function bounds(img) {
+  const canvas=document.createElement('canvas')
+  canvas.width=canvas.height=128
+  const ctx=canvas.getContext('2d')
+  if(!ctx)return null
+  ctx.drawImage(img,0,0,128,128)
+  const bytes=ctx.getImageData(0,0,128,128).data
+  let left=128,top=128,right=-1,bottom=-1
+  for(let i=0;i<16384;i++) if(bytes[4*i+3]>=32) {
+    const x=i%128,y=i>>7
+    left=Math.min(x,left);right=Math.max(x,right)
+    top=Math.min(y,top);bottom=Math.max(y,bottom)
+  }
+  return {height:bottom-top+1,center:(left+right)/2,bottom,edge:left===0||right===127||top===0||bottom===127}
 }
 
 export function SkinMaker({ t, busy, install, catalog }) {
@@ -32,10 +49,10 @@ export function SkinMaker({ t, busy, install, catalog }) {
       if (!alive) return
       if (saved) {
         const restored = {}
-        for (const [key,{file,size}] of Object.entries(saved.art)) {
+        for (const [key,{file,size,box}] of Object.entries(saved.art)) {
           const url = URL.createObjectURL(file)
           urls.current.add(url)
-          restored[key] = {file,size,url}
+          restored[key] = {file,size,url,box}
         }
         setMeta(saved.meta)
         setArt(restored)
@@ -48,9 +65,9 @@ export function SkinMaker({ t, busy, install, catalog }) {
   },[])
   React.useEffect(()=>{
     if (!ready || !available) return
-    const items = Object.fromEntries(Object.entries(art).map(([key,{file,size}])=>[key,{file,size}]))
+    const items = Object.fromEntries(Object.entries(art).map(([key,{file,size,box}])=>[key,{file,size,box}]))
     const empty = !Object.keys(items).length && !meta.id && !meta.en && !meta.zh &&
-      !Object.keys(draft).length && !meta.bindings && meta.personality==='playful'
+      !Object.keys(draft).length && !meta.bindings && !meta.sequences && meta.personality==='playful'
     let active = true
     draftStore(empty ? null : {meta,draft,art:items}).then(()=>{
       if (active) setStatus(empty ? '' : 'draft.saved')
@@ -66,6 +83,12 @@ export function SkinMaker({ t, busy, install, catalog }) {
     setReset(false)
     setError('')
   }
+  const base = art['idle-calm']?.box
+  const warnings = Object.entries(art).filter(([,item])=>{
+    const b=item.box
+    return b && (b.edge || b.height<=0 || base && (Math.abs(b.center-base.center)>13 ||
+      Math.abs(b.bottom-base.bottom)>13 || Math.abs(b.height-base.height)>base.height*.2))
+  })
   const locked = busy || working || !ready
   function remove(key) {
     const copy = { ...art }
@@ -90,8 +113,10 @@ export function SkinMaker({ t, busy, install, catalog }) {
       const size = img.naturalWidth
       if (!size || size !== img.naturalHeight || Object.entries(art).some(([id, item]) => id !== key && item.size !== size))
         throw Error('size')
+      const box=bounds(img)
+      if(box && box.height<=0)throw Error('empty')
       if (art[key]) remove(key)
-      setArt({ ...art, [key]: { file, url, size } })
+      setArt({ ...art, [key]: { file, url, size,box } })
       setError('')
     } catch {
       URL.revokeObjectURL(url)
@@ -105,6 +130,11 @@ export function SkinMaker({ t, busy, install, catalog }) {
     setWorking(true)
     setError('')
     try {
+      for (const seq of Object.values(meta.sequences||{})) {
+        for (const list of Object.values(seq)) {
+          if (Array.isArray(list) && list.some(key=>!art[key])) throw Error('maker.missingFrame')
+        }
+      }
       const files = Object.fromEntries(Object.entries(art).map(([key, item]) => [key, item.file]))
       const zip = await makeSkinPack({ ...meta, files, speech:draft })
       if (save === 'submit') return setSubmission(zip)
@@ -115,7 +145,7 @@ export function SkinMaker({ t, busy, install, catalog }) {
       link.click()
       window.setTimeout(() => URL.revokeObjectURL(link.href), 30000)
     } catch (err) {
-      setError(['maker.need','skin.limits','skin.badId','maker.format'].includes(err.message) ? err.message : 'maker.error')
+      setError(['maker.need','maker.missingFrame','skin.limits','skin.badId','maker.format'].includes(err.message) ? err.message : 'maker.error')
     } finally {
       setWorking(false)
     }
@@ -152,6 +182,7 @@ export function SkinMaker({ t, busy, install, catalog }) {
         art[key] && h('button', { type: 'button', disabled: locked, 'aria-label': t('maker.clear') + ' · ' + title,
           onClick: () => remove(key) }, '×'))
     })),
+    warnings.length>0 && h('p',{role:'status'},t('v.warn')+' · '+warnings.map(([key])=>t('pose.'+key)).join(', ')),
     h('details',{className:'dp-bindings'},h('summary',null,t('bind.title')),
       h('p',{className:'dp-note'},t('bind.hint')),
       h('div',{className:'dp-maker-meta'},poseKeys.map(key=>h('label',{key},t('pose.'+key),
@@ -159,6 +190,7 @@ export function SkinMaker({ t, busy, install, catalog }) {
           onChange:e=>setMeta({...meta,bindings:{...meta.bindings,[key]:e.target.value}})},
           h('option',{value:''},t('bind.default')),
           poseKeys.filter(k=>k!==key && art[k]).map(k=>h('option',{key:k,value:k},t('pose.'+k)))))))),
+    ready && h(Timeline,{meta,setMeta,art,t}),
     ready && h(LineEditor,{skin:{id:'',motion:{personality:meta.personality}},name:meta.zh || meta.en || meta.id || t('maker.title'),draft,onEdit:setDraft,t}),
     h('div', { className: 'dp-actions' },
       h('button',{type:'button',disabled:locked,'data-action':'maker-submit',onClick:()=>build('submit')},t('sub.open')),

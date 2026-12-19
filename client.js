@@ -241,11 +241,17 @@ var deskPet = (() => {
     chatter: false
   };
   function behavior(settings, key) {
-    return !settings.basicMode && settings[key];
+    return !settings.basicMode && !(settings.focusMode && ["autonomous", "chatter", "pointerReaction"].includes(key)) && settings[key];
   }
-  function readSettings() {
+  function readSettings(backup) {
     var next = {
       ...behaviorDefaults,
+      schema: 2,
+      focusMode: false,
+      routines: true,
+      dayCycle: false,
+      quickMenu: true,
+      updateAlerts: false,
       passThrough: false,
       lines: {},
       personalities: {},
@@ -262,10 +268,11 @@ var deskPet = (() => {
       y: null
     };
     try {
-      var raw = window.localStorage.getItem(STORAGE_KEY);
+      var raw = backup || window.localStorage.getItem(STORAGE_KEY);
       if (!raw) return next;
       var parsed = JSON.parse(raw);
       if (!parsed || typeof parsed !== "object") return next;
+      for (const key of ["focusMode", "routines", "dayCycle", "quickMenu", "updateAlerts"]) if (typeof parsed[key] === "boolean") next[key] = parsed[key];
       if (Array.isArray(parsed.favorites)) next.favorites = parsed.favorites.filter((id) => typeof id === "string" && SKIN_ID_RE.test(id));
       if (typeof parsed.contributor === "string" && /^[a-z0-9-]{1,39}$/i.test(parsed.contributor)) next.contributor = parsed.contributor;
       for (const [id, value] of Object.entries(parsed.defaultActions || {})) {
@@ -298,7 +305,7 @@ var deskPet = (() => {
         next.x = parsed.x;
         next.y = parsed.y;
       }
-      if (next.snapToSurface && !parsed.surfaceMigration) {
+      if (!backup && next.snapToSurface && !parsed.surfaceMigration) {
         next.x = null;
         next.y = null;
         try {
@@ -365,18 +372,21 @@ var deskPet = (() => {
   function writeSettings(patch) {
     var current = store.get();
     var settings = Object.assign({}, current.settings, patch);
+    let persisted = true;
     if (patch && patch.thresholds !== void 0) {
       settings.thresholds = normalizeThresholds(patch.thresholds);
     }
     try {
       window.localStorage.setItem(STORAGE_KEY, JSON.stringify(Object.assign({}, settings, { surfaceMigration: true })));
     } catch (error) {
+      persisted = false;
     }
     var nextPatch = { settings };
     if (patch && patch.thresholds !== void 0) {
       nextPatch.level = levelOf(current.pressure, settings.thresholds);
     }
     store.put(nextPatch);
+    return persisted;
   }
   function useSnapshot() {
     var pair = React.useState(store.get());
@@ -431,6 +441,18 @@ var deskPet = (() => {
       if (target !== key && poseKeys.includes(target)) bindings[key] = target;
     }
     if (Object.keys(bindings).length) motion.bindings = bindings;
+    const sequences = {};
+    for (const key of poseKeys) {
+      const source = raw?.sequences?.[key];
+      if (!source || typeof source !== "object") continue;
+      const seq = { fps: Number.isInteger(source.fps) && source.fps >= 1 && source.fps <= 12 ? source.fps : 4 };
+      for (const phase of ["start", "loop", "end", "variants", "repeat"]) {
+        const list = source[phase];
+        if (Array.isArray(list)) seq[phase] = list.filter((k) => poseKeys.includes(k)).slice(0, 24);
+      }
+      if (Object.values(seq).some((list) => list.length)) sequences[key] = seq;
+    }
+    if (Object.keys(sequences).length) motion.sequences = sequences;
     const durations = {};
     for (const key of poseKeys) {
       const ms = raw?.durations?.[key];
@@ -566,11 +588,11 @@ var deskPet = (() => {
     var meta = skinMeta(id);
     return meta && meta.kind === "slime" ? "slime" : "layers";
   }
-  function layersOf(id, pose) {
+  function layersOf(id, pose, literal) {
     var meta = skinMeta(id);
     var poses = meta && meta.poses;
     if (!poses) return null;
-    return poses[resolvePose(meta, pose, store.get().settings.defaultActions?.[id])] || null;
+    return poses[resolvePose(meta, pose, literal || store.get().settings.defaultActions?.[id])] || null;
   }
   function mountPath(url) {
     if (typeof url !== "string" || !url.length) return url || null;
@@ -607,6 +629,8 @@ var deskPet = (() => {
       fromStore: !!entry.fromStore,
       needsRepair: !!entry.needsRepair,
       version: entry.version,
+      backupVersion: entry.backupVersion,
+      minPluginVersion: entry.minPluginVersion,
       motion: normalizeMotion(entry.motion),
       speech: normalizeSpeech(entry.speech),
       builtin: entry.source !== "user",
@@ -664,11 +688,21 @@ var deskPet = (() => {
   function downloadSkin(id, activate) {
     var previous = store.get().settings.skin;
     if (typeof window.fetch !== "function") return Promise.reject(new Error("unsupported"));
-    putSkins({ busy: id });
+    const key = window.crypto?.randomUUID?.() || window.crypto?.getRandomValues && Array.from(window.crypto.getRandomValues(new Uint32Array(4)), (v) => v.toString(16).padStart(8, "0")).join("");
+    const url = routeBase() + "/skins/progress?key=" + key;
+    let timer;
+    if (key) timer = window.setInterval(async () => {
+      try {
+        const result = await (await window.fetch(url, { cache: "no-store" })).json();
+        if (skinState.job === url && result.total) putSkins({ progress: result });
+      } catch {
+      }
+    }, 600);
+    putSkins({ busy: id, job: key ? url : null, progress: null, retry: null });
     return window.fetch(routeBase() + "/skins/download", {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ id })
+      body: JSON.stringify({ id, key })
     }).then(function(resp) {
       return resp.json().then(function(data) {
         if (!resp.ok) throw new Error(data && data.error || "HTTP " + resp.status);
@@ -681,11 +715,33 @@ var deskPet = (() => {
       if (skinState.error || !skinMeta(id)) throw new Error(skinState.error || "Missing skin");
       if (activate && store.get().settings.skin === previous) writeSettings({ skin: id });
     }).catch(function(error) {
-      putSkins({ busy: null });
+      putSkins({ busy: null, retry: error.message === "Cancelled" ? null : { id, activate } });
       throw error;
+    }).finally(() => {
+      if (timer) window.clearInterval(timer);
+      putSkins({ job: null, progress: null });
     });
   }
+  async function manageSkin(action, id, copyId) {
+    putSkins({ busy: id });
+    try {
+      const response = await window.fetch(routeBase() + "/skins/manage", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ action, id, copyId })
+      });
+      const data = await response.json();
+      if (!response.ok) throw Error(data.error);
+      await loadSkins();
+      if (skinState.error || !skinMeta(data.skin.id)) throw Error("Missing skin");
+      if (action === "copy") writeSettings({ skin: data.skin.id });
+    } finally {
+      putSkins({ busy: null });
+    }
+  }
   function importError(message, t) {
+    if (message === "Cancelled") return t("v.cancelled");
+    if (/Incompatible/.test(message)) return t("v.incompatible");
     var detail = message.slice(message.indexOf(":") + 1).trim();
     if (/already exists|already installed/i.test(message)) return t("skin.conflict");
     if (/skin is busy/i.test(message)) return t("skin.busy");
@@ -700,7 +756,7 @@ var deskPet = (() => {
     if (/too large|exceeds|Invalid upload/i.test(message)) return t("skin.limits");
     return message;
   }
-  async function importSkin(files, kind) {
+  async function importSkin(files, kind, replace) {
     putSkins({ busy: ":import" });
     try {
       var body;
@@ -749,7 +805,7 @@ var deskPet = (() => {
         if (body.size > limit) throw new Error("ZIP exceeds 32 MiB");
         headers["content-type"] = "application/zip";
       }
-      var resp = await window.fetch(routeBase() + "/skins/import", { method: "POST", headers, body });
+      var resp = await window.fetch(routeBase() + "/skins/import" + (replace ? "?replace=" + encodeURIComponent(replace) : ""), { method: "POST", headers, body });
       var result = await resp.json();
       if (!resp.ok || !result.skin) throw new Error(result.error || "HTTP " + resp.status);
       await loadSkins();
@@ -862,6 +918,7 @@ var deskPet = (() => {
   function usePastime(skin, enabled, session, ref, accent2, animated) {
     const [activity, setActivity] = React.useState(null);
     const previous = React.useRef(null);
+    const dayCycle = store.get().settings.dayCycle;
     const profile = personality(skin);
     const standard = store.get().settings.defaultActions?.[skin?.id];
     React.useEffect(() => {
@@ -879,8 +936,10 @@ var deskPet = (() => {
         if (document.hidden) return;
         start = window.setTimeout(() => {
           if (document.hidden) return;
+          const hour = (/* @__PURE__ */ new Date()).getHours();
+          const preferred = hour < 6 || hour >= 22 ? "reading" : hour < 11 ? "stretch" : hour < 14 ? "idle-full" : "peek";
           const available = choices.filter((key2) => key2 !== previous.current || choices.length === 1);
-          const key = available[Math.floor(Math.random() * available.length)];
+          const key = dayCycle && available.includes(preferred) ? preferred : available[Math.floor(Math.random() * available.length)];
           previous.current = key;
           setActivity({ key, skin, session });
           if (key === "stretch" || key === "peek") animation = accent2(ref, key);
@@ -899,7 +958,7 @@ var deskPet = (() => {
         window.removeEventListener("keydown", reset);
         window.removeEventListener("pointerdown", reset, true);
       };
-    }, [enabled, skin, session, animated, profile, standard]);
+    }, [enabled, skin, session, animated, profile, standard, dayCycle]);
     return enabled && activity?.skin === skin && activity?.session === session ? activity.key : null;
   }
   function preset(skin, event, lang) {
@@ -912,7 +971,11 @@ var deskPet = (() => {
     const lang = services.language();
     const settings = store.get().settings;
     const key = settings.skin + ":" + lang + ":" + event;
-    const line = settings.lines[key]?.trim() || chooseLine(skin?.speech?.[lang]?.[event], recent.get(key)) || preset(skin, event, lang);
+    const hour = (/* @__PURE__ */ new Date()).getHours();
+    const slot = hour < 6 || hour >= 22 ? 0 : hour < 11 ? 1 : hour < 14 ? 2 : hour < 18 ? 3 : 4;
+    const timed = settings.dayCycle && event === "hello" ? (lang === "zh" ? ["夜深了，早点休息。", "早安！", "午安，记得吃饭。", "下午好！", "晚上好！"] : ["Rest well tonight.", "Good morning!", "Time for lunch!", "Good afternoon!", "Good evening!"])[slot] : "";
+    const line = settings.lines[key]?.trim() || timed !== recent.get(key) && timed || chooseLine(skin?.speech?.[lang]?.[event], recent.get(key)) || preset(skin, event, lang);
+    if (recent.size > 256) recent.clear();
     recent.set(key, line);
     return line;
   }
@@ -960,12 +1023,14 @@ var deskPet = (() => {
     }, [line]);
     if (!line || dragging) return null;
     if (inline) return h(Bubble, { text: line.text });
-    const center = Math.max(88, Math.min(window.innerWidth - 88, x + size / 2));
+    const half = Math.min(88, window.innerWidth * 0.475);
+    const center = Math.max(half, Math.min(window.innerWidth - half, x + size / 2));
+    const below = y < 108 && y + size + 108 <= window.innerHeight;
     return h(Bubble, { text: line.text, style: {
       position: "absolute",
       left: center - x,
       transform: "translateX(-50%)",
-      ...y < 100 ? { top: "100%" } : { bottom: "100%" },
+      ...below ? { top: "100%" } : { bottom: Math.min(size, y + size - 108) },
       pointerEvents: "none"
     } });
   }
@@ -1010,7 +1075,7 @@ var deskPet = (() => {
     const duration = skin?.motion?.durations?.[pose] ?? actions[pose].duration;
     return { sessionId, pose, until: nowMs() + duration };
   }
-  function usePetPose(snapshot, dragging, ref) {
+  function usePetPose(snapshot, dragging, ref, inactive) {
     var session = snapshot.sessionId;
     var level = snapshot.level || "calm";
     var mode = snapshot.activity || "idle";
@@ -1094,7 +1159,7 @@ var deskPet = (() => {
       };
     }, [canNap, session, delay]);
     const stream = inWork && held[0]?.session === session ? held[0].pose : desired;
-    const pastime = usePastime(skin, idle && !liveCue && !sleeping[0] && level === "calm" && behavior(snapshot.settings, "autonomous") && !prefersReducedMotion(), session, ref, accent, behavior(snapshot.settings, "animations"));
+    const pastime = usePastime(skin, !inactive && idle && !liveCue && !sleeping[0] && level === "calm" && behavior(snapshot.settings, "autonomous") && !prefersReducedMotion(), session, ref, accent, behavior(snapshot.settings, "animations"));
     const pose = priorityPose(
       dragging && "grabbed",
       reaction && reaction.sessionId === session && reaction.until > nowMs() && reaction.pose,
@@ -1476,6 +1541,464 @@ var deskPet = (() => {
     publishNone();
   }
 
+  // src/client/sequence.js
+  function useSequence(skin, pose, snapshot, enabled) {
+    const [frame, setFrame] = React.useState(null);
+    const prior = React.useRef(null);
+    const last = React.useRef({});
+    const { settings, sessionId } = snapshot;
+    const pat = pose === "petted" ? snapshot.reaction : null;
+    const active = enabled && settings.routines && !settings.defaultActions[skin?.id];
+    React.useEffect(() => {
+      const old = prior.current;
+      prior.current = null;
+      setFrame(null);
+      if (!active || !skin || !window.setTimeout) return;
+      const seq = skin.motion?.sequences?.[pose];
+      const playable = (list) => (list || []).filter((k) => skin.kind === "slime" || skin.poses?.[k]?.body);
+      const ending = old && old.skin === skin && old.sessionId === sessionId && pose.startsWith("idle-") && old.pose !== pose ? playable(old.seq.end) : [];
+      if (seq) prior.current = { skin, sessionId, seq, pose };
+      if (!seq && !ending.length) return;
+      const intro = playable(seq?.start);
+      const repeats = pat?.repeat ? playable(seq?.repeat) : [];
+      const loop = repeats.length ? repeats : playable(seq?.loop);
+      const pick = chooseLine(playable(seq?.variants), last.current[pose]);
+      if (pick) last.current[pose] = pick;
+      let timer, i = 0;
+      function step() {
+        let key, ms = 1e3 / (seq?.fps || 4);
+        if (i < ending.length) {
+          key = ending[i];
+          ms = Math.min(1e3 / old.seq.fps, 800 / ending.length);
+        } else if (i < ending.length + intro.length) key = intro[i - ending.length];
+        else if (loop.length) key = loop[(i - ending.length - intro.length) % loop.length];
+        else key = pick;
+        setFrame(key ? { pose, sessionId, skin, key } : null);
+        i++;
+        if (i <= ending.length + intro.length || loop.length > 1) timer = window.setTimeout(step, ms);
+      }
+      step();
+      return () => window.clearTimeout(timer);
+    }, [skin, sessionId, active, pose, pat]);
+    return active && frame?.pose === pose && frame.skin === skin && frame.sessionId === sessionId ? frame.key : null;
+  }
+  function Timeline({ meta, setMeta, art, t }) {
+    const [event, setEvent] = React.useState("reading");
+    const [phase, setPhase] = React.useState("start");
+    const [playing, setPlaying] = React.useState(false);
+    const [index, setIndex] = React.useState(0);
+    const source = meta.sequences?.[event] || { fps: 4 };
+    const frames = source[phase] || [];
+    const current = frames[index] || frames[0];
+    const url = art[current]?.url;
+    React.useEffect(() => {
+      if (!playing || !frames.length) return;
+      const timer = window.setTimeout(() => setIndex((index + 1) % frames.length), 1e3 / source.fps);
+      return () => window.clearTimeout(timer);
+    }, [index, playing, frames, source.fps]);
+    function reset() {
+      setIndex(0);
+      setPlaying(false);
+    }
+    function change(patch) {
+      reset();
+      setMeta({ ...meta, sequences: { ...meta.sequences, [event]: { ...source, ...patch } } });
+    }
+    function shift(i, j) {
+      const items = frames.slice();
+      items.splice(j, 0, items.splice(i, 1)[0]);
+      change({ [phase]: items });
+    }
+    function select(label, list, value, update, title) {
+      return h(
+        "select",
+        { "aria-label": label, value, onChange: (e) => {
+          reset();
+          update(e.target.value);
+        } },
+        list.map((k) => h("option", { key: k, value: k }, title(k)))
+      );
+    }
+    const pose = (k) => t("pose." + k);
+    const phaseTitle = (k) => t("seq." + k);
+    const phases = ["start", "loop", "end", "variants", ...event === "petted" ? ["repeat"] : []];
+    const valid = normalizeMotion({ sequences: meta.sequences }).sequences;
+    return h(
+      "details",
+      { className: "dp-community" },
+      h("summary", null, t("seq.title") + " · " + Object.keys(valid || {}).length),
+      h("p", { className: "dp-note" }, t("seq.hint")),
+      h(
+        "div",
+        { className: "dp-actions" },
+        select(t("bind.title"), poseKeys, event, (v) => {
+          setEvent(v);
+          setPhase("start");
+        }, pose),
+        select(t("seq.title"), phases, phase, setPhase, phaseTitle),
+        select(t("seq.add"), ["", ...poseKeys.filter((k) => art[k])], "", (k) => {
+          if (k && frames.length < 24) change({ [phase]: [...frames, k] });
+        }, (k) => k ? pose(k) : t("seq.add")),
+        h("label", null, source.fps + " fps ", h("input", { type: "range", min: 1, max: 12, value: source.fps, onChange: (e) => change({ fps: Number(e.target.value) }) }))
+      ),
+      frames.map((key, i) => h(
+        "div",
+        { key: i, className: "dp-actions" },
+        h("span", { style: { flex: 1 } }, i + 1 + " · " + pose(key) + (art[key] ? "" : " ⚠")),
+        ...[-1, 1].map((dir) => h("button", { key: dir, type: "button", disabled: i + dir < 0 || i + dir >= frames.length, onClick: () => shift(i, i + dir) }, dir < 0 ? "↑" : "↓")),
+        h("button", { type: "button", onClick: () => change({ [phase]: frames.filter((_, n) => i !== n) }) }, "×")
+      )),
+      frames.length > 0 && h(
+        "div",
+        { className: "dp-actions" },
+        url && h("img", { src: url, width: 88, height: 88, alt: pose(current) }),
+        h("button", { type: "button", onClick: () => setPlaying(!playing) }, t(playing ? "preview.pause" : "preview.play")),
+        h("button", { type: "button", onClick: () => change({ [phase]: [] }) }, t("seq.clear"))
+      )
+    );
+  }
+
+  // src/client/controls.js
+  var button = (title, onClick, props = {}) => h("button", { type: "button", onClick, ...props }, title);
+  function Manager({ skin, t, busy, run }) {
+    const [id, setId] = React.useState("");
+    const [confirm, setConfirm] = React.useState("");
+    const [file, setFile] = React.useState(null);
+    if (skin.kind === "slime") return null;
+    const canCopy = !skin.needsRepair && /^[a-z0-9][a-z0-9_-]{0,47}$/.test(id) && id !== skin.id;
+    function accept() {
+      const task = confirm === "replace" ? importSkin([file], "zip", skin.id) : manageSkin(confirm, skin.id, id);
+      run(task, "v.done");
+      setConfirm("");
+      setFile(null);
+    }
+    return h(
+      "details",
+      null,
+      h("summary", null, t("v.manage")),
+      h("p", { className: "dp-note" }, t("v.manageHint")),
+      h(
+        "div",
+        { className: "dp-actions dp-community" },
+        h("input", {
+          type: "text",
+          maxLength: 48,
+          placeholder: t("v.copyId"),
+          "aria-label": t("v.copyId"),
+          value: id,
+          onChange: (e) => {
+            setId(e.target.value.trim());
+            setConfirm("");
+          }
+        }),
+        button(t("v.copy"), () => setConfirm("copy"), { disabled: busy || !canCopy }),
+        skin.backupVersion && button(t("v.rollback") + " · " + skin.backupVersion, () => setConfirm("rollback"), { disabled: busy }),
+        !skin.builtin && !skin.fromStore && h(
+          "label",
+          null,
+          t("v.replace"),
+          h("input", { type: "file", accept: ".zip", disabled: busy, onChange: (e) => {
+            const f = e.target.files[0];
+            if (f) {
+              setFile(f);
+              setConfirm("replace");
+            }
+            e.target.value = "";
+          } })
+        )
+      ),
+      confirm && h(
+        "div",
+        { className: "dp-actions" },
+        t("v." + confirm) + " · " + skin.id + " → " + (confirm === "replace" ? file.name : confirm === "copy" ? id : skin.backupVersion),
+        button(t("v.confirm"), accept, { disabled: busy }),
+        button(t("skin.cancel"), () => setConfirm(""))
+      )
+    );
+  }
+  function Maintenance({ t }) {
+    const snap = useSnapshot(), skins = useSkins();
+    const [restore, setRestore] = React.useState(null);
+    const [msg, setMsg] = React.useState("");
+    const skin = skinMeta(snap.settings.skin);
+    function save() {
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(new Blob([JSON.stringify({ plugin: "dsh-desk-pet", schema: 2, settings: snap.settings }, null, 2)], { type: "application/json" }));
+      a.download = "desk-pet-settings.json";
+      a.click();
+      window.setTimeout(() => URL.revokeObjectURL(a.href), 3e4);
+    }
+    async function load(e) {
+      const file = e.target.files[0];
+      e.target.value = "";
+      setRestore(null);
+      setMsg("");
+      if (!file) return;
+      try {
+        if (file.size > 4 * 1048576) throw Error();
+        const data = JSON.parse(await file.text());
+        if (data.plugin !== "dsh-desk-pet" || ![1, 2].includes(data.schema) || typeof data.settings?.skin !== "string" || !/^[a-z0-9][a-z0-9_-]{0,47}$/.test(data.settings.skin) || !Number.isFinite(data.settings.size)) throw Error();
+        const settings = readSettings(JSON.stringify(data.settings));
+        if (!skinMeta(settings.skin)) settings.skin = "whale";
+        setRestore(settings);
+      } catch {
+        setMsg("v.badBackup");
+      }
+    }
+    return h(
+      "details",
+      { className: "dp-maker" },
+      h("summary", null, t("v.tools")),
+      h("p", { className: "dp-note" }, t("v.private")),
+      h(
+        "div",
+        { className: "dp-actions" },
+        button(t("v.backup"), save),
+        h("label", null, t("v.restore"), h("input", { type: "file", accept: ".json", "data-action": "settings-file", onChange: load }))
+      ),
+      restore && h(
+        "div",
+        { className: "dp-actions" },
+        t("v.restore") + " · " + restore.skin + " · " + restore.size + "px",
+        button(t("v.confirm"), () => {
+          const ok = writeSettings(restore);
+          setRestore(null);
+          setMsg(ok ? "v.done" : "v.temporary");
+        }, { "data-action": "restore-settings" }),
+        button(t("skin.cancel"), () => setRestore(null))
+      ),
+      msg && h("p", { role: "status" }, t(msg)),
+      h("h4", null, t("v.diagnostics")),
+      h("div", { className: "dp-note" }, "DSH Desk Pet 2.0.0 · " + snap.settings.skin + " · " + (skin?.version || "—") + " · " + (skin?.kind === "slime" ? "SVG" : Object.keys(skin?.poses || {}).length + "/16") + " · " + (snap.activity || "idle")),
+      h("div", { className: "dp-note" }, t("skin.store") + " · " + (skins.offline || skins.error ? t("skin.cached") : skins.catalog.length) + " · " + t("notify.label") + " · " + (snap.notifyOffline || snap.notifyError ? t("notify.offline") : window.Notification?.permission || "—")),
+      skin?.needsRepair && h("p", null, t("skin.damaged"))
+    );
+  }
+  function useVisibility(snapshot) {
+    const [inactive, setInactive] = React.useState(!!document.hidden);
+    const hide = snapshot.hide;
+    React.useEffect(() => {
+      const change = (e) => setInactive(e.type === "blur" || document.hidden || e.type !== "focus" && document.hasFocus?.() === false);
+      document.addEventListener("visibilitychange", change);
+      window.addEventListener("focus", change);
+      window.addEventListener("blur", change);
+      return () => {
+        document.removeEventListener("visibilitychange", change);
+        window.removeEventListener("focus", change);
+        window.removeEventListener("blur", change);
+      };
+    }, []);
+    React.useEffect(() => {
+      if (!hide) return;
+      if (hide.until) {
+        const timer = window.setTimeout(() => store.put({ hide: null }), Math.max(0, hide.until - Date.now()));
+        return () => window.clearTimeout(timer);
+      }
+      if (snapshot.sessionId !== hide.session) store.put({ hide: null });
+    }, [hide, snapshot.sessionId]);
+    return inactive || !!hide;
+  }
+  function Quick({ point, close }) {
+    const t = services.t;
+    const { settings, sessionId } = useSnapshot();
+    const { list } = useSkins();
+    const [panel, setPanel] = React.useState(false);
+    const ref = React.useRef(null);
+    React.useEffect(() => {
+      function dismiss(e) {
+        if (e.key === "Escape" || e.type === "pointerdown" && !ref.current?.contains(e.target)) close();
+      }
+      window.addEventListener("pointerdown", dismiss, true);
+      window.addEventListener("keydown", dismiss);
+      return () => {
+        window.removeEventListener("pointerdown", dismiss, true);
+        window.removeEventListener("keydown", dismiss);
+      };
+    }, []);
+    const width = Math.min(panel ? 570 : 235, window.innerWidth - 20);
+    function hide(minutes) {
+      store.put({ hide: minutes ? { until: Date.now() + 6e4 * minutes } : { session: sessionId } });
+      close();
+    }
+    return h(
+      "div",
+      { ref, role: "dialog", "aria-label": t("skin.preferences"), className: "dpet-settings", style: {
+        position: "fixed",
+        pointerEvents: "auto",
+        top: Math.max(8, Math.min(point.y, window.innerHeight - (panel ? 650 : 350))),
+        left: Math.max(8, Math.min(point.x, window.innerWidth - width - 10)),
+        width,
+        maxHeight: "94vh",
+        overflow: "auto",
+        borderRadius: 14,
+        boxShadow: "0 8px 32px #0003",
+        padding: 14,
+        gap: 9,
+        background: "var(--dsw-alias-bg-layer-1,Canvas)",
+        color: "var(--dsw-alias-label-primary,CanvasText)",
+        fontSize: 13
+      } },
+      h("div", { className: "dp-head" }, h("strong", null, t("skin.label")), button("×", close, { "aria-label": t("v.close") })),
+      panel ? h(services.Panel) : h(
+        "div",
+        { className: "dp-detail" },
+        h(
+          "select",
+          { value: settings.skin, "aria-label": t("skin.label"), onChange: (e) => writeSettings({ skin: e.target.value }) },
+          (list || []).map((item) => h("option", { key: item.id, value: item.id }, typeof item.name?.[services.language()] === "string" ? item.name[services.language()] : item.id))
+        ),
+        h(
+          "div",
+          { className: "dp-head" },
+          button("−", () => writeSettings({ size: clampSize(settings.size - 8) })),
+          settings.size + " px",
+          button("+", () => writeSettings({ size: clampSize(settings.size + 8) }))
+        ),
+        button(t(settings.basicMode ? "v.resume" : "v.pause"), () => writeSettings({ basicMode: !settings.basicMode })),
+        button(t("v.hide10"), () => hide(10)),
+        button(t("v.hide30"), () => hide(30)),
+        sessionId && button(t("v.session"), () => hide(0)),
+        button(t("skin.preferences"), () => setPanel(true))
+      )
+    );
+  }
+
+  // src/client/settings-style.js
+  var settingsCSS = `
+.dpet-settings {
+  --ink:var(--dsw-alias-label-primary,inherit);
+  --muted:var(--dsw-alias-label-secondary,GrayText);
+  --surface:var(--dsw-alias-bg-layer-1,Canvas);
+  --rule:color-mix(in srgb,currentColor 13%,transparent);
+  --soft:color-mix(in srgb,currentColor 5%,transparent);
+  --blue:#4664df;
+  --accent:color-mix(in srgb,#5272ff 78%,currentColor);
+  --tint:color-mix(in srgb,#6484ff 10%,transparent);
+  color:var(--ink); font:inherit; font-size:14px; line-height:1.5;
+  width:100%; max-width:680px; container-type:inline-size; padding:2px 2px 24px;
+  display:grid; grid-template-columns:minmax(0,1fr); gap:18px;
+}
+.dpet-settings .dp-maker {padding:12px;border:1px solid var(--rule);border-radius:12px;font-size:13px}
+.dpet-settings .dp-maker summary {cursor:pointer;color:var(--accent);font-weight:600}
+.dpet-settings .dp-maker-meta,.dpet-settings .dp-maker-grid {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.dpet-settings .dp-maker-meta :is(select,input,textarea) {display:block;width:100%;margin-top:4px;padding:6px;color:inherit;background:var(--surface);border:1px solid var(--rule);border-radius:6px}
+.dpet-settings .dp-maker-grid {grid-template-columns:repeat(4,minmax(0,1fr));margin-top:12px}
+.dpet-settings .dp-maker-grid>div {position:relative}
+.dpet-settings .dp-maker-grid button:first-child {width:100%;flex-direction:column;padding:6px 2px}
+.dpet-settings .dp-maker-grid button:last-child {position:absolute;right:2px;top:2px;padding:0;width:23px;min-height:23px;background:var(--surface)}
+.dpet-settings .dp-settings-body {display:grid;gap:18px;grid-template-columns:minmax(0,1fr)}
+.dpet-settings .dp-lines {margin-top:10px;font-size:13px}
+.dpet-settings .dp-lines summary {cursor:pointer;color:var(--accent);font-weight:500}
+.dpet-settings .dp-lines .dp-head {margin-top:12px}
+.dpet-settings .dp-line {display:grid;grid-template-columns:minmax(54px,20%) 1fr auto;gap:6px;align-items:center;margin:6px 0}
+.dpet-settings .dp-line :is(input,textarea),.dpet-settings .dp-lines select {min-width:0;padding:6px 8px;border-radius:7px;color:inherit;background:var(--surface);border:1px solid var(--rule);font:inherit}
+.dpet-settings .dp-line input::placeholder {color:var(--muted);opacity:1}
+.dpet-settings .dp-line button {padding:3px 7px}
+.dpet-settings .dp-line label {font-size:12px;overflow-wrap:anywhere}
+.dpet-settings .dp-example {display:flex;justify-content:center;align-items:center;background:var(--soft);border-radius:10px;padding:10px;margin:6px 0}
+.dpet-settings,.dpet-settings * {box-sizing:border-box}
+.dpet-settings :is(button,input,select,a):focus-visible {outline:2px solid var(--accent);outline-offset:2px}
+.dpet-settings button,.dpet-settings a[download] {
+  font:inherit; font-size:12px; font-weight:500; color:inherit; text-decoration:none;
+  display:inline-flex; justify-content:center; align-items:center; gap:6px; min-height:30px;
+  padding:4px 11px; background:transparent; border:1px solid var(--rule); border-radius:8px;
+  cursor:pointer; transition:background .15s,border-color .15s; overflow-wrap:anywhere;
+}
+.dpet-settings button:disabled {opacity:.55;cursor:wait}
+.dpet-settings button:enabled:hover,.dpet-settings a[download]:hover {background:var(--soft);border-color:var(--muted)}
+.dpet-settings .dp-choice {position:relative;min-width:0;display:flex}
+.dpet-settings .dp-choice .dp-card {width:100%}
+.dpet-settings button.dp-trash {position:absolute;top:5px;left:5px;width:27px;min-height:27px;padding:0;
+  color:#db414b;background:var(--surface);border-color:color-mix(in srgb,#db414b 25%,transparent)}
+.dpet-settings button.dp-trash:enabled:hover,.dpet-settings button[data-action="confirm-remove"] {background:#c62938;color:white;border-color:transparent}
+.dpet-settings button[data-action="confirm-remove"]:enabled:hover {background:#a51e2b}
+.dpet-settings .dp-confirm {font-size:12px;justify-content:center;gap:6px;overflow-wrap:anywhere;border-color:#df6871}
+.dpet-settings .dp-confirm button {width:90%;padding-inline:4px}
+.dpet-settings button[data-action="download-skin"] {background:var(--blue);color:white;border-color:transparent}
+.dpet-settings button[data-action="download-skin"]:hover {background:#3653c3}
+.dpet-settings .dp-heading {display:flex;align-items:center;gap:8px;font-size:15px;font-weight:600;margin:0;line-height:24px}
+.dpet-settings .dp-heading svg {color:var(--accent);flex:none}
+.dpet-settings .dp-head {display:flex;gap:8px;justify-content:space-between;align-items:center;flex-wrap:wrap}
+.dpet-settings .dp-group {display:grid;gap:9px;min-width:0;grid-template-columns:minmax(0,1fr)}
+.dpet-settings .dp-panel {border:1px solid var(--rule);border-radius:13px;min-width:0;padding:0 15px}
+.dpet-settings .dp-item {padding:10px 0;min-width:0}
+.dpet-settings .dp-item + .dp-item {border-top:1px solid var(--rule)}
+.dpet-settings .dp-toggle {display:flex;align-items:center;justify-content:space-between;gap:18px;cursor:pointer}
+.dpet-settings .dp-caption {display:block;font-weight:500;line-height:20px}
+.dpet-settings .dp-note {display:block;color:var(--muted);font-size:12px;line-height:1.55;margin-top:3px;overflow-wrap:anywhere;text-wrap:pretty}
+.dpet-settings .dp-actions {display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:9px;font-size:12px}
+.dpet-settings input[role="switch"] {
+  appearance:none; display:block; box-sizing:border-box; margin:0; padding:3px; width:38px; height:22px; flex:0 0 38px;
+  border:none; border-radius:20px; background:color-mix(in srgb,currentColor 28%,transparent);
+  color:inherit; cursor:pointer; transition:background .18s; box-shadow:none;
+}
+.dpet-settings input[role="switch"]::before {
+  content:""; display:block; width:16px; height:16px; border-radius:50%; background:white;
+  box-shadow:0 1px 3px #0003; transition:transform .18s ease;
+}
+.dpet-settings input[role="switch"]:checked {background:var(--blue)}
+.dpet-settings input[role="switch"]:checked::before {transform:translateX(16px)}
+.dpet-settings .dp-toggle:hover input {box-shadow:0 0 0 4px var(--tint)}
+.dpet-settings .dp-tabs {display:flex;gap:3px;background:var(--soft);padding:3px;border-radius:10px;flex-wrap:wrap}
+.dpet-settings .dp-tabs button {flex:auto;border:none;color:var(--muted);min-height:29px;padding:4px 9px;border-radius:7px}
+.dpet-settings .dp-tabs button[aria-pressed="true"] {color:var(--accent);background:var(--surface);font-weight:600;box-shadow:0 1px 4px #101c3c1a}
+.dpet-settings .dp-cards {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(111px,100%),1fr));gap:10px}
+.dpet-settings .dp-card {position:relative;display:flex;flex-direction:column;align-items:center;justify-content:space-between;
+  gap:4px;min-width:0;border:1px solid var(--rule);border-radius:12px;padding:10px 5px 9px;text-align:center}
+.dpet-settings .dp-card[data-skin-active="true"] {border-color:var(--blue);box-shadow:inset 0 0 0 .5px var(--blue);background:var(--tint)}
+.dpet-settings .dp-card[data-skin-active="true"]::after {content:"✓";position:absolute;top:7px;right:7px;border-radius:50%;color:white;background:var(--blue);font:600 12px/17px system-ui;width:17px}
+.dpet-settings .dp-card[data-skin-active="true"] .dp-status {color:var(--accent);font-weight:600}
+.dpet-settings .dp-status {color:var(--muted);font-size:11px}
+.dpet-settings .dp-size {display:flex;align-items:center;gap:16px}
+.dpet-settings input[type=range] {flex:1;min-width:50px;accent-color:var(--blue);margin:0;cursor:pointer}
+.dpet-settings output {min-width:62px;padding:3px 8px;text-align:center;border-radius:7px;background:var(--tint);color:var(--accent);font-size:13px;font-weight:600;font-variant-numeric:tabular-nums}
+.dpet-settings .dp-fields {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:10px 0}
+.dpet-settings .dp-field {display:flex;align-items:center;gap:4px;font-size:12px;padding:6px 9px;border:1px solid var(--rule);border-radius:8px;color:var(--muted)}
+.dpet-settings .dp-field:focus-within {border-color:var(--accent)}
+.dpet-settings .dp-field input {width:38px;flex:1;min-width:0;padding:0;border:none;background:transparent;color:var(--ink);font:inherit;font-size:13px;text-align:right}
+.dpet-settings .dp-meter {display:flex;gap:2px;height:5px;margin:12px 0 6px;border-radius:4px;overflow:hidden}
+.dpet-settings .dp-meter span {border-radius:2px}
+.dpet-settings .dp-submit {display:grid;gap:12px;border:1px solid var(--rule);border-radius:12px;min-width:0;padding:14px;margin:10px 0}
+.dpet-settings .dp-submit legend {color:var(--accent);font-weight:600}
+.dpet-settings .dp-source,.dpet-settings .dp-consent {display:flex;align-items:center;gap:9px;font-size:12px}
+.dpet-settings .dp-detail select,.dpet-settings .dp-community :is(input,select) {background:var(--surface);color:inherit;font:inherit;font-size:12px;min-width:0;max-width:100%;border:1px solid var(--rule);border-radius:8px;padding:6px}
+.dpet-settings .dp-link,.dpet-settings .dp-tags {font-size:12px;color:var(--accent);overflow-wrap:anywhere}
+.dpet-settings button.dp-fav {position:absolute;right:4px;top:4px;background:var(--surface);padding:3px 7px;font-size:16px}
+.dpet-settings button.dp-fav[aria-pressed=true] {color:var(--accent);background:var(--tint)}
+.dpet-settings [data-catalog-skin] {padding-inline:10px;overflow-wrap:anywhere}
+.dpet-settings .dp-cards:has([data-catalog-skin]) {grid-template-columns:repeat(auto-fill,minmax(min(155px,100%),1fr))}
+.dpet-settings summary {cursor:pointer}
+.dpet-settings [hidden] {display:none!important}
+.dpet-settings textarea {font:inherit;resize:vertical;max-width:100%;min-width:0}
+.dpet-settings input[type=file] {max-width:100%;font:inherit}
+.dpet-settings .dp-detail {display:grid;grid-template-columns:minmax(0,1fr);overflow-wrap:anywhere;gap:10px;min-width:0;padding:14px;border:1px solid var(--rule);border-radius:12px;font-size:13px}
+.dpet-settings .dp-detail>.dp-lines {margin:0}
+.dpet-settings .dp-detail>.dp-actions {margin:0}
+.dpet-settings .dp-bindings {margin:14px 0}
+.dpet-settings .dp-store-info {font-size:12px;overflow-wrap:anywhere}
+.dpet-settings .dp-store-info a {display:block;margin:5px 0}
+.dpet-settings .dp-submit {overflow-wrap:anywhere;font-size:13px}
+.dpet-settings .dp-submit .dp-actions {margin-bottom:10px}
+.dpet-settings .dp-submit .dp-consent {margin:10px 0}
+@container (max-width:410px){
+  .dpet-settings .dp-submit .dp-maker-meta {grid-template-columns:minmax(0,1fr)}
+}
+@container (max-width:410px){
+  .dpet-settings .dp-maker-grid {grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@container (max-width:473px) {
+  .dpet-settings .dp-cards {grid-template-columns:repeat(2,minmax(0,1fr))}
+  .dpet-settings .dp-panel {padding:0 11px}
+  .dpet-settings .dp-fields {gap:5px}
+  .dpet-settings .dp-field {flex-wrap:wrap;padding:6px;gap:2px}
+  .dpet-settings .dp-field span {width:100%}
+  .dpet-settings .dp-field input {text-align:left}
+  .dpet-settings .dp-tabs button {padding:4px 6px}
+}
+@media (prefers-reduced-motion:reduce) {.dpet-settings *,.dpet-settings *::before{transition:none!important}}
+@media (forced-colors:active) {.dpet-settings input[role="switch"]{appearance:auto;padding:0}.dpet-settings input[role="switch"]::before{display:none}}
+`;
+
   // src/client/physics.js
   function restingPosition(surface, size, preferredX, overhang) {
     var viewWidth = window.innerWidth;
@@ -1832,9 +2355,9 @@ var deskPet = (() => {
     var level = props.level || "calm";
     var size = props.size;
     var failed = React.useState(null);
-    var layers = layersOf(props.skin, pose);
+    var layers = layersOf(props.skin, pose, props.literal);
     var broken = failed[0] && failed[0].list === skinState.list ? failed[0].urls : [];
-    if (layers && broken.includes(layers.body)) layers = layersOf(props.skin, "idle-calm");
+    if (layers && broken.includes(layers.body)) layers = layersOf(props.skin, "idle-calm", true);
     const meta = skinMeta(props.skin);
     const actual = Object.keys(meta?.poses || {}).find((key) => meta.poses[key] === layers);
     const clip = meta?.motion?.strips?.[actual];
@@ -2095,6 +2618,8 @@ var deskPet = (() => {
     "@media (prefers-reduced-motion: reduce){.dsh-desk-pet__strip img{animation:none!important}}",
     '@media (prefers-reduced-motion: no-preference){[data-pet-attentive="true"] .dsh-desk-pet__float{rotate:var(--pet-lean,0deg);transition:rotate .24s ease-out}}',
     ".dsh-desk-pet__float{animation:dsh-desk-pet-float 4.6s ease-in-out infinite}",
+    '@media (prefers-reduced-motion:no-preference){[data-pet-skin-kind="slime"][data-pet-pose="petted"] .dsh-desk-pet__blob{animation:dsh-jelly-jump .65s ease-out 2}}',
+    "@keyframes dsh-jelly-jump{0%,100%{transform:translateY(0)}14%{transform:scale(1.12,.86)}40%{transform:translateY(-13%) scale(.94,1.06)}74%{transform:scale(1.08,.9)}}",
     "@keyframes dsh-desk-pet-float{0%,100%{transform:translateY(0)}50%{transform:translateY(-3px)}}",
     ".dsh-desk-pet__blob{transform-origin:50% 88%;animation:dsh-desk-pet-breathe 3.8s ease-in-out infinite}",
     "@keyframes dsh-desk-pet-breathe{0%,100%{transform:scale(1,1)}50%{transform:scale(1.045,0.955)}}",
@@ -2198,6 +2723,8 @@ var deskPet = (() => {
   function PetLayer() {
     useSkins();
     var snapshot = useSnapshot();
+    const inactive = useVisibility(snapshot);
+    const [point, setPoint] = React.useState(null);
     var petRef = React.useRef(null);
     React.useEffect(function() {
       claimOwnership();
@@ -2253,7 +2780,7 @@ var deskPet = (() => {
     var bumpSettle = settlePair[1];
     React.useEffect(function() {
       var disposed = false;
-      var frame = 0;
+      var frame2 = 0;
       var pending = 0;
       var clearTimer = 0;
       var cardObserver = null;
@@ -2307,9 +2834,9 @@ var deskPet = (() => {
         }
       }
       function scheduleMeasure() {
-        if (disposed || frame) return;
-        frame = window.requestAnimationFrame(function() {
-          frame = 0;
+        if (disposed || frame2) return;
+        frame2 = window.requestAnimationFrame(function() {
+          frame2 = 0;
           measure();
         });
       }
@@ -2336,7 +2863,7 @@ var deskPet = (() => {
         disposed = true;
         window.removeEventListener("resize", scheduleMeasure);
         window.removeEventListener("scroll", scheduleMeasure, true);
-        if (frame) window.cancelAnimationFrame(frame);
+        if (frame2) window.cancelAnimationFrame(frame2);
         if (pending) window.clearTimeout(pending);
         if (clearTimer) window.clearTimeout(clearTimer);
         if (swayTimerRef.current) {
@@ -2458,12 +2985,12 @@ var deskPet = (() => {
       };
     }, [passThrough, attentive]);
     var dragging = dragRef.current !== null;
-    var hidden = passThrough && hovered && !ctrlDown && !dragging;
+    var hidden = !!snapshot.hide || passThrough && hovered && !ctrlDown && !dragging;
     var interactive = !hidden && (passThrough ? ctrlDown || dragging : true);
     function onPointerDown(event) {
       if (!interactive || event.button !== 0) return;
-      var point = positionRef.current;
-      if (!point) return;
+      var point2 = positionRef.current;
+      if (!point2) return;
       event.preventDefault();
       event.stopPropagation();
       flightRef.current = null;
@@ -2471,11 +2998,11 @@ var deskPet = (() => {
         pointerId: event.pointerId,
         startX: event.clientX,
         startY: event.clientY,
-        offsetX: event.clientX - point.x,
-        offsetY: event.clientY - point.y,
+        offsetX: event.clientX - point2.x,
+        offsetY: event.clientY - point2.y,
         moved: false,
         // Recent samples, used to derive the throw velocity on release.
-        samples: [{ t: nowMs(), x: point.x, y: point.y }]
+        samples: [{ t: nowMs(), x: point2.x, y: point2.y }]
       };
       try {
         event.currentTarget.setPointerCapture(event.pointerId);
@@ -2571,7 +3098,10 @@ var deskPet = (() => {
         return value + 1;
       });
       if (!drag.moved && event.type !== "pointercancel") {
-        store.put({ reaction: cueFor("petted", store.get().sessionId) });
+        const state = store.get();
+        const reaction = cueFor("petted", state.sessionId);
+        reaction.repeat = state.reaction?.pose === "petted" && state.reaction.sessionId === state.sessionId && state.reaction.until > nowMs();
+        store.put({ reaction });
         return;
       }
       if (typeof launchRef.current === "function") {
@@ -2583,13 +3113,14 @@ var deskPet = (() => {
       }
     }
     var level = snapshot.level || "calm";
-    const { pose, pastime } = usePetPose(snapshot, dragging && dragRef.current.moved, petRef);
+    const { pose, pastime } = usePetPose(snapshot, dragging && dragRef.current.moved, petRef, inactive);
+    const frame = useSequence(skinMeta(skin), pose, snapshot, animated && !inactive && !prefersReducedMotion());
     const previousPose = React.useRef(null);
     React.useEffect(() => {
       const old = previousPose.current;
       previousPose.current = pose;
       const node = petRef.current?.firstElementChild;
-      if (!animated) {
+      if (!animated || inactive) {
         for (const animation2 of node?.getAnimations?.() || []) animation2.cancel();
         return;
       }
@@ -2601,7 +3132,7 @@ var deskPet = (() => {
         { scale: "1", transformOrigin: "50% 94%" }
       ], { duration: 235, easing: "ease-out" });
       return () => animation?.cancel();
-    }, [pose, dragging, animated]);
+    }, [pose, dragging, animated, inactive]);
     if (position) {
       var petCenterX = position.x + size / 2;
       var midX = anchor ? anchor.left + anchor.width / 2 : (window.innerWidth || 0) / 2;
@@ -2618,7 +3149,7 @@ var deskPet = (() => {
     return h(
       "div",
       { style: { position: "fixed", left: 0, top: 0, width: 0, height: 0, overflow: "visible", pointerEvents: "none", zIndex: 60 } },
-      h("style", { key: "css" }, CSS),
+      h("style", { key: "css" }, CSS + (point ? settingsCSS : "")),
       h(
         "div",
         {
@@ -2630,6 +3161,7 @@ var deskPet = (() => {
           "data-pet-skin": skin,
           "data-pet-skin-kind": skinKind,
           "data-pet-pose": pose,
+          "data-pet-frame": frame || pose,
           "data-pet-flipped": flipped ? "true" : "false",
           "data-pet-animated": animated ? "true" : "false",
           "data-pet-attentive": attentive && !pastime && !dragging && pose === "idle-calm" ? "true" : "false",
@@ -2649,6 +3181,13 @@ var deskPet = (() => {
             cursor: dragging ? "grabbing" : "grab",
             visibility: position ? "visible" : "hidden",
             opacity: hidden ? 0 : 1
+          },
+          "data-pet-paused": inactive ? "true" : "false",
+          onContextMenu: (event) => {
+            if (!snapshot.settings.quickMenu || !interactive) return;
+            event.preventDefault();
+            event.stopPropagation();
+            setPoint({ x: event.clientX, y: event.clientY });
           },
           onPointerDown,
           onPointerMove,
@@ -2678,8 +3217,8 @@ var deskPet = (() => {
                 transition: "transform 160ms ease-out"
               }
             },
-            h(WhaleArt, { pose, level, size, skin })
-          ) : h(PetArt, { level, size, pose })
+            h(WhaleArt, { pose: frame || pose, literal: !!frame, level, size, skin })
+          ) : h(PetArt, { level, size, pose: frame || pose })
         ),
         position && behavior(snapshot.settings, "chatter") && h(Speech, {
           key: skin + ":" + snapshot.sessionId,
@@ -2694,7 +3233,8 @@ var deskPet = (() => {
           y: position.y,
           size
         })
-      )
+      ),
+      point && h(Quick, { point, close: () => setPoint(null) })
     );
   }
 
@@ -3221,7 +3761,7 @@ var deskPet = (() => {
     if (blob.size > 32 * 1048576) throw Error("skin.limits");
     return blob;
   }
-  async function makeSkinPack({ id, zh, en, personality: personality2, files, speech, bindings }) {
+  async function makeSkinPack({ id, zh, en, personality: personality2, files, speech, bindings, sequences }) {
     if (!/^[a-z0-9][a-z0-9_-]{0,47}$/.test(id) || /^(whale|whale-hoodie|slime|con|prn|aux|nul|com\d|lpt\d)$/.test(id))
       throw Error("skin.badId");
     if (!files["idle-calm"]) throw Error("maker.need");
@@ -3248,7 +3788,8 @@ var deskPet = (() => {
       version: "1.0.0",
       renderer: "layers",
       preview: poses["idle-calm"].body,
-      motion: normalizeMotion({ personality: personality2, bindings: Object.fromEntries(Object.entries(bindings || {}).filter(([, target]) => Object.hasOwn(poses, target))) }),
+      minPluginVersion: normalizeMotion({ sequences }).sequences ? "2.0.0" : "1.5.0",
+      motion: normalizeMotion({ personality: personality2, sequences, bindings: Object.fromEntries(Object.entries(bindings || {}).filter(([, target]) => Object.hasOwn(poses, target))) }),
       speech: normalizeSpeech(speech),
       poses
     };
@@ -3263,6 +3804,23 @@ var deskPet = (() => {
     } catch {
       return false;
     }
+  }
+  function bounds(img) {
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = 128;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return null;
+    ctx.drawImage(img, 0, 0, 128, 128);
+    const bytes = ctx.getImageData(0, 0, 128, 128).data;
+    let left = 128, top = 128, right = -1, bottom = -1;
+    for (let i = 0; i < 16384; i++) if (bytes[4 * i + 3] >= 32) {
+      const x = i % 128, y = i >> 7;
+      left = Math.min(x, left);
+      right = Math.max(x, right);
+      top = Math.min(y, top);
+      bottom = Math.max(y, bottom);
+    }
+    return { height: bottom - top + 1, center: (left + right) / 2, bottom, edge: left === 0 || right === 127 || top === 0 || bottom === 127 };
   }
   function SkinMaker({ t, busy, install, catalog }) {
     const available = storageAvailable();
@@ -3287,10 +3845,10 @@ var deskPet = (() => {
         if (!alive) return;
         if (saved) {
           const restored = {};
-          for (const [key, { file, size }] of Object.entries(saved.art)) {
+          for (const [key, { file, size, box }] of Object.entries(saved.art)) {
             const url = URL.createObjectURL(file);
             urls.current.add(url);
-            restored[key] = { file, size, url };
+            restored[key] = { file, size, url, box };
           }
           setMeta(saved.meta);
           setArt(restored);
@@ -3310,8 +3868,8 @@ var deskPet = (() => {
     }, []);
     React.useEffect(() => {
       if (!ready || !available) return;
-      const items = Object.fromEntries(Object.entries(art).map(([key, { file, size }]) => [key, { file, size }]));
-      const empty = !Object.keys(items).length && !meta.id && !meta.en && !meta.zh && !Object.keys(draft).length && !meta.bindings && meta.personality === "playful";
+      const items = Object.fromEntries(Object.entries(art).map(([key, { file, size, box }]) => [key, { file, size, box }]));
+      const empty = !Object.keys(items).length && !meta.id && !meta.en && !meta.zh && !Object.keys(draft).length && !meta.bindings && !meta.sequences && meta.personality === "playful";
       let active = true;
       draftStore(empty ? null : { meta, draft, art: items }).then(() => {
         if (active) setStatus(empty ? "" : "draft.saved");
@@ -3331,6 +3889,11 @@ var deskPet = (() => {
       setReset(false);
       setError("");
     }
+    const base = art["idle-calm"]?.box;
+    const warnings = Object.entries(art).filter(([, item]) => {
+      const b = item.box;
+      return b && (b.edge || b.height <= 0 || base && (Math.abs(b.center - base.center) > 13 || Math.abs(b.bottom - base.bottom) > 13 || Math.abs(b.height - base.height) > base.height * 0.2));
+    });
     const locked = busy || working || !ready;
     function remove(key) {
       const copy = { ...art };
@@ -3355,8 +3918,10 @@ var deskPet = (() => {
         const size = img.naturalWidth;
         if (!size || size !== img.naturalHeight || Object.entries(art).some(([id, item]) => id !== key && item.size !== size))
           throw Error("size");
+        const box = bounds(img);
+        if (box && box.height <= 0) throw Error("empty");
         if (art[key]) remove(key);
-        setArt({ ...art, [key]: { file, url, size } });
+        setArt({ ...art, [key]: { file, url, size, box } });
         setError("");
       } catch {
         URL.revokeObjectURL(url);
@@ -3370,6 +3935,11 @@ var deskPet = (() => {
       setWorking(true);
       setError("");
       try {
+        for (const seq of Object.values(meta.sequences || {})) {
+          for (const list of Object.values(seq)) {
+            if (Array.isArray(list) && list.some((key) => !art[key])) throw Error("maker.missingFrame");
+          }
+        }
         const files = Object.fromEntries(Object.entries(art).map(([key, item]) => [key, item.file]));
         const zip2 = await makeSkinPack({ ...meta, files, speech: draft });
         if (save === "submit") return setSubmission(zip2);
@@ -3380,7 +3950,7 @@ var deskPet = (() => {
         link2.click();
         window.setTimeout(() => URL.revokeObjectURL(link2.href), 3e4);
       } catch (err) {
-        setError(["maker.need", "skin.limits", "skin.badId", "maker.format"].includes(err.message) ? err.message : "maker.error");
+        setError(["maker.need", "maker.missingFrame", "skin.limits", "skin.badId", "maker.format"].includes(err.message) ? err.message : "maker.error");
       } finally {
         setWorking(false);
       }
@@ -3457,6 +4027,7 @@ var deskPet = (() => {
           }, "×")
         );
       })),
+      warnings.length > 0 && h("p", { role: "status" }, t("v.warn") + " · " + warnings.map(([key]) => t("pose." + key)).join(", ")),
       h(
         "details",
         { className: "dp-bindings" },
@@ -3479,6 +4050,7 @@ var deskPet = (() => {
           )
         )))
       ),
+      ready && h(Timeline, { meta, setMeta, art, t }),
       ready && h(LineEditor, { skin: { id: "", motion: { personality: meta.personality } }, name: meta.zh || meta.en || meta.id || t("maker.title"), draft, onEdit: setDraft, t }),
       h(
         "div",
@@ -3499,141 +4071,6 @@ var deskPet = (() => {
     );
   }
 
-  // src/client/settings-style.js
-  var settingsCSS = `
-.dpet-settings {
-  --ink:var(--dsw-alias-label-primary,inherit);
-  --muted:var(--dsw-alias-label-secondary,GrayText);
-  --surface:var(--dsw-alias-bg-layer-1,Canvas);
-  --rule:color-mix(in srgb,currentColor 13%,transparent);
-  --soft:color-mix(in srgb,currentColor 5%,transparent);
-  --blue:#4664df;
-  --accent:color-mix(in srgb,#5272ff 78%,currentColor);
-  --tint:color-mix(in srgb,#6484ff 10%,transparent);
-  color:var(--ink); font:inherit; font-size:14px; line-height:1.5;
-  width:100%; max-width:680px; container-type:inline-size; padding:2px 2px 24px;
-  display:grid; grid-template-columns:minmax(0,1fr); gap:18px;
-}
-.dpet-settings .dp-maker {padding:12px;border:1px solid var(--rule);border-radius:12px;font-size:13px}
-.dpet-settings .dp-maker summary {cursor:pointer;color:var(--accent);font-weight:600}
-.dpet-settings .dp-maker-meta,.dpet-settings .dp-maker-grid {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
-.dpet-settings .dp-maker-meta :is(select,input,textarea) {display:block;width:100%;margin-top:4px;padding:6px;color:inherit;background:var(--surface);border:1px solid var(--rule);border-radius:6px}
-.dpet-settings .dp-maker-grid {grid-template-columns:repeat(4,minmax(0,1fr));margin-top:12px}
-.dpet-settings .dp-maker-grid>div {position:relative}
-.dpet-settings .dp-maker-grid button:first-child {width:100%;flex-direction:column;padding:6px 2px}
-.dpet-settings .dp-maker-grid button:last-child {position:absolute;right:2px;top:2px;padding:0;width:23px;min-height:23px;background:var(--surface)}
-.dpet-settings .dp-settings-body {display:grid;gap:18px;grid-template-columns:minmax(0,1fr)}
-.dpet-settings .dp-lines {margin-top:10px;font-size:13px}
-.dpet-settings .dp-lines summary {cursor:pointer;color:var(--accent);font-weight:500}
-.dpet-settings .dp-lines .dp-head {margin-top:12px}
-.dpet-settings .dp-line {display:grid;grid-template-columns:minmax(54px,20%) 1fr auto;gap:6px;align-items:center;margin:6px 0}
-.dpet-settings .dp-line :is(input,textarea),.dpet-settings .dp-lines select {min-width:0;padding:6px 8px;border-radius:7px;color:inherit;background:var(--surface);border:1px solid var(--rule);font:inherit}
-.dpet-settings .dp-line input::placeholder {color:var(--muted);opacity:1}
-.dpet-settings .dp-line button {padding:3px 7px}
-.dpet-settings .dp-line label {font-size:12px;overflow-wrap:anywhere}
-.dpet-settings .dp-example {display:flex;justify-content:center;align-items:center;background:var(--soft);border-radius:10px;padding:10px;margin:6px 0}
-.dpet-settings,.dpet-settings * {box-sizing:border-box}
-.dpet-settings :is(button,input,select,a):focus-visible {outline:2px solid var(--accent);outline-offset:2px}
-.dpet-settings button,.dpet-settings a[download] {
-  font:inherit; font-size:12px; font-weight:500; color:inherit; text-decoration:none;
-  display:inline-flex; justify-content:center; align-items:center; gap:6px; min-height:30px;
-  padding:4px 11px; background:transparent; border:1px solid var(--rule); border-radius:8px;
-  cursor:pointer; transition:background .15s,border-color .15s; overflow-wrap:anywhere;
-}
-.dpet-settings button:disabled {opacity:.55;cursor:wait}
-.dpet-settings button:enabled:hover,.dpet-settings a[download]:hover {background:var(--soft);border-color:var(--muted)}
-.dpet-settings .dp-choice {position:relative;min-width:0;display:flex}
-.dpet-settings .dp-choice .dp-card {width:100%}
-.dpet-settings button.dp-trash {position:absolute;top:5px;left:5px;width:27px;min-height:27px;padding:0;
-  color:#db414b;background:var(--surface);border-color:color-mix(in srgb,#db414b 25%,transparent)}
-.dpet-settings button.dp-trash:enabled:hover,.dpet-settings button[data-action="confirm-remove"] {background:#c62938;color:white;border-color:transparent}
-.dpet-settings button[data-action="confirm-remove"]:enabled:hover {background:#a51e2b}
-.dpet-settings .dp-confirm {font-size:12px;justify-content:center;gap:6px;overflow-wrap:anywhere;border-color:#df6871}
-.dpet-settings .dp-confirm button {width:90%;padding-inline:4px}
-.dpet-settings button[data-action="download-skin"] {background:var(--blue);color:white;border-color:transparent}
-.dpet-settings button[data-action="download-skin"]:hover {background:#3653c3}
-.dpet-settings .dp-heading {display:flex;align-items:center;gap:8px;font-size:15px;font-weight:600;margin:0;line-height:24px}
-.dpet-settings .dp-heading svg {color:var(--accent);flex:none}
-.dpet-settings .dp-head {display:flex;gap:8px;justify-content:space-between;align-items:center;flex-wrap:wrap}
-.dpet-settings .dp-group {display:grid;gap:9px;min-width:0;grid-template-columns:minmax(0,1fr)}
-.dpet-settings .dp-panel {border:1px solid var(--rule);border-radius:13px;min-width:0;padding:0 15px}
-.dpet-settings .dp-item {padding:10px 0;min-width:0}
-.dpet-settings .dp-item + .dp-item {border-top:1px solid var(--rule)}
-.dpet-settings .dp-toggle {display:flex;align-items:center;justify-content:space-between;gap:18px;cursor:pointer}
-.dpet-settings .dp-caption {display:block;font-weight:500;line-height:20px}
-.dpet-settings .dp-note {display:block;color:var(--muted);font-size:12px;line-height:1.55;margin-top:3px;overflow-wrap:anywhere;text-wrap:pretty}
-.dpet-settings .dp-actions {display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:9px;font-size:12px}
-.dpet-settings input[role="switch"] {
-  appearance:none; display:block; box-sizing:border-box; margin:0; padding:3px; width:38px; height:22px; flex:0 0 38px;
-  border:none; border-radius:20px; background:color-mix(in srgb,currentColor 28%,transparent);
-  color:inherit; cursor:pointer; transition:background .18s; box-shadow:none;
-}
-.dpet-settings input[role="switch"]::before {
-  content:""; display:block; width:16px; height:16px; border-radius:50%; background:white;
-  box-shadow:0 1px 3px #0003; transition:transform .18s ease;
-}
-.dpet-settings input[role="switch"]:checked {background:var(--blue)}
-.dpet-settings input[role="switch"]:checked::before {transform:translateX(16px)}
-.dpet-settings .dp-toggle:hover input {box-shadow:0 0 0 4px var(--tint)}
-.dpet-settings .dp-tabs {display:flex;gap:3px;background:var(--soft);padding:3px;border-radius:10px;flex-wrap:wrap}
-.dpet-settings .dp-tabs button {flex:auto;border:none;color:var(--muted);min-height:29px;padding:4px 9px;border-radius:7px}
-.dpet-settings .dp-tabs button[aria-pressed="true"] {color:var(--accent);background:var(--surface);font-weight:600;box-shadow:0 1px 4px #101c3c1a}
-.dpet-settings .dp-cards {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(111px,100%),1fr));gap:10px}
-.dpet-settings .dp-card {position:relative;display:flex;flex-direction:column;align-items:center;justify-content:space-between;
-  gap:4px;min-width:0;border:1px solid var(--rule);border-radius:12px;padding:10px 5px 9px;text-align:center}
-.dpet-settings .dp-card[data-skin-active="true"] {border-color:var(--blue);box-shadow:inset 0 0 0 .5px var(--blue);background:var(--tint)}
-.dpet-settings .dp-card[data-skin-active="true"]::after {content:"✓";position:absolute;top:7px;right:7px;border-radius:50%;color:white;background:var(--blue);font:600 12px/17px system-ui;width:17px}
-.dpet-settings .dp-card[data-skin-active="true"] .dp-status {color:var(--accent);font-weight:600}
-.dpet-settings .dp-status {color:var(--muted);font-size:11px}
-.dpet-settings .dp-size {display:flex;align-items:center;gap:16px}
-.dpet-settings input[type=range] {flex:1;min-width:50px;accent-color:var(--blue);margin:0;cursor:pointer}
-.dpet-settings output {min-width:62px;padding:3px 8px;text-align:center;border-radius:7px;background:var(--tint);color:var(--accent);font-size:13px;font-weight:600;font-variant-numeric:tabular-nums}
-.dpet-settings .dp-fields {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:10px 0}
-.dpet-settings .dp-field {display:flex;align-items:center;gap:4px;font-size:12px;padding:6px 9px;border:1px solid var(--rule);border-radius:8px;color:var(--muted)}
-.dpet-settings .dp-field:focus-within {border-color:var(--accent)}
-.dpet-settings .dp-field input {width:38px;flex:1;min-width:0;padding:0;border:none;background:transparent;color:var(--ink);font:inherit;font-size:13px;text-align:right}
-.dpet-settings .dp-meter {display:flex;gap:2px;height:5px;margin:12px 0 6px;border-radius:4px;overflow:hidden}
-.dpet-settings .dp-meter span {border-radius:2px}
-.dpet-settings .dp-submit {display:grid;gap:12px;border:1px solid var(--rule);border-radius:12px;min-width:0;padding:14px;margin:10px 0}
-.dpet-settings .dp-submit legend {color:var(--accent);font-weight:600}
-.dpet-settings .dp-source,.dpet-settings .dp-consent {display:flex;align-items:center;gap:9px;font-size:12px}
-.dpet-settings .dp-community :is(input,select) {background:var(--surface);color:inherit;font:inherit;font-size:12px;min-width:0;max-width:100%;border:1px solid var(--rule);border-radius:8px;padding:6px}
-.dpet-settings .dp-link,.dpet-settings .dp-tags {font-size:12px;color:var(--accent);overflow-wrap:anywhere}
-.dpet-settings button.dp-fav {position:absolute;right:4px;top:4px;background:var(--surface);padding:3px 7px;font-size:16px}
-.dpet-settings button.dp-fav[aria-pressed=true] {color:var(--accent);background:var(--tint)}
-.dpet-settings [data-catalog-skin] {padding-inline:10px;overflow-wrap:anywhere}
-.dpet-settings .dp-cards:has([data-catalog-skin]) {grid-template-columns:repeat(auto-fill,minmax(min(155px,100%),1fr))}
-.dpet-settings summary {cursor:pointer}
-.dpet-settings [hidden] {display:none!important}
-.dpet-settings textarea {font:inherit;resize:vertical;max-width:100%;min-width:0}
-.dpet-settings .dp-detail {display:grid;gap:10px;min-width:0;padding:14px;border:1px solid var(--rule);border-radius:12px;font-size:13px}
-.dpet-settings .dp-detail>.dp-lines {margin:0}
-.dpet-settings .dp-detail>.dp-actions {margin:0}
-.dpet-settings .dp-bindings {margin:14px 0}
-.dpet-settings .dp-store-info {font-size:12px;overflow-wrap:anywhere}
-.dpet-settings .dp-store-info a {display:block;margin:5px 0}
-.dpet-settings .dp-submit {overflow-wrap:anywhere;font-size:13px}
-.dpet-settings .dp-submit .dp-actions {margin-bottom:10px}
-.dpet-settings .dp-submit .dp-consent {margin:10px 0}
-@container (max-width:410px){
-  .dpet-settings .dp-submit .dp-maker-meta {grid-template-columns:minmax(0,1fr)}
-}
-@container (max-width:410px){
-  .dpet-settings .dp-maker-grid {grid-template-columns:repeat(2,minmax(0,1fr))}
-}
-@container (max-width:473px) {
-  .dpet-settings .dp-cards {grid-template-columns:repeat(2,minmax(0,1fr))}
-  .dpet-settings .dp-panel {padding:0 11px}
-  .dpet-settings .dp-fields {gap:5px}
-  .dpet-settings .dp-field {flex-wrap:wrap;padding:6px;gap:2px}
-  .dpet-settings .dp-field span {width:100%}
-  .dpet-settings .dp-field input {text-align:left}
-  .dpet-settings .dp-tabs button {padding:4px 6px}
-}
-@media (prefers-reduced-motion:reduce) {.dpet-settings *,.dpet-settings *::before{transition:none!important}}
-@media (forced-colors:active) {.dpet-settings input[role="switch"]{appearance:auto;padding:0}.dpet-settings input[role="switch"]::before{display:none}}
-`;
-
   // src/client/preview.js
   function PosePreview({ skins, current, t }) {
     const [compare, setCompare] = React.useState(false);
@@ -3643,6 +4080,15 @@ var deskPet = (() => {
     const [selection, setSelection] = React.useState("");
     const [pose, setPose] = React.useState("idle-calm");
     const skin = skins.find((item) => item.id === selection) || skins.find((item) => item.id === current) || skins[0];
+    const [step, setStep] = React.useState(-1);
+    const sequence = skin?.motion?.sequences?.[pose];
+    const timeline = sequence ? ["start", "loop", "variants", "repeat", "end"].flatMap((k) => sequence[k] || []).filter((k) => skin.poses?.[k]) : [];
+    React.useEffect(() => setStep(-1), [skin?.id, pose, opened]);
+    React.useEffect(() => {
+      if (step < 0 || !sequence || !opened || paused || !window.setTimeout) return;
+      const timer = window.setTimeout(() => setStep(step + 1 < timeline.length ? step + 1 : -1), 1e3 / sequence.fps);
+      return () => window.clearTimeout(timer);
+    }, [step, sequence, opened, paused, timeline.length]);
     if (!skin) return null;
     const layerSkin = skin.kind !== "slime";
     const defined = (key) => !layerSkin || !!skin.poses?.[key]?.body;
@@ -3656,10 +4102,12 @@ var deskPet = (() => {
     const clip = skin.motion?.strips?.[actual];
     const frameIndex = frame?.skin === skin.id && frame.pose === pose && clip && frame.index < clip.frames ? frame.index : null;
     function scrub(index) {
+      setStep(-1);
       setFrame({ skin: skin.id, pose, index });
       setPaused(true);
     }
     function picture(key, size) {
+      const literal = size === 128 && timeline[step];
       const level = actions[key].level || "calm";
       return h(
         "div",
@@ -3672,7 +4120,7 @@ var deskPet = (() => {
           "data-pet": level,
           style: { width: size, height: size, position: "relative", flexShrink: 0 }
         },
-        h(layerSkin ? WhaleArt : PetArt, { level, pose: key, size, skin: skin.id, preview: true, frame: size === 128 ? frameIndex : null })
+        h(layerSkin ? WhaleArt : PetArt, { level, pose: literal || key, literal: !!literal, size, skin: skin.id, preview: true, frame: size === 128 ? frameIndex : null })
       );
     }
     const control = {
@@ -3685,14 +4133,14 @@ var deskPet = (() => {
       background: "var(--dsw-alias-bg-layer-1)",
       color: "inherit"
     };
-    const button = { minWidth: 0, maxWidth: "100%" };
-    const move = (step) => setPose(poseKeys[(poseKeys.indexOf(pose) + step + poseKeys.length) % poseKeys.length]);
+    const button2 = { minWidth: 0, maxWidth: "100%" };
+    const move = (step2) => setPose(poseKeys[(poseKeys.indexOf(pose) + step2 + poseKeys.length) % poseKeys.length]);
     return h(
       "div",
       { style: { fontSize: "13px" } },
       h("button", {
         type: "button",
-        style: button,
+        style: button2,
         "data-action": "preview-toggle",
         "aria-expanded": opened,
         onClick: () => setOpened(!opened)
@@ -3718,7 +4166,7 @@ var deskPet = (() => {
           h(
             "div",
             { style: { display: "flex", alignItems: "center", gap: 6 } },
-            h("button", { type: "button", style: button, "aria-label": t("preview.prev"), onClick: () => move(-1) }, "‹"),
+            h("button", { type: "button", style: button2, "aria-label": t("preview.prev"), onClick: () => move(-1) }, "‹"),
             h(
               "select",
               {
@@ -3730,11 +4178,16 @@ var deskPet = (() => {
               },
               poseKeys.map((key) => h("option", { key, value: key }, t("pose." + key)))
             ),
-            h("button", { type: "button", style: button, "aria-label": t("preview.next"), onClick: () => move(1) }, "›")
+            h("button", { type: "button", style: button2, "aria-label": t("preview.next"), onClick: () => move(1) }, "›")
           ),
           h("span", { role: "status" }, poseKeys.indexOf(pose) + 1 + " / " + poseKeys.length + " · " + pose),
           h("span", { "data-action": "trigger-hint" }, t("trigger." + pose)),
           actual && actual !== pose && actual === skin.motion?.bindings?.[pose] && h("span", null, t("bind.show") + " · " + t("pose." + actual)),
+          timeline.length > 0 && h("button", { type: "button", "data-action": "preview-sequence", onClick: () => {
+            setPaused(false);
+            setFrame(null);
+            setStep(step < 0 ? 0 : -1);
+          } }, t("seq.title") + " · " + (step < 0 ? t("preview.play") : "■ " + (step + 1) + " / " + timeline.length)),
           clip && h(
             "label",
             { className: "dp-size" },
@@ -3760,7 +4213,7 @@ var deskPet = (() => {
             { style: { display: "flex", flexWrap: "wrap", gap: 5 } },
             h("button", {
               type: "button",
-              style: button,
+              style: button2,
               "data-action": "preview-pause",
               "aria-pressed": paused,
               onClick: () => {
@@ -3770,7 +4223,7 @@ var deskPet = (() => {
             }, t(paused ? "preview.play" : "preview.pause")),
             h("button", {
               type: "button",
-              style: button,
+              style: button2,
               "data-action": "preview-all",
               "aria-expanded": compare,
               onClick: () => setCompare(!compare)
@@ -3798,7 +4251,7 @@ var deskPet = (() => {
                   title: t("trigger." + key),
                   onClick: () => setPose(key),
                   style: {
-                    ...button,
+                    ...button2,
                     padding: 4,
                     display: "flex",
                     alignItems: "center",
@@ -4197,6 +4650,8 @@ var deskPet = (() => {
       return h("span", { style: Object.assign({}, SECONDARY, { lineHeight: "88px" }) }, props.unavailable);
     }
     return h("img", {
+      loading: "lazy",
+      decoding: "async",
       src: props.src,
       alt: "",
       style: SKIN_THUMB,
@@ -4220,6 +4675,8 @@ var deskPet = (() => {
     const settings = useSnapshot().settings;
     const favorites = settings.favorites;
     const [category, setCategory] = React.useState("category");
+    const [author, setAuthor] = React.useState("");
+    const [roll, setRoll] = React.useState(false);
     const [sheet, setSheet] = React.useState("");
     const [tag, setTag] = React.useState("");
     const [order, setOrder] = React.useState("featured");
@@ -4227,6 +4684,7 @@ var deskPet = (() => {
     const byId = new Map(installed.map((skin) => [skin.id, skin]));
     const updates = catalog.filter((item) => item.update && byId.has(item.id));
     const visible = catalog.filter((item) => {
+      if (author && item.github !== author) return false;
       if (filter === "updates" && !updates.includes(item)) return false;
       if (filter === "available" && byId.has(item.id)) return false;
       if (filter === "favorites" && !favorites.includes(item.id)) return false;
@@ -4257,7 +4715,7 @@ var deskPet = (() => {
         notice[1](t(okKey));
       }).catch(function(error) {
         var message = String(error.message || error);
-        notice[1](t("skin.error") + " · " + importError(message, t));
+        notice[1](message === "Cancelled" ? t("v.cancelled") : t("skin.error") + " · " + importError(message, t));
       });
     }
     function preview(skin, src) {
@@ -4288,7 +4746,7 @@ var deskPet = (() => {
           const removable = active && skin2.builtin === false;
           const name = skinText(skin2.name) || skin2.id;
           const version = !skin2.builtin && skin2.version ? " · v" + skin2.version : "";
-          const question = t("skin.removePrompt", { name });
+          const question = t("skin.removePrompt", { name }) + (skin2.backupVersion ? " " + t("v.eraseBackup") : "");
           if (removable && removing === skin2) {
             return h(
               "div",
@@ -4371,8 +4829,15 @@ var deskPet = (() => {
         skin && h(
           "section",
           { className: "dp-detail" },
-          h("strong", null, skinText(skin.name) || skin.id),
-          skin.motion && (skin.motion.bindings || skin.motion.pastimes) && h(
+          h(
+            "div",
+            { className: "dp-head" },
+            h("strong", null, (skinText(skin.name) || skin.id) + (skin.version ? " · v" + skin.version : "")),
+            skin.github && link("https://github.com/" + skin.github, t("skin.author", { author: skin.author || skin.github }))
+          ),
+          h("span", { className: "dp-note" }, skinText(skin.description)),
+          skin.minPluginVersion && h("span", { className: "dp-note" }, "DSH Desk Pet ≥ " + skin.minPluginVersion),
+          skin.motion && (skin.motion.bindings || skin.motion.pastimes || skin.motion.sequences) && h(
             "label",
             { className: "dp-toggle" },
             t("bind.useDefault"),
@@ -4384,7 +4849,8 @@ var deskPet = (() => {
               onChange: (e) => writeSettings({ defaultActions: { ...settings.defaultActions, [skin.id]: e.target.checked } })
             })
           ),
-          h(PosePreview, { current: props.current, t, skins: installed.map((skin2) => ({ ...skin2, label: skinText(skin2.name) })) }),
+          h(PosePreview, { key: "preview-" + props.current, current: props.current, t, skins: installed.map((skin2) => ({ ...skin2, label: skinText(skin2.name) })) }),
+          h(Manager, { key: "manage-" + skin.id, skin, t, busy, run }),
           skin && h(LineEditor, { key: skin.id, skin, name: skinText(skin.name) || skin.id, settings, t, tools: props.tools }),
           local && h(PersonalExport, { key: "export-" + skin.id, skin, t, settings }),
           local && h(
@@ -4400,6 +4866,16 @@ var deskPet = (() => {
       return h(
         "div",
         { style: STACK },
+        snapshot.job && h(
+          "div",
+          { className: "dp-head" },
+          h("progress", { value: snapshot.progress?.done, max: snapshot.progress?.total || 1 }),
+          snapshot.progress && snapshot.progress.done + " / " + snapshot.progress.total,
+          h("button", { type: "button", disabled: snapshot.progress?.committing, onClick: () => window.fetch(snapshot.job, { method: "POST" }).catch(() => {
+          }) }, t("sub.cancel"))
+        ),
+        snapshot.retry && action(t("v.retry") + " · " + snapshot.retry.id, "retry-download", () => run(downloadSkin(snapshot.retry.id, snapshot.retry.activate), "skin.downloaded", snapshot.retry.activate)),
+        author && h("div", { className: "dp-head" }, link("https://github.com/" + author, "@" + author), action(t("skin.reset"), "clear-author", () => setAuthor(""))),
         snapshot.offline ? h("span", { style: SECONDARY }, t("skin.cached")) : null,
         h(
           "div",
@@ -4447,6 +4923,7 @@ var deskPet = (() => {
             setCategory("category");
           })
         ),
+        sheet && visible.find((s) => s.id === sheet)?.animatedPreview && h("button", { type: "button", onClick: () => setRoll(!roll) }, t(roll ? "preview.pause" : "preview.play")),
         sheet && visible.some((s) => s.id === sheet) && h(
           "section",
           { className: "dp-detail" },
@@ -4460,7 +4937,7 @@ var deskPet = (() => {
             style: { width: "100%", height: "auto", borderRadius: 8 },
             alt: t("preview.all"),
             referrerPolicy: "no-referrer",
-            src: "https://raw.githubusercontent.com/caticat/dsh-desk-pet-skins/main/previews/" + sheet + "-16.png"
+            src: "https://raw.githubusercontent.com/caticat/dsh-desk-pet-skins/main/previews/" + sheet + (roll ? "-poses.gif" : "-16.png")
           }),
           link("https://github.com/caticat/dsh-desk-pet-skins/blob/main/previews/" + sheet + "-16.png", t("skin.sheet"))
         ),
@@ -4485,28 +4962,43 @@ var deskPet = (() => {
             }, favorites.includes(item.id) ? "★" : "☆"),
             preview(item, mountPath(item.preview)),
             h("span", { style: nameStyle }, skinText(item.name)),
-            item.github && link("https://github.com/" + item.github, t("skin.author", { author: item.author || item.github })),
+            item.github && h(
+              "button",
+              { type: "button", "data-action": "view-author", onClick: () => {
+                setAuthor(item.github);
+                setQuery("");
+                setTag("");
+                setCategory("category");
+                setFilter("all");
+              } },
+              t("skin.author", { author: item.author || item.github })
+            ),
             h(
               "details",
               { className: "dp-store-info" },
               h("summary", null, t("skin.more")),
               h("span", { className: "dp-note" }, skinText(item.description)),
+              item.minPluginVersion && h("span", { className: "dp-note" }, "≥ v" + item.minPluginVersion),
               !!item.poseCount && h("span", { className: "dp-note" }, t("skin.count", item)),
               h("button", {
                 type: "button",
                 "data-action": "view-sheet",
                 "aria-pressed": sheet === item.id,
-                onClick: () => setSheet(sheet === item.id ? "" : item.id)
+                onClick: () => {
+                  setRoll(false);
+                  setSheet(sheet === item.id ? "" : item.id);
+                }
               }, t(sheet === item.id ? "preview.close" : "preview.all")),
               item.tags?.length > 0 && h("span", { className: "dp-tags" }, item.tags.map((tag2) => "#" + tag2).join(" ")),
               item.license && link("https://github.com/caticat/dsh-desk-pet-skins/tree/" + (item.revision || "main") + "/" + item.id, item.license)
             ),
+            exists?.fromStore && !updating && !item.incompatible && item.version === exists.version && action(t("v.reinstall"), "reinstall", () => run(downloadSkin(item.id, false), "v.done"), item.id),
             item.version ? h(
               "span",
               { style: SECONDARY },
               (updating && exists.version && !item.repair ? "v" + exists.version + " → " : "") + "v" + item.version
             ) : null,
-            exists && !updating ? h("span", { style: SECONDARY }, t(!exists.fromStore ? "skin.idConflict" : exists.version === item.version ? "skin.current" : "skin.installed")) : action(
+            item.incompatible ? h("span", null, t("v.incompatible")) : exists && !updating ? h("span", { style: SECONDARY }, t(!exists.fromStore ? "skin.idConflict" : exists.version === item.version ? "skin.current" : "skin.installed")) : action(
               snapshot.busy === item.id ? t("skin.downloading") : t(!updating ? "skin.download" : item.repair ? "skin.repair" : "skin.update"),
               "download-skin",
               function() {
@@ -4616,6 +5108,10 @@ var deskPet = (() => {
           t("skin." + key) + (key === "store" && updates.length ? " (" + updates.length + ")" : "")
         ))
       ),
+      settings.updateAlerts && tab[0] === "installed" && updates.length > 0 && action(t("v.new") + " · " + updates.length, "show-updates", () => {
+        setFilter("updates");
+        show("store", false);
+      }),
       tab[0] !== "preferences" && h(
         "div",
         { className: "dp-head" },
@@ -4680,7 +5176,7 @@ var deskPet = (() => {
         writeSettings({ thresholds: normalizeThresholds(next) });
       }
       const settings = snapshot.settings;
-      function button(action, label, onClick) {
+      function button2(action, label, onClick) {
         return h("button", { type: "button", "data-action": action, onClick }, t(label));
       }
       function toggle(key, label = key + ".label", hint = key + ".hint", extra = null) {
@@ -4727,7 +5223,7 @@ var deskPet = (() => {
       const tools = behavior(settings, "chatter") && h(
         "div",
         { className: "dp-actions", role: "status" },
-        button("test-speech", "chatter.test", testSpeech),
+        button2("test-speech", "chatter.test", testSpeech),
         h(Speech, { inline: true, skin: currentSkin, sample: snapshot.speechTest })
       );
       const { full, anxious, critical } = thresholds;
@@ -4735,6 +5231,7 @@ var deskPet = (() => {
         "div",
         { className: "dpet-settings" },
         h("style", null, settingsCSS),
+        snapshot.hide && button2("show-pet", "v.show", () => store.put({ hide: null })),
         h(SkinPicker, { t, tab, tools, current: normalizeSkin(settings.skin) }),
         tab[0] === "preferences" && h(
           "div",
@@ -4769,7 +5266,7 @@ var deskPet = (() => {
                 "div",
                 { className: "dp-head" },
                 h("span", { className: "dp-caption" }, t("thresholds.label")),
-                button("reset-thresholds", "thresholds.reset", () => writeSettings({ thresholds: DEFAULT_THRESHOLDS }))
+                button2("reset-thresholds", "thresholds.reset", () => writeSettings({ thresholds: DEFAULT_THRESHOLDS }))
               ),
               h("div", { className: "dp-fields" }, ["full", "anxious", "critical"].map((field, i) => h(
                 "label",
@@ -4827,15 +5324,22 @@ var deskPet = (() => {
             ),
             ...Object.keys(behaviorDefaults).filter((key) => key === "basicMode" || !settings.basicMode).map((key) => toggle(key))
           ),
+          h(
+            "details",
+            { className: "dp-maker" },
+            h("summary", null, t("v.advanced")),
+            ...["focusMode", "routines", "dayCycle", "quickMenu", "updateAlerts"].map((key) => toggle(key))
+          ),
+          h(Maintenance, { t }),
           group(
             "placement",
-            button("reset-position", "position.reset", () => writeSettings({ x: null, y: null })),
+            button2("reset-position", "position.reset", () => writeSettings({ x: null, y: null })),
             toggle("passThrough"),
             toggle("snapToSurface")
           ),
           group(
             "notifications",
-            settings.notifyOnComplete && button(
+            settings.notifyOnComplete && button2(
               "test-notify",
               "notify.test",
               () => sendTestNotification(t, setNotifyMsg)
@@ -4856,6 +5360,56 @@ var deskPet = (() => {
   // src/client/locale.js
   var NS = "dsh-desk-pet";
   var EN = {
+    "v.eraseBackup": "This also removes the previous version.",
+    "maker.missingFrame": "Restore removed artwork or remove its frames from the timeline.",
+    "v.temporary": "Applied for this session only. Storage unavailable.",
+    "v.manage": "Manage versions and copies",
+    "v.manageHint": "One previous version is kept on replacement. Deletion removes it. Local ZIP updates must use this ID.",
+    "v.copyId": "New local ID",
+    "v.copy": "Create local copy",
+    "v.rollback": "Roll back",
+    "v.replace": "Replace from ZIP",
+    "v.confirm": "Confirm",
+    "v.done": "Saved",
+    "v.show": "Show pet now",
+    "v.tools": "Settings backup and diagnostics",
+    "v.private": "Includes personal lines and preferences. Store privately. Images and drafts are excluded. Restore replaces settings.",
+    "v.backup": "Export settings",
+    "v.restore": "Restore settings",
+    "v.badBackup": "Invalid or unsupported backup",
+    "v.diagnostics": "Local diagnostics",
+    "v.retry": "Retry",
+    "v.reinstall": "Reinstall",
+    "v.incompatible": "Requires a newer plugin",
+    "v.cancelled": "Download cancelled",
+    "v.advanced": "More interactions and updates",
+    "v.hide10": "Hide for 10 minutes",
+    "v.hide30": "Hide for 30 minutes",
+    "v.session": "Hide until session changes",
+    "v.pause": "Pause interactions",
+    "v.resume": "Resume interactions",
+    "focusMode.label": "Focus mode",
+    "focusMode.hint": "Pause speech, idle activities and pointer reactions.",
+    "routines.label": "Action sequences",
+    "routines.hint": "Play skin timelines, variants and repeat reactions.",
+    "dayCycle.label": "Time of day",
+    "dayCycle.hint": "Local time influences greetings and idle activities.",
+    "quickMenu.label": "Pet context menu",
+    "quickMenu.hint": "Right-click the pet to resize, hide or switch.",
+    "updateAlerts.label": "Check skin updates",
+    "updateAlerts.hint": "Refresh the GitHub catalog at startup and every six hours while visible. Downloads remain manual.",
+    "seq.title": "Animation timeline",
+    "seq.start": "Start",
+    "seq.loop": "Loop",
+    "seq.end": "End",
+    "seq.repeat": "Repeated pats",
+    "seq.variants": "Random alternatives",
+    "seq.clear": "Clear stage",
+    "seq.add": "Add an uploaded pose",
+    "seq.hint": "Select an event and stage. Add up to 24 poses per stage. A loop takes priority over random alternatives. The preview plays the current list in order.",
+    "v.warn": "Check scale, alignment or transparency",
+    "v.close": "Close",
+    "v.new": "Skin updates available",
     "draft.loading": "Loading draft…",
     "draft.saved": "Draft saved in this browser",
     "draft.error": "Local storage unavailable. Export before leaving.",
@@ -5119,6 +5673,56 @@ var deskPet = (() => {
     "section.title": "Desk Pet"
   };
   var ZH = {
+    "v.eraseBackup": "上一版备份也将删除。",
+    "maker.missingFrame": "动画时间轴引用了已移除的图片，请补回图片或删除对应帧。",
+    "v.temporary": "存储不可用，设置仅本次生效。",
+    "v.manage": "版本与副本管理",
+    "v.manageHint": "替换时保留上一版，删除皮肤时一并移除。更新本地 ZIP 须使用当前 ID。",
+    "v.copyId": "副本 ID",
+    "v.copy": "创建本地副本",
+    "v.rollback": "恢复上一版",
+    "v.replace": "从 ZIP 替换",
+    "v.confirm": "确认操作",
+    "v.done": "已保存",
+    "v.show": "立即显示桌宠",
+    "v.tools": "设置备份与诊断",
+    "v.private": "包含个人台词和偏好，请妥善保存。图片和草稿不包含在内。恢复将替换当前设置。",
+    "v.backup": "导出设置",
+    "v.restore": "恢复设置",
+    "v.badBackup": "备份无效或版本不支持",
+    "v.diagnostics": "本机诊断",
+    "v.retry": "重试",
+    "v.reinstall": "重新下载",
+    "v.incompatible": "需要更新插件",
+    "v.cancelled": "下载已取消",
+    "v.advanced": "更多互动与更新",
+    "v.hide10": "隐藏 10 分钟",
+    "v.hide30": "隐藏 30 分钟",
+    "v.session": "隐藏至切换会话",
+    "v.pause": "暂停互动",
+    "v.resume": "恢复互动",
+    "focusMode.label": "专注模式",
+    "focusMode.hint": "暂停气泡、空闲活动和鼠标回应。",
+    "routines.label": "动作序列",
+    "routines.hint": "播放皮肤的分段动作、随机姿态和连续摸头反应。",
+    "dayCycle.label": "时间感知",
+    "dayCycle.hint": "根据本地时间调整问候和空闲活动。",
+    "quickMenu.label": "右键菜单",
+    "quickMenu.hint": "右键桌宠可调整大小、隐藏或切换角色。",
+    "updateAlerts.label": "皮肤更新提醒",
+    "updateAlerts.hint": "启动时及前台每 6 小时刷新 GitHub 目录。仅提示更新，下载仍需手动操作。",
+    "seq.title": "动画时间轴",
+    "seq.start": "开始",
+    "seq.loop": "循环",
+    "seq.end": "结束",
+    "seq.repeat": "连续摸头",
+    "seq.variants": "随机候选",
+    "seq.clear": "清空当前阶段",
+    "seq.add": "添加已上传的姿态",
+    "seq.hint": "选择事件和阶段，每段最多 24 帧。设置循环后优先于随机候选。预览按顺序演示当前列表。",
+    "v.warn": "请检查大小、位置或透明边距",
+    "v.close": "关闭",
+    "v.new": "有可用皮肤更新",
     "draft.loading": "正在恢复草稿…",
     "draft.saved": "草稿已保存在当前浏览器",
     "draft.error": "草稿无法保存，请在离开前导出。",
@@ -5511,6 +6115,7 @@ var deskPet = (() => {
       var i18n = makeTranslator(ctx);
       var t = i18n.t;
       services.language = i18n.language;
+      services.t = t;
       function own(label, run) {
         if (typeof ctx.effect === "function") {
           ctx.effect(run, label);
@@ -5518,6 +6123,14 @@ var deskPet = (() => {
         }
         run();
       }
+      own("pet: update reminders", () => {
+        const check = () => {
+          if (store.get().settings.updateAlerts && !document.hidden && !skinState.busy && !skinState.refreshing) loadSkins("?refresh=1");
+        };
+        if (!window.setInterval) return;
+        const id = window.setInterval(check, 6 * 36e5);
+        return () => window.clearInterval(id);
+      });
       own("pet: diagnostics", function() {
         var handle = {
           anchorTrace: function() {
@@ -5569,6 +6182,7 @@ var deskPet = (() => {
         });
       });
       var Settings = makeSettingsSection(t, i18n.subscribe);
+      services.Panel = Settings;
       own("pet: settings", function() {
         return ctx.slots.inject("settings.section", function() {
           return ctx.slots.register(
@@ -5588,7 +6202,7 @@ var deskPet = (() => {
         return startNotifyPoller(t);
       });
       try {
-        loadSkins();
+        loadSkins(store.get().settings.updateAlerts ? "?refresh=1" : "");
       } catch (error) {
       }
       if (typeof ctx.inject === "function") {

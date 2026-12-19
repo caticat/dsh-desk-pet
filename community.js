@@ -25,6 +25,8 @@ export function metadata(m) {
   for (const key of ['poseCount','stripCount']) {
     if (Number.isInteger(m[key]) && m[key]>=0 && m[key]<=16) result[key]=m[key]
   }
+  if (typeof m.minPluginVersion === 'string' && semver.valid(m.minPluginVersion)) result.minPluginVersion=m.minPluginVersion
+  if (m.animatedPreview===true)result.animatedPreview=true
   result.updated = Number.isSafeInteger(m.updated) ? m.updated : 0
   return result
 }
@@ -57,6 +59,9 @@ export async function prepareSubmission(input, source) {
   requireValue(info.github && info.author && info.license && info.tags.length === input.tags?.length &&
     info.category === input.category && input.rightsConfirmed === true &&
     ['zh','en'].every(lang => safe(name?.[lang],48) && safe(description?.[lang],160)))
+  const motion = normalizeMotion(raw.motion)
+  const minimum = raw.minPluginVersion ?? (motion.sequences?'2.0.0':'1.5.0')
+  requireValue(typeof minimum==='string' && /^\d+\.\d+\.\d+$/.test(minimum) && semver.valid(minimum) && (!motion.sequences || semver.gte(minimum,'2.0.0')))
   const { files, strips } = skinPlan(raw)
   const paths = new Map()
   const entries = []
@@ -80,9 +85,10 @@ export async function prepareSubmission(input, source) {
   const manifest = { id, version, name: { zh:name.zh, en:name.en },
     description: { zh:description.zh, en:description.en }, author:info.author, github:info.github,
     category:info.category, tags:info.tags, license:info.license, rightsConfirmed:true,
+    minPluginVersion: minimum,
     renderer:'layers', preview:paths.get(raw.preview) || poses['idle-calm'].body,
     overhang: Number.isFinite(raw.overhang) ? raw.overhang : 0,
-    motion:normalizeMotion(raw.motion), speech:normalizeSpeech(input.speech ?? raw.speech), poses }
+    motion, speech:normalizeSpeech(input.speech ?? raw.speech), poses }
   entries.unshift([id + '/manifest.json',Buffer.from(JSON.stringify(manifest,null,2)+'\n')])
   requireValue(entries[0][1].length <= 65536 && total + entries[0][1].length <= MAX_SKIN_BYTES,'size')
   return { manifest, entries, update:input.update === true }

@@ -48,7 +48,7 @@ export function cueFor(pose, sessionId) {
   return { sessionId, pose, until: nowMs() + duration }
 }
 
-export function usePetPose(snapshot, dragging, ref) {
+export function usePetPose(snapshot, dragging, ref,inactive) {
   var session = snapshot.sessionId
   var level = snapshot.level || 'calm'
   var mode = snapshot.activity || 'idle'
@@ -133,7 +133,7 @@ export function usePetPose(snapshot, dragging, ref) {
   }, [canNap, session, delay])
 
   const stream = inWork && held[0]?.session === session ? held[0].pose : desired
-  const pastime = usePastime(skin, idle && !liveCue && !sleeping[0] && level === 'calm' &&
+  const pastime = usePastime(skin, !inactive && idle && !liveCue && !sleeping[0] && level === 'calm' &&
     behavior(snapshot.settings, 'autonomous') && !prefersReducedMotion(), session, ref, accent, behavior(snapshot.settings, 'animations'))
   const pose = priorityPose(
     dragging && 'grabbed',

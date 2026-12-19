@@ -1,3 +1,6 @@
+import { useSequence } from './sequence.js'
+import { Quick, useVisibility } from './controls.js'
+import { settingsCSS } from './settings-style.js'
 import { Speech } from './personality.js'
 import { React, h, services } from './runtime.js'
 import { composerAnchor } from './anchor.js'
@@ -58,6 +61,8 @@ function evictStalePets() {
 export function PetLayer() {
   useSkins()
   var snapshot = useSnapshot()
+  const inactive = useVisibility(snapshot)
+  const [point,setPoint] = React.useState(null)
 
   var petRef = React.useRef(null)
   // Claim the overlay for this module instance, then evict any pet node left
@@ -375,7 +380,7 @@ export function PetLayer() {
   // While mouse-through is on and nothing reveals it, the pet fades out
   // completely rather than shrinking: a small shrinking blob read as a
   // glitch. It stays click-through either way.
-  var hidden = passThrough && hovered && !ctrlDown && !dragging
+  var hidden = !!snapshot.hide || passThrough && hovered && !ctrlDown && !dragging
   var interactive = !hidden && (passThrough ? ctrlDown || dragging : true)
 
   function onPointerDown(event) {
@@ -514,7 +519,10 @@ export function PetLayer() {
     bumpDrag(function (value) { return value + 1 })
 
     if (!drag.moved && event.type !== 'pointercancel') {
-      store.put({ reaction: cueFor('petted', store.get().sessionId) })
+      const state=store.get()
+      const reaction=cueFor('petted',state.sessionId)
+      reaction.repeat=state.reaction?.pose==='petted' && state.reaction.sessionId===state.sessionId && state.reaction.until>nowMs()
+      store.put({reaction})
       return
     }
 
@@ -529,13 +537,14 @@ export function PetLayer() {
   }
 
   var level = snapshot.level || 'calm'
-  const { pose, pastime } = usePetPose(snapshot, dragging && dragRef.current.moved, petRef)
+  const { pose, pastime } = usePetPose(snapshot, dragging && dragRef.current.moved, petRef,inactive)
+  const frame = useSequence(skinMeta(skin),pose,snapshot,animated && !inactive && !prefersReducedMotion())
   const previousPose = React.useRef(null)
   React.useEffect(() => {
     const old = previousPose.current
     previousPose.current = pose
     const node = petRef.current?.firstElementChild
-    if (!animated) {
+    if (!animated || inactive) {
       for (const animation of node?.getAnimations?.() || []) animation.cancel()
       return
     }
@@ -547,7 +556,7 @@ export function PetLayer() {
       { scale: '1', transformOrigin: '50% 94%' },
     ], { duration: 235, easing: 'ease-out' })
     return () => animation?.cancel()
-  }, [pose, dragging, animated])
+  }, [pose, dragging, animated,inactive])
 
   if (position) {
     var petCenterX = position.x + size / 2
@@ -569,7 +578,7 @@ export function PetLayer() {
   return h(
     'div',
     { style: { position: 'fixed', left: 0, top: 0, width: 0, height: 0, overflow: 'visible', pointerEvents: 'none', zIndex: 60 } },
-    h('style', { key: 'css' }, CSS),
+    h('style', { key: 'css' }, CSS + (point?settingsCSS:'')),
     h(
       'div',
       {
@@ -581,6 +590,7 @@ export function PetLayer() {
         'data-pet-skin': skin,
         'data-pet-skin-kind': skinKind,
         'data-pet-pose': pose,
+        'data-pet-frame': frame || pose,
         'data-pet-flipped': flipped ? 'true' : 'false',
         'data-pet-animated': animated ? 'true' : 'false',
         'data-pet-attentive': attentive && !pastime && !dragging && pose === 'idle-calm' ? 'true' : 'false',
@@ -602,6 +612,13 @@ export function PetLayer() {
           cursor: dragging ? 'grabbing' : 'grab',
           visibility: position ? 'visible' : 'hidden',
           opacity: hidden ? 0 : 1,
+        },
+        'data-pet-paused':inactive?'true':'false',
+        onContextMenu:event=>{
+          if(!snapshot.settings.quickMenu || !interactive)return
+          event.preventDefault()
+          event.stopPropagation()
+          setPoint({x:event.clientX,y:event.clientY})
         },
         onPointerDown: onPointerDown,
         onPointerMove: onPointerMove,
@@ -632,9 +649,9 @@ export function PetLayer() {
                   transition: 'transform 160ms ease-out',
                 },
               },
-              h(WhaleArt, { pose: pose, level: level, size: size, skin: skin })
+              h(WhaleArt, { pose: frame || pose, literal:!!frame, level: level, size: size, skin: skin })
             )
-          : h(PetArt, { level: level, size: size, pose: pose })
+          : h(PetArt, { level: level, size: size, pose: frame || pose })
       ),
       position && behavior(snapshot.settings, 'chatter') && h(Speech, {
         key: skin + ':' + snapshot.sessionId, skin: skinMeta(skin), sample: snapshot.speechTest,
@@ -642,6 +659,7 @@ export function PetLayer() {
         idle: !!pastime, token: snapshot.reaction, dragging, running: snapshot.running,
         x: position.x, y: position.y, size,
       })
-    )
+    ),
+    point && h(Quick,{point,close:()=>setPoint(null)})
   )
 }

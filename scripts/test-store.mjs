@@ -36,6 +36,7 @@ async function call(route, body, type = 'application/json', expected = 200) {
     type = form.headers.get('content-type')
     body = Buffer.from(await form.arrayBuffer())
   }
+  if(typeof body==='string') body=Buffer.from(body)
   const req = Readable.from(body ? [body] : [])
   Object.assign(req, { url: '/dsh-desk-pet/skins' + route, headers: { 'content-type': type }, method: body ? 'POST' : 'GET' })
   let status, data
@@ -85,8 +86,21 @@ try {
   assert.equal(template.id, 'my-pet')
   assert.equal(Object.keys(template.poses).length,16)
   assert.equal(template.motion.bindings.compacting,'reading')
+  assert.deepEqual(template.motion.sequences.reading.start,['thinking'])
+  assert.equal(template.minPluginVersion,'2.0.0')
   assert.equal(template.speech.zh.hello.length,3)
   assert.equal(template.motion.strips.reading.frames,16)
+  const manage=(action,id,copyId,status=200)=>call('/manage',JSON.stringify({action,id,copyId}),'application/json',status)
+  assert.equal((await manage('copy','whale','whale-copy')).skin.fromStore,false)
+  await manage('copy','whale','whale-copy',400)
+  await manage('copy','slime','slime-copy',400)
+  await manage('rollback','missing',null,400)
+  await folder({...local,id:'future',minPluginVersion:'3.0.0'},400)
+  await call('/import?replace=other',sample,'application/zip',400)
+  const replacement = await makeSkinPack({...draft,id:'my-pet',zh:'第二版'})
+  await call('/import?replace=my-pet',Buffer.from(await replacement.arrayBuffer()),'application/zip')
+  assert.notEqual((await manage('rollback','my-pet')).skin.name.zh,'第二版')
+  assert.equal((await manage('rollback','my-pet')).skin.name.zh,'第二版')
   assert.equal((await folder(local)).skin.fromStore, false)
   await folder(local, 400)
   const custom = await folder({ ...local, id: 'timed', motion: {
@@ -153,6 +167,25 @@ try {
   assert.equal((await call('')).skins.find(s => s.id === 'test-store').version, '1.0.0')
   invalid = false
   assert.equal((await download()).skin.version, '2.0.0')
+  assert.equal((await call('')).skins.find(s=>s.id==='test-store').backupVersion,'1.0.0')
+  assert.equal((await manage('rollback','test-store')).skin.version,'1.0.0')
+  assert.equal((await manage('rollback','test-store')).skin.version,'2.0.0')
+  const priorFetch=globalThis.fetch
+  let started
+  const pending = new Promise(r=>{started=r})
+  globalThis.fetch=(url,options)=>url.endsWith('/book.png')?new Promise((_,reject)=>{
+    started()
+    options.signal.addEventListener('abort',()=>reject(Error('cancelled')))
+  }):priorFetch(url,options)
+  const task=call('/download',JSON.stringify({id:'test-store',key:'testing-123'}),'application/json',502)
+  await pending
+  const progress=await call('/progress?key=testing-123')
+  assert.equal(progress.done,1)
+  assert.equal(progress.total,2)
+  await call('/progress?key=testing-123','{}')
+  assert.equal((await task).error,'Cancelled')
+  assert.equal((await call('')).skins.find(s=>s.id==='test-store').version,'2.0.0')
+  globalThis.fetch=priorFetch
   version = '1.9.9'
   assert.equal((await call('?refresh=1')).catalog[0].update, false)
   assert.match((await download(502)).error, /downgrade/)
