@@ -27,6 +27,10 @@ Open **Settings → Desk Pet** and choose the **Settings** tab for display, beha
 
 **Open pet chat** from the right-click menu or the selected skin under **Installed**. The first click creates or reuses the **宠物** project at `~/DSH Desk Pet/宠物` on the host. Each skin ID gets a separate native DSH session named after the pet. Manual title edits are preserved. Older chats outside the project remain in DSH history. Reopening it resumes that conversation. Changing skins alone leaves the current chat open. Open the selected pet’s chat before sending a message through DSH. The plugin does not send messages automatically or copy the previous conversation.
 
+**Local preferences** are kept per skin ID. Idle personality, actions and phrases save automatically. Save persona edits explicitly. Normal edits never modify the skin pack or GitHub repository. Personal phrases are only submitted when you explicitly include them.
+
+Under **Installed**, select a pet and confirm **Reset this pet**. Idle behavior, actions and both languages’ phrases follow the installed skin again. Drafts and author prompt approval are cleared. All linked chats for this pet on this DSH host return to the plugin persona. Messages, favorites, global preferences and other pets are retained.
+
 Press Ctrl + Enter (⌘ + Enter on Mac) to save. **Discard edits** restores the last save. Unsaved drafts stay in the current window when switching pets. Reloading clears them. Only saved prompts reach the model.
 
 **Chat and persona** lets you set a name, how the pet addresses you, and a personality prompt. Save to apply it on the next message in the bound session. Idle behavior and bubble presets remain independent. The sessions share the DSH model configuration, tool permissions and project directory. Persona preferences are stored in the browser and under `~/.dsh/desk-pet-chats/` on the host. They are sent to the selected model in pet chats and excluded from settings backups and skin submissions. Keep secrets out of these fields. Removing a skin retains its old conversation and persona.

@@ -1,4 +1,4 @@
-import { PetChat, deletePet } from './pet-chat.js'
+import { PetChat, deletePet, resetPet } from './pet-chat.js'
 import { Manager, Maintenance } from './controls.js'
 import { Submission, Contributions, PersonalExport, categories, selector, link } from './community.js'
 import { SkinMaker } from './maker.js'
@@ -78,6 +78,30 @@ function SkinPreview(props) {
   })
 }
 
+function LocalPreferences({id,name,t,busy,onReset}) {
+  const [state,setState]=React.useState('')
+  const waiting=state==='local.wait'
+  async function confirm() {
+    if (waiting || busy) return
+    setState('local.wait')
+    try {
+      const saved=await resetPet(id,t)
+      onReset()
+      setState(saved?'local.done':'local.failed')
+    } catch { setState('local.failed') }
+  }
+  return h('div',{className:'dp-local'},
+    state==='confirm' || waiting ? h('div',null,
+      h('strong',null,t('local.ask',{name})),
+      h('div',{className:'dp-note'},t('local.scope')),
+      h('div',{className:'dp-actions'},
+        h('button',{type:'button','data-action':'cancel-reset-pet',disabled:waiting,onClick:()=>setState('')},t('skin.cancel')),
+        h('button',{type:'button','data-action':'confirm-reset-pet',disabled:waiting || busy,onClick:confirm},t(waiting?state:'local.confirm')))) :
+    h('div',{className:'dp-head'},
+      h('span',{className:'dp-note',role:'status'},t(state || 'local.hint')),
+      h('button',{type:'button','data-action':'reset-pet',disabled:busy,onClick:()=>setState('confirm')},t('local.reset'))))
+}
+
 function SkinPicker(props) {
   var t = props.t
   var snapshot = useSkins()
@@ -88,6 +112,7 @@ function SkinPicker(props) {
   var refresh = React.useState(0)
   var installed = snapshot.list || BUILTIN_SKINS
   var catalog = snapshot.catalog || []
+  const [resetVersion,setResetVersion]=React.useState(0)
   const [clearPersonal,setClearPersonal] = React.useState(false)
   const [removing, setRemoving] = React.useState(null)
   const [query, setQuery] = React.useState('')
@@ -242,8 +267,8 @@ function SkinPicker(props) {
       h('span',{className:'dp-note'},skinText(skin.description)),
       skin.minPluginVersion && h('span',{className:'dp-note'},'DSH Desk Pet ≥ '+skin.minPluginVersion)),
 
-      h(PetChat,{key:skin.id,skin:skin.id,t}),
-      h(PosePreview, { key:'preview-'+props.current, current: props.current, t, skins: installed.map(skin => ({ ...skin, label: skinText(skin.name) })),
+      h(PetChat,{key:'chat-'+skin.id,skin:skin.id,t,resetVersion}),
+      h(PosePreview, { key:'preview-'+props.current+resetVersion, current: props.current, t, skins: installed.map(skin => ({ ...skin, label: skinText(skin.name) })),
         profile:h('label', { className: 'dp-head dp-profile' },
         h('span', { className: 'dp-caption' }, t('profile.title')),
         h('select', { 'data-action': 'personality', style: { ...NUM_INPUT, width: 'auto', minHeight: 30 },
@@ -258,7 +283,8 @@ function SkinPicker(props) {
         h('span', { className: 'dp-note', style: { width: '100%' } },
           t('profile.hint', { range: idleRange(skin) }))),
       }),
-      h(LineEditor,{key:skin.id,skin,name:skinText(skin.name)||skin.id,settings,t,tools:props.tools}),
+      h(LineEditor,{key:'lines-'+skin.id+'-'+resetVersion,skin,name:skinText(skin.name)||skin.id,settings,t,tools:props.tools}),
+      h(LocalPreferences,{key:'local-'+skin.id,id:skin.id,name:skinText(skin.name)||skin.id,t,busy,onReset:()=>setResetVersion(n=>n+1)}),
       h(Manager,{key:'manage-'+skin.id,skin,t,busy,run}),
       local && h(PersonalExport,{key:'export-'+skin.id,skin,t,settings}),
       local && h('details',{key:'submit-'+skin.id},h('summary',null,t('sub.open')+' · '+skinText(skin.name)),

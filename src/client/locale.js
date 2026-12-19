@@ -3,6 +3,14 @@ import { actions } from '../../actions.js'
 var NS = 'dsh-desk-pet'
 
 var EN = {
+  'local.hint': "Personal changes stay local and never update the skin repository.",
+  'local.reset': "Reset this pet",
+  'local.ask': "Reset {name}?",
+  'local.scope': "Reset personality, actions, both languages’ phrases and all linked chat personas. Discard drafts and use the plugin’s default prompt. Keep chats, favorites and global settings.",
+  'local.confirm': "Reset pet",
+  'local.wait': "Resetting…",
+  'local.failed': "Reset incomplete. Check local storage and the DSH host, then retry.",
+  'local.done': "Pet defaults restored. Chat history kept.",
   'chat.pending': "Persona sync pending. Retry in Chat and persona.",
   'role.required': "Enter a character name",
   'role.pending': "Sync pending",
@@ -411,6 +419,14 @@ var EN = {
 }
 
 var ZH = {
+  'local.hint': "个人设置仅在本地生效，不会修改线上皮肤仓库。",
+  'local.reset': "恢复本宠物初始设置",
+  'local.ask': "恢复「{name}」的初始设置？",
+  'local.scope': "恢复性格、动作、中英台词和所有关联会话的人设，清除草稿并使用插件初始提示词。聊天记录、收藏和全局设置保留。",
+  'local.confirm': "确认恢复",
+  'local.wait': "正在恢复…",
+  'local.failed': "未能全部恢复，请检查本地存储和 DSH 主机后重试。",
+  'local.done': "已恢复初始设置，聊天记录已保留。",
   'chat.pending': "人设待同步，请到「对话与人设」重试。",
   'role.required': "请填写角色名",
   'role.pending': "待同步",

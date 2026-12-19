@@ -45,14 +45,33 @@ export function deletePet(skin,clear,remove) {
     await remove(skin,clear)
     drafts.delete(skin)
     forgetChat(skin)
-    if (!clear) return
-    window.localStorage.removeItem(roleKey(skin))
-    const settings=store.get().settings
-    const patch={favorites:settings.favorites.filter(id=>id!==skin)}
-    for (const key of ['lines','personalities','poseOverrides','defaultActions']) {
-      patch[key]=Object.fromEntries(Object.entries(settings[key]).filter(([id])=>id!==skin && !id.startsWith(skin+':')))
-    }
-    writeSettings(patch)
+    if (clear) clearLocal(skin,true)
+  })
+}
+
+function clearLocal(skin,removeFavorite=false) {
+  window.localStorage.removeItem(roleKey(skin))
+  drafts.delete(skin)
+  const settings=store.get().settings
+  const patch={}
+  if (removeFavorite) patch.favorites=settings.favorites.filter(id=>id!==skin)
+  for (const key of ['lines','personalities','poseOverrides','defaultActions']) {
+    patch[key]=Object.fromEntries(Object.entries(settings[key]).filter(([id])=>id!==skin && !id.startsWith(skin+':')))
+  }
+  return writeSettings(patch)
+}
+
+export function resetPet(skin,t) {
+  return serialized(async()=>{
+    if (store.get().settings.skin!==skin) throw Error()
+    const response=await window.fetch(routeBase()+'/pet-role/reset',{
+      method:'POST',headers:{'content-type':'application/json','x-dsh-desk-pet':'reset-role'},
+      body:JSON.stringify({skin,role:preset(skin,t)})
+    })
+    if (!response.ok || !(await response.json()).ok) throw Error()
+    const chat=readLinks().get(skin)
+    if (chat?.id) markSync(skin,chat.id,false)
+    return clearLocal(skin)
   })
 }
 
@@ -297,7 +316,7 @@ async function openChat(skin, token, origin,mode,target) {
   return true
 }
 
-export function PetChat({skin,t,close}) {
+export function PetChat({skin,t,close,resetVersion=0}) {
   const snapshot = useSnapshot()
   const [busy,setBusy] = React.useState(false)
   const [error,setError] = React.useState('')
@@ -367,5 +386,5 @@ export function PetChat({skin,t,close}) {
       h('button',{type:'button','data-action':'pet-chat',disabled:!!here || busy,onClick:()=>enter(),title:t(hint)},t(label)),
       (!close || error || other || volatileLinks || link?.needsSync) && h('span',{className:'dp-note',role:'status'},
         t(error || hint))),
-    !close && h(Persona,{key:'role-'+skin,skin,t,manage,link}))
+    !close && h(Persona,{key:'role-'+skin+'-'+resetVersion,skin,t,manage,link}))
 }

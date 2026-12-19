@@ -1760,14 +1760,32 @@ var deskPet = (() => {
       await remove(skin, clear);
       drafts.delete(skin);
       forgetChat(skin);
-      if (!clear) return;
-      window.localStorage.removeItem(roleKey(skin));
-      const settings = store.get().settings;
-      const patch = { favorites: settings.favorites.filter((id) => id !== skin) };
-      for (const key of ["lines", "personalities", "poseOverrides", "defaultActions"]) {
-        patch[key] = Object.fromEntries(Object.entries(settings[key]).filter(([id]) => id !== skin && !id.startsWith(skin + ":")));
-      }
-      writeSettings(patch);
+      if (clear) clearLocal(skin, true);
+    });
+  }
+  function clearLocal(skin, removeFavorite = false) {
+    window.localStorage.removeItem(roleKey(skin));
+    drafts.delete(skin);
+    const settings = store.get().settings;
+    const patch = {};
+    if (removeFavorite) patch.favorites = settings.favorites.filter((id) => id !== skin);
+    for (const key of ["lines", "personalities", "poseOverrides", "defaultActions"]) {
+      patch[key] = Object.fromEntries(Object.entries(settings[key]).filter(([id]) => id !== skin && !id.startsWith(skin + ":")));
+    }
+    return writeSettings(patch);
+  }
+  function resetPet(skin, t) {
+    return serialized(async () => {
+      if (store.get().settings.skin !== skin) throw Error();
+      const response = await window.fetch(routeBase() + "/pet-role/reset", {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-dsh-desk-pet": "reset-role" },
+        body: JSON.stringify({ skin, role: preset2(skin, t) })
+      });
+      if (!response.ok || !(await response.json()).ok) throw Error();
+      const chat = readLinks().get(skin);
+      if (chat?.id) markSync(skin, chat.id, false);
+      return clearLocal(skin);
     });
   }
   function forgetChat(skin) {
@@ -2060,7 +2078,7 @@ var deskPet = (() => {
     if (store.get().sessionId !== chat.id) await workspace.openSession(chat.id);
     return true;
   }
-  function PetChat({ skin, t, close }) {
+  function PetChat({ skin, t, close, resetVersion = 0 }) {
     const snapshot = useSnapshot();
     const [busy, setBusy] = React.useState(false);
     const [error, setError] = React.useState("");
@@ -2150,7 +2168,7 @@ var deskPet = (() => {
           t(error || hint)
         )
       ),
-      !close && h(Persona, { key: "role-" + skin, skin, t, manage, link: link2 })
+      !close && h(Persona, { key: "role-" + skin + "-" + resetVersion, skin, t, manage, link: link2 })
     );
   }
 
@@ -2503,6 +2521,9 @@ var deskPet = (() => {
 .dpet-settings .dp-detail {display:grid;grid-template-columns:minmax(0,1fr);overflow-wrap:anywhere;gap:10px;min-width:0;padding:14px;border:1px solid var(--rule);border-radius:12px;font-size:13px}
 .dpet-settings .dp-current {gap:0;padding:0 16px}
 .dpet-settings .dp-current>div,.dpet-settings :is(.dp-current,.dp-chat-area)>details,.dpet-settings .dp-current>.dp-profile {border-top:1px solid var(--rule);margin:0}
+.dpet-settings .dp-current>.dp-local {padding-block:10px}
+.dpet-settings .dp-local .dp-head .dp-note {flex:1 1 190px;margin:0}
+.dpet-settings .dp-local .dp-actions {justify-content:flex-end}
 .dpet-settings .dp-current>.dp-identity {border:none;padding:14px 0}
 .dpet-settings .dp-name {display:flex;align-items:center;gap:8px;font-size:15px;flex-wrap:wrap;min-width:0}
 .dpet-settings .dp-current .dp-profile {padding:0 0 12px;gap:3px}
@@ -5570,6 +5591,42 @@ var deskPet = (() => {
       }
     });
   }
+  function LocalPreferences({ id, name, t, busy, onReset }) {
+    const [state, setState] = React.useState("");
+    const waiting = state === "local.wait";
+    async function confirm() {
+      if (waiting || busy) return;
+      setState("local.wait");
+      try {
+        const saved = await resetPet(id, t);
+        onReset();
+        setState(saved ? "local.done" : "local.failed");
+      } catch {
+        setState("local.failed");
+      }
+    }
+    return h(
+      "div",
+      { className: "dp-local" },
+      state === "confirm" || waiting ? h(
+        "div",
+        null,
+        h("strong", null, t("local.ask", { name })),
+        h("div", { className: "dp-note" }, t("local.scope")),
+        h(
+          "div",
+          { className: "dp-actions" },
+          h("button", { type: "button", "data-action": "cancel-reset-pet", disabled: waiting, onClick: () => setState("") }, t("skin.cancel")),
+          h("button", { type: "button", "data-action": "confirm-reset-pet", disabled: waiting || busy, onClick: confirm }, t(waiting ? state : "local.confirm"))
+        )
+      ) : h(
+        "div",
+        { className: "dp-head" },
+        h("span", { className: "dp-note", role: "status" }, t(state || "local.hint")),
+        h("button", { type: "button", "data-action": "reset-pet", disabled: busy, onClick: () => setState("confirm") }, t("local.reset"))
+      )
+    );
+  }
   function SkinPicker(props) {
     var t = props.t;
     var snapshot = useSkins();
@@ -5580,6 +5637,7 @@ var deskPet = (() => {
     var refresh = React.useState(0);
     var installed = snapshot.list || BUILTIN_SKINS;
     var catalog = snapshot.catalog || [];
+    const [resetVersion, setResetVersion] = React.useState(0);
     const [clearPersonal, setClearPersonal] = React.useState(false);
     const [removing, setRemoving] = React.useState(null);
     const [query, setQuery] = React.useState("");
@@ -5786,9 +5844,9 @@ var deskPet = (() => {
             h("span", { className: "dp-note" }, skinText(skin.description)),
             skin.minPluginVersion && h("span", { className: "dp-note" }, "DSH Desk Pet ≥ " + skin.minPluginVersion)
           ),
-          h(PetChat, { key: skin.id, skin: skin.id, t }),
+          h(PetChat, { key: "chat-" + skin.id, skin: skin.id, t, resetVersion }),
           h(PosePreview, {
-            key: "preview-" + props.current,
+            key: "preview-" + props.current + resetVersion,
             current: props.current,
             t,
             skins: installed.map((skin2) => ({ ...skin2, label: skinText(skin2.name) })),
@@ -5814,7 +5872,8 @@ var deskPet = (() => {
               )
             )
           }),
-          h(LineEditor, { key: skin.id, skin, name: skinText(skin.name) || skin.id, settings, t, tools: props.tools }),
+          h(LineEditor, { key: "lines-" + skin.id + "-" + resetVersion, skin, name: skinText(skin.name) || skin.id, settings, t, tools: props.tools }),
+          h(LocalPreferences, { key: "local-" + skin.id, id: skin.id, name: skinText(skin.name) || skin.id, t, busy, onReset: () => setResetVersion((n) => n + 1) }),
           h(Manager, { key: "manage-" + skin.id, skin, t, busy, run }),
           local && h(PersonalExport, { key: "export-" + skin.id, skin, t, settings }),
           local && h(
@@ -6363,6 +6422,14 @@ var deskPet = (() => {
   // src/client/locale.js
   var NS = "dsh-desk-pet";
   var EN = {
+    "local.hint": "Personal changes stay local and never update the skin repository.",
+    "local.reset": "Reset this pet",
+    "local.ask": "Reset {name}?",
+    "local.scope": "Reset personality, actions, both languages’ phrases and all linked chat personas. Discard drafts and use the plugin’s default prompt. Keep chats, favorites and global settings.",
+    "local.confirm": "Reset pet",
+    "local.wait": "Resetting…",
+    "local.failed": "Reset incomplete. Check local storage and the DSH host, then retry.",
+    "local.done": "Pet defaults restored. Chat history kept.",
     "chat.pending": "Persona sync pending. Retry in Chat and persona.",
     "role.required": "Enter a character name",
     "role.pending": "Sync pending",
@@ -6782,6 +6849,14 @@ var deskPet = (() => {
     "section.title": "Desk Pet"
   };
   var ZH = {
+    "local.hint": "个人设置仅在本地生效，不会修改线上皮肤仓库。",
+    "local.reset": "恢复本宠物初始设置",
+    "local.ask": "恢复「{name}」的初始设置？",
+    "local.scope": "恢复性格、动作、中英台词和所有关联会话的人设，清除草稿并使用插件初始提示词。聊天记录、收藏和全局设置保留。",
+    "local.confirm": "确认恢复",
+    "local.wait": "正在恢复…",
+    "local.failed": "未能全部恢复，请检查本地存储和 DSH 主机后重试。",
+    "local.done": "已恢复初始设置，聊天记录已保留。",
     "chat.pending": "人设待同步，请到「对话与人设」重试。",
     "role.required": "请填写角色名",
     "role.pending": "待同步",

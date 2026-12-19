@@ -2332,15 +2332,24 @@ console.log('dedicated pet chats')
   sessions.summary.byId.work={id:'work',running:false}
   const opens=[], requests=[], names=[], paths=new Set(), roles=[]
   let authorText = '# Author preset\nUse a warm tone.'
+  local.storage.set('dsh-desk-pet.settings',JSON.stringify({
+    lines:{'whale:en:hello':'Hello','whale:zh:hello':'你好','slime:en:hello':'Other'},
+    favorites:['whale'],defaultActions:{whale:true,slime:true},poseOverrides:{whale:{reading:'idle-calm'}},size:160
+  }))
   local.storage.set('dsh-desk-pet.chats.v1',JSON.stringify([['whale','work']]))
   const workspaces={create:async ({path})=>{paths.add(path);return {workspaceId:'pets',sessionIds:Object.keys(sessions.summary.byId).filter(id=>id!=='work')}}}
-  let history=[]
+  const resets=[]
+  let history=[],failReset=true
   local.window.fetch = async (url,opts) => {
     if (url.endsWith('/skins')) return {ok:true,json:async()=>({skins:[
       {id:'whale',name:{en:'Pixel Whale Maid'}},
       {id:'slime',kind:'slime',name:{en:'Gel Slime (Classic)'}},
       {id:'guest',name:{en:'Guest'},source:'user',persona:authorText}
     ]})}
+    if (url.endsWith('/pet-role/reset')) {
+      resets.push(JSON.parse(opts.body))
+      return {ok:!failReset,json:async()=>({ok:true})}
+    }
     if (url.endsWith('/pet-role')) {roles.push(JSON.parse(opts.body));return {ok:true,json:async()=>({ok:true})}}
     if (!url.endsWith('/pet-project') || opts?.headers?.['x-dsh-desk-pet']!=='project') throw Error('no route')
     return {ok:true,json:async()=>({path:'/home/u/DSH Desk Pet/宠物',history})}
@@ -2521,6 +2530,31 @@ console.log('dedicated pet chats')
     options[0].children[0]==='Same name · pet-1' && options[1].children[0]==='Same name · '+latest)
   await runChat('chat-attach')
   check('relinking never creates another session',requests.length===previousCount+1 && opens.at(-1)==='pet-1')
+  const preference=key=>updated.find(p=>p['data-action']===key).props
+  preference('personality').onChange({target:{value:'quiet'}})
+  const savedLinks=local.storage.get('dsh-desk-pet.chats.v2')
+  const otherRole=local.storage.get('dsh-desk-pet.role.slime')
+  const savedPreferences=()=>JSON.parse(local.storage.get('dsh-desk-pet.settings'))
+  change('do not send this draft')
+  await runChat('reset-pet')
+  await runChat('cancel-reset-pet')
+  check('cancel reset keeps preferences and draft',!resets.length && savedPreferences().personalities.whale==='quiet' && field('prompt').value==='do not send this draft')
+  await runChat('reset-pet')
+  await runChat('confirm-reset-pet')
+  check('reset failure preserves local preference and role',savedPreferences().personalities.whale==='quiet' && local.storage.get('dsh-desk-pet.role.whale'))
+  failReset=false
+  await runChat('reset-pet')
+  await runChat('confirm-reset-pet')
+  check('reset restores only current skin and clears draft',!savedPreferences().personalities.whale &&
+    !local.storage.get('dsh-desk-pet.role.whale') && resets.at(-1).skin==='whale' &&
+    resets.at(-1).role.prompt===roles[0].role.prompt && field('prompt').value===roles[0].role.prompt)
+  const afterReset=savedPreferences()
+  check('reset clears both languages and action choices but retains favorites and global size',
+    !afterReset.lines['whale:en:hello'] && !afterReset.lines['whale:zh:hello'] && !afterReset.poseOverrides.whale &&
+    !afterReset.defaultActions.whale && afterReset.defaultActions.slime && afterReset.lines['slime:en:hello']==='Other' &&
+    afterReset.favorites.includes('whale') && afterReset.size===160)
+  check('reset keeps chat bindings and other pets',local.storage.get('dsh-desk-pet.chats.v2')===savedLinks &&
+    otherRole && local.storage.get('dsh-desk-pet.role.slime')===otherRole)
   restored.select('slime')
   const totalCreated=requests.length
   workspaces.create=async()=>{throw Error('no project')}

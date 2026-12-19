@@ -695,12 +695,18 @@ async function roleHistory(ctx, directory, skin) {
   return history.sort((a,b)=>b.at-a.at).map(row=>row.id)
 }
 
-async function clearRoles(skin) {
+// Reset keeps the original session bindings and recovery order.
+async function clearRoles(skin,defaults) {
+  if (!isValidSkinId(skin)) throw Error()
+  if (defaults!==undefined && !['name','address','prompt'].every(k=>typeof defaults?.[k]==='string')) throw Error()
   const files = await fsp.readdir(ROLE_DIR).catch(err=>{if(err.code==='ENOENT')return [];throw err})
   for (const name of files) {
     if (!/^[a-f0-9]+[.]json$/.test(name)) continue
     const file=path.join(ROLE_DIR,name)
-    if ((await readJsonFile(file))?.skin===skin) await fsp.unlink(file)
+    const existing=await readJsonFile(file)
+    if (existing?.skin!==skin) continue
+    if (!defaults) await fsp.unlink(file)
+    else await writeRoleFile(file,{skin,workspaceId:existing.workspaceId,savedAt:existing.savedAt},defaults)
   }
 }
 
@@ -714,10 +720,14 @@ async function saveRole(ctx, data) {
   const previous = await readJsonFile(file)
   if (previous && previous.skin!==skin) throw Error()
   await fsp.mkdir(ROLE_DIR,{recursive:true,mode:0o700})
+  await writeRoleFile(file,{skin,workspaceId,savedAt:Date.now()},role)
+}
+
+async function writeRoleFile(file,binding,role) {
   const temp = file+'.'+randomUUID()+'.tmp'
   try {
     const {name,address,prompt}=role
-    await fsp.writeFile(temp,JSON.stringify({skin,workspaceId,name,address,prompt,savedAt:Date.now()}),{flag:'wx',mode:0o600})
+    await fsp.writeFile(temp,JSON.stringify({...binding,name,address,prompt}),{flag:'wx',mode:0o600})
     await fsp.rename(temp,file)
   } finally {
     await fsp.unlink(temp).catch(()=>{})
@@ -764,6 +774,22 @@ export async function handleDeskPetRequest(req, res, ctx) {
     const png = Buffer.from(item.thumbnail, 'base64')
     res.writeHead(200, { 'Content-Type': 'image/png', 'Cache-Control': 'no-cache' })
     res.end(png)
+    return
+  }
+
+  if (rest === 'pet-role/reset' && method === 'POST') {
+    if (req.headers?.['x-dsh-desk-pet']!=='reset-role' || req.headers?.['sec-fetch-site']==='cross-site') {
+      sendJson(res,403,{error:'forbidden'})
+      return
+    }
+    try {
+      const {skin,role}=JSON.parse((await readLimited(req,65536)).toString('utf8'))
+      if (!role || role.address!=='' || !role.name?.trim()) throw Error()
+      await clearRoles(skin,role)
+      sendJson(res,200,{ok:true})
+    } catch {
+      sendJson(res,400,{error:'Could not reset pet persona'})
+    }
     return
   }
 

@@ -140,6 +140,9 @@ export const settingsCSS = `
 .dpet-settings .dp-detail {display:grid;grid-template-columns:minmax(0,1fr);overflow-wrap:anywhere;gap:10px;min-width:0;padding:14px;border:1px solid var(--rule);border-radius:12px;font-size:13px}
 .dpet-settings .dp-current {gap:0;padding:0 16px}
 .dpet-settings .dp-current>div,.dpet-settings :is(.dp-current,.dp-chat-area)>details,.dpet-settings .dp-current>.dp-profile {border-top:1px solid var(--rule);margin:0}
+.dpet-settings .dp-current>.dp-local {padding-block:10px}
+.dpet-settings .dp-local .dp-head .dp-note {flex:1 1 190px;margin:0}
+.dpet-settings .dp-local .dp-actions {justify-content:flex-end}
 .dpet-settings .dp-current>.dp-identity {border:none;padding:14px 0}
 .dpet-settings .dp-name {display:flex;align-items:center;gap:8px;font-size:15px;flex-wrap:wrap;min-width:0}
 .dpet-settings .dp-current .dp-profile {padding:0 0 12px;gap:3px}

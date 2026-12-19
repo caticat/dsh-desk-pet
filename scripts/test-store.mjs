@@ -113,6 +113,22 @@ try {
   await handleDeskPetRequest({url:'/dsh-desk-pet/pet-project',method:'POST',headers:{...marker,'x-pet-skin':'whale'}},
     {writeHead(n){assert.equal(n,200)},end(bytes){history=JSON.parse(bytes)}},ctx)
   assert.deepEqual(history,{path:directory,history:['whale-chat']})
+  petProject.sessionIds.push('older-chat')
+  await bind('older-chat','whale','Prior address')
+  async function resetPersona(extra={},expected=200) {
+    const req=Readable.from([Buffer.from(JSON.stringify({skin:'whale',role:{name:'Whale',address:'',prompt:'Original preset'}}))])
+    Object.assign(req,{url:'/dsh-desk-pet/pet-role/reset',method:'POST',headers:{'x-dsh-desk-pet':'reset-role',...extra}})
+    await handleDeskPetRequest(req,{writeHead(n){assert.equal(n,expected)},end(){}},ctx)
+  }
+  await resetPersona({'sec-fetch-site':'cross-site'},403)
+  assert.match((await assemble('whale-chat')).text,/New address/)
+  await resetPersona()
+  for(const id of ['whale-chat','older-chat']) {
+    const persona=(await assemble(id)).text
+    assert.match(persona,/Original preset/)
+    assert.doesNotMatch(persona,/New address|Prior address/)
+  }
+  assert.match((await assemble('slime-chat')).text,/Alex/)
   await bind('ordinary','my-creation','Pat')
   petProject.sessionIds=[]
   assert.equal(await assemble('whale-chat'),undefined)
@@ -137,7 +153,7 @@ try {
   await handleDeskPetRequest({url:'/dsh-desk-pet/skins/my-creation',method:'DELETE',headers:{'x-dsh-desk-pet':'clear-settings'}},
     {writeHead(n){assert.equal(n,200)},end(){}},ctx)
   assert.equal(await assemble('ordinary'),undefined)
-  assert.match((await assemble('whale-chat')).text,/New address/)
+  assert.match((await assemble('whale-chat')).text,/Original preset/)
   const initial = await call('')
   for (const id of ['whale', 'whale-hoodie']) {
     const skin = initial.skins.find(s => s.id === id)
