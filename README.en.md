@@ -1,6 +1,6 @@
 # Desk Pet for DSH 2.1.0
 
-Flick up to throw the pet, hold still and release to drop it, or catch it in mid-air. Impact speed controls the rebound. Disable **Throw and landing effects** under **More interactions and updates** to settle immediately. Basic mode and reduced motion also skip the throw.
+Flick up to throw the pet, hold still and release to drop it, or catch it in mid-air. Impact speed controls the rebound. Disable **Throw and landing effects** under **Position and controls** to settle immediately. Turn off **Rest on the composer** to leave the pet where you release it. Basic mode and reduced motion also skip the throw.
 
 Right-click the pet to switch, resize, pause interactions, hide for 10 or 30 minutes, hide until the session changes or open the plugin panel. Hold Ctrl if mouse-through is enabled. Restore the pet early from DSH settings.
 

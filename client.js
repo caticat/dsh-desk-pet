@@ -1882,7 +1882,7 @@ var deskPet = (() => {
   display:grid; grid-template-columns:minmax(0,1fr); gap:18px;
 }
 .dpet-settings .dp-maker {padding:12px;border:1px solid var(--rule);border-radius:12px;font-size:13px}
-.dpet-settings .dp-maker summary {cursor:pointer;color:var(--accent);font-weight:600}
+.dpet-settings .dp-thresholds summary,.dpet-settings .dp-maker summary {cursor:pointer;color:var(--accent);font-weight:600}
 .dpet-settings .dp-maker-meta,.dpet-settings .dp-maker-grid {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
 .dpet-settings .dp-maker-meta :is(select,input,textarea) {display:block;width:100%;margin-top:4px;padding:6px;color:inherit;background:var(--surface);border:1px solid var(--rule);border-radius:6px}
 .dpet-settings .dp-maker-grid {grid-template-columns:repeat(4,minmax(0,1fr));margin-top:12px}
@@ -1998,6 +1998,9 @@ var deskPet = (() => {
   .dpet-settings .dp-field input {text-align:left}
   .dpet-settings .dp-tabs button {padding:4px 6px}
 }
+@container (max-width:380px) {
+  .dpet-settings .dp-tabs button {flex:1 1 28%}
+}
 @media (prefers-reduced-motion:reduce) {.dpet-settings *,.dpet-settings *::before{transition:none!important}}
 @media (forced-colors:active) {.dpet-settings input[role="switch"]{appearance:auto;padding:0}.dpet-settings input[role="switch"]::before{display:none}}
 `;
@@ -2074,6 +2077,7 @@ var deskPet = (() => {
     savedY,
     snapToSurface,
     anchor,
+    resetPosition,
     settleTick,
     positionRef,
     setPosition,
@@ -2084,7 +2088,15 @@ var deskPet = (() => {
     launchRef,
     enabled
   }) {
+    const previousReset = React.useRef(resetPosition);
+    const wasSnapped = React.useRef(snapToSurface);
     React.useEffect(function() {
+      const reset = previousReset.current !== resetPosition;
+      previousReset.current = resetPosition;
+      const detach = wasSnapped.current && !snapToSurface && savedX === null && savedY === null;
+      wasSnapped.current = snapToSurface;
+      if (reset) preferredXRef.current = null;
+      if (reset || !snapToSurface || !enabled) flightRef.current = null;
       var frame = 0;
       var disposed = false;
       function apply(next, force) {
@@ -2193,7 +2205,10 @@ var deskPet = (() => {
       }
       function launch(vx, vy) {
         var from = positionRef.current;
-        if (!from || !enabled || prefersReducedMotion()) {
+        if (!snapToSurface) return;
+        const surface = anchorRef.current;
+        const nearEdge = surface && from && from.y >= surface.top - size + overhang - 10;
+        if (!from || !enabled || prefersReducedMotion() || nearEdge && vy >= -180) {
           flightRef.current = null;
           place();
           return;
@@ -2221,9 +2236,9 @@ var deskPet = (() => {
           place();
         });
       }
-      if (!enabled && flightRef.current) {
-        flightRef.current = null;
-        place();
+      if (detach && !reset && positionRef.current) {
+        const { x, y } = positionRef.current;
+        writeSettings({ x, y });
       } else if (flightRef.current) fly();
       else place();
       window.addEventListener("resize", schedule);
@@ -2234,7 +2249,7 @@ var deskPet = (() => {
         window.removeEventListener("scroll", schedule, true);
         if (frame) window.cancelAnimationFrame(frame);
       };
-    }, [size, skin, overhang, savedX, savedY, snapToSurface, anchor, settleTick, enabled]);
+    }, [size, skin, overhang, savedX, savedY, snapToSurface, anchor, resetPosition, settleTick, enabled]);
   }
 
   // src/client/artwork.js
@@ -2946,6 +2961,7 @@ var deskPet = (() => {
       snapToSurface,
       anchor,
       settleTick,
+      resetPosition: snapshot.resetPosition,
       positionRef,
       setPosition,
       flightRef,
@@ -3046,7 +3062,7 @@ var deskPet = (() => {
     var hidden = !!snapshot.hide || passThrough && hovered && !ctrlDown && !dragging;
     var interactive = !hidden && (passThrough ? ctrlDown || dragging : true);
     function onPointerDown(event) {
-      if (!interactive || event.button !== 0) return;
+      if (!interactive || dragRef.current || event.button !== 0) return;
       var point2 = positionRef.current;
       if (!point2) return;
       event.preventDefault();
@@ -3143,9 +3159,10 @@ var deskPet = (() => {
         event.currentTarget.releasePointerCapture(drag.pointerId);
       } catch (error) {
       }
+      const cancelled = event.type === "pointercancel" || event.type === "lostpointercapture";
       var thrown = { vx: 0, vy: 0 };
       if (drag.moved && positionRef.current) {
-        thrown = throwVelocity(drag);
+        if (!cancelled) thrown = throwVelocity(drag);
         preferredXRef.current = positionRef.current.x + size / 2;
         if (snapToSurface) {
           writeSettings({ x: null, y: null });
@@ -3156,7 +3173,8 @@ var deskPet = (() => {
       bumpDrag(function(value) {
         return value + 1;
       });
-      if (!drag.moved && event.type !== "pointercancel") {
+      if (!drag.moved) {
+        if (cancelled) return;
         const state2 = store.get();
         const reaction = cueFor("petted", state2.sessionId);
         reaction.repeat = state2.reaction?.pose === "petted" && state2.reaction.sessionId === state2.sessionId && state2.reaction.until > nowMs();
@@ -3187,7 +3205,7 @@ var deskPet = (() => {
         for (const animation2 of node?.getAnimations?.() || []) animation2.cancel();
         return;
       }
-      if (flight || old === "landing" || !old || old === pose || dragging || !node?.animate || prefersReducedMotion()) return;
+      if (flight || old === "grabbed" || old === "landing" || !old || old === pose || dragging || !node?.animate || prefersReducedMotion()) return;
       const animation = node.animate([
         { scale: "1", transformOrigin: "50% 94%" },
         { scale: "1.025 .965", transformOrigin: "50% 94%", offset: 0.32 },
@@ -3241,6 +3259,7 @@ var deskPet = (() => {
             transform: position ? "translate3d(" + position.x + "px," + position.y + "px,0)" : "translate3d(-9999px,-9999px,0)",
             transition: dragging || flight || !physics ? "none" : "transform 140ms ease-out",
             pointerEvents: interactive ? "auto" : "none",
+            touchAction: "none",
             cursor: dragging ? "grabbing" : "grab",
             visibility: position ? "visible" : "hidden",
             opacity: hidden ? 0 : 1
@@ -3256,7 +3275,8 @@ var deskPet = (() => {
           onPointerDown,
           onPointerMove,
           onPointerUp: endDrag,
-          onPointerCancel: endDrag
+          onPointerCancel: endDrag,
+          onLostPointerCapture: endDrag
         },
         h(
           "div",
@@ -4199,7 +4219,13 @@ var deskPet = (() => {
       color: "inherit"
     };
     const button2 = { minWidth: 0, maxWidth: "100%" };
-    const move = (step2) => setPose(poseKeys[(poseKeys.indexOf(pose) + step2 + poseKeys.length) % poseKeys.length]);
+    function selectPose(next) {
+      setFrame(null);
+      setPaused(false);
+      setStep(-1);
+      setPose(next);
+    }
+    const move = (step2) => selectPose(poseKeys[(poseKeys.indexOf(pose) + step2 + poseKeys.length) % poseKeys.length]);
     return h(
       "div",
       { style: { fontSize: "13px" } },
@@ -4212,7 +4238,7 @@ var deskPet = (() => {
       }, t(opened ? "preview.close" : "preview.open")),
       opened && h(
         "div",
-        { style: { display: "flex", flexWrap: "wrap", gap: 14, alignItems: "center", padding: "12px 0" } },
+        { style: { display: "flex", flexWrap: "wrap", gap: 14, justifyContent: "center", alignItems: "center", padding: "12px 0" } },
         picture(pose, 128),
         h(
           "div",
@@ -4224,7 +4250,10 @@ var deskPet = (() => {
               "data-action": "preview-skin",
               style: control,
               value: skin.id,
-              onChange: (event) => setSelection(event.target.value)
+              onChange: (event) => {
+                setSelection(event.target.value);
+                selectPose(pose);
+              }
             },
             skins.map((item) => h("option", { key: item.id, value: item.id }, item.label || item.id))
           ),
@@ -4239,14 +4268,18 @@ var deskPet = (() => {
                 "data-action": "preview-pose",
                 value: pose,
                 style: { ...control, flex: 1 },
-                onChange: (event) => setPose(event.target.value)
+                onChange: (event) => selectPose(event.target.value)
               },
               poseKeys.map((key) => h("option", { key, value: key }, t("pose." + key)))
             ),
             h("button", { type: "button", style: button2, "aria-label": t("preview.next"), onClick: () => move(1) }, "›")
           ),
-          h("span", { role: "status" }, poseKeys.indexOf(pose) + 1 + " / " + poseKeys.length + " · " + pose),
-          h("span", { "data-action": "trigger-hint" }, t("trigger." + pose)),
+          h(
+            "div",
+            { className: "dp-note", role: "status" },
+            h("span", { style: { color: "var(--accent)", marginRight: 8 } }, poseKeys.indexOf(pose) + 1 + " / " + poseKeys.length),
+            h("span", { "data-action": "trigger-hint" }, t("trigger." + pose))
+          ),
           actual && actual !== pose && actual === skin.motion?.bindings?.[pose] && h("span", null, t("bind.show") + " · " + t("pose." + actual)),
           timeline.length > 0 && h("button", { type: "button", "data-action": "preview-sequence", onClick: () => {
             setPaused(false);
@@ -4314,7 +4347,7 @@ var deskPet = (() => {
                   "data-compare": key,
                   "aria-pressed": pose === key,
                   title: t("trigger." + key),
-                  onClick: () => setPose(key),
+                  onClick: () => selectPose(key),
                   style: {
                     ...button2,
                     padding: 4,
@@ -5266,7 +5299,7 @@ var deskPet = (() => {
               checked: settings[key],
               onChange: (event) => {
                 const checked = event.target.checked;
-                writeSettings({ [key]: checked });
+                writeSettings(key === "snapToSurface" && checked ? { snapToSurface: true, x: null, y: null } : { [key]: checked });
                 if (key === "notifyOnComplete" && checked) requestNotificationPermission();
                 if (key === "chatter" && checked) testSpeech();
                 if (key === "chatter" && !checked || key === "basicMode" && checked) store.put({ speechTest: null });
@@ -5325,14 +5358,9 @@ var deskPet = (() => {
               h("output", null, size + " px")
             ),
             h(
-              "div",
-              { className: "dp-item" },
-              h(
-                "div",
-                { className: "dp-head" },
-                h("span", { className: "dp-caption" }, t("thresholds.label")),
-                button2("reset-thresholds", "thresholds.reset", () => writeSettings({ thresholds: DEFAULT_THRESHOLDS }))
-              ),
+              "details",
+              { className: "dp-item dp-thresholds" },
+              h("summary", null, t("thresholds.label")),
               h("div", { className: "dp-fields" }, ["full", "anxious", "critical"].map((field, i) => h(
                 "label",
                 { key: field, className: "dp-field" },
@@ -5353,19 +5381,35 @@ var deskPet = (() => {
                 { className: "dp-meter", "aria-hidden": true },
                 [full, anxious - full, critical - anxious, 100 - critical].map((width, i) => h("span", { key: i, style: { flex: width, background: ["#46b99c", "#6585ec", "#e9ae50", "#eb787c"][i] } }))
               ),
-              h("span", { className: "dp-note" }, t("thresholds.summary", {
-                calmMax: full - 1,
-                full,
-                fullMax: anxious - 1,
-                anxious,
-                anxiousMax: critical - 1,
-                critical
-              }))
+              h(
+                "div",
+                { className: "dp-head" },
+                h("span", { className: "dp-note" }, t("thresholds.summary", {
+                  calmMax: full - 1,
+                  full,
+                  fullMax: anxious - 1,
+                  anxious,
+                  anxiousMax: critical - 1,
+                  critical
+                })),
+                button2("reset-thresholds", "thresholds.reset", () => writeSettings({ thresholds: DEFAULT_THRESHOLDS }))
+              )
             )
+          ),
+          group(
+            "placement",
+            button2("reset-position", "position.reset", () => {
+              writeSettings({ x: null, y: null });
+              store.put({ resetPosition: (store.get().resetPosition || 0) + 1 });
+            }),
+            toggle("snapToSurface"),
+            settings.snapToSurface && behavior(settings, "animations") && toggle("physicsMotion"),
+            toggle("passThrough")
           ),
           group(
             "behavior",
             null,
+            toggle("basicMode"),
             !settings.basicMode && h(
               "label",
               { className: "dp-item dp-head" },
@@ -5387,20 +5431,7 @@ var deskPet = (() => {
                 t("profile.hint", { name: skinText(currentSkin?.name) || settings.skin })
               )
             ),
-            ...Object.keys(behaviorDefaults).filter((key) => key === "basicMode" || !settings.basicMode).map((key) => toggle(key))
-          ),
-          h(
-            "details",
-            { className: "dp-maker" },
-            h("summary", null, t("v.advanced")),
-            ...["physicsMotion", "focusMode", "routines", "dayCycle", "quickMenu", "updateAlerts"].map((key) => toggle(key))
-          ),
-          h(Maintenance, { t }),
-          group(
-            "placement",
-            button2("reset-position", "position.reset", () => writeSettings({ x: null, y: null })),
-            toggle("passThrough"),
-            toggle("snapToSurface")
+            ...Object.keys(behaviorDefaults).filter((key) => key !== "basicMode" && !settings.basicMode).map((key) => toggle(key))
           ),
           group(
             "notifications",
@@ -5417,7 +5448,14 @@ var deskPet = (() => {
               [snapshot.notifyOffline && t("notify.offline"), snapshot.notifyError, notifyMsg].map((text, i) => text && h("span", { className: "dp-note", key: i }, text))
             )
           )
-        )
+        ),
+        h(
+          "details",
+          { className: "dp-maker" },
+          h("summary", null, t("v.advanced")),
+          ...["focusMode", "routines", "dayCycle", "quickMenu", "updateAlerts"].map((key) => toggle(key))
+        ),
+        h(Maintenance, { t })
       );
     };
   }
@@ -5426,7 +5464,7 @@ var deskPet = (() => {
   var NS = "dsh-desk-pet";
   var EN = {
     "physicsMotion.label": "Throw and landing effects",
-    "physicsMotion.hint": "Sway when lifted, fall and bounce on release. Turn off to settle immediately.",
+    "physicsMotion.hint": "Flick up to throw, or release to drop. Turn off to settle immediately.",
     "trigger.rising": "Flick upward and release.",
     "trigger.falling": "Release above the input box or pass the top of a throw.",
     "trigger.landing": "Touch down after a drop. Higher speeds give a stronger bounce.",
@@ -5667,7 +5705,7 @@ var deskPet = (() => {
     "meta.title": "Desk Pet",
     "meta.description": "A lightweight pixel desktop pet perched on the composer card, reacting to context pressure and session activity.",
     "passThrough.label": "Mouse-through",
-    "passThrough.hint": "Hovering hides the pet. Hold Ctrl to show, click and drag it. Turn this off to interact without Ctrl.",
+    "passThrough.hint": "Hover to hide the pet. Hold Ctrl to click or drag it.",
     "skin.label": "Appearance",
     "skin.whale": "Pixel Whale Maid",
     "skin.slime": "Gel Slime (Classic)",
@@ -5720,7 +5758,7 @@ var deskPet = (() => {
     "thresholds.reset": "Default",
     "thresholds.summary": "Calm 0–{calmMax}% · Full {full}–{fullMax}% · Anxious {anxious}–{anxiousMax}% · Critical {critical}–100%",
     "snapToSurface.label": "Rest on the composer",
-    "snapToSurface.hint": "Follow the top of the input box. Turn off to place the pet freely.",
+    "snapToSurface.hint": "Follow the top edge. Turn off to keep the pet where you release it.",
     "notify.label": "Completion notifications",
     "notify.hint": "Show the conversation title and reply summary. Click the notification to return to the conversation.",
     "notify.whenFocused": "Also notify while window is focused",
@@ -5744,7 +5782,7 @@ var deskPet = (() => {
   };
   var ZH = {
     "physicsMotion.label": "抛落动效",
-    "physicsMotion.hint": "拎起时轻晃，松手后下落、回弹。关闭后直接就位。",
+    "physicsMotion.hint": "向上甩动可抛起，松手后自然落下。关闭后直接归位。",
     "trigger.rising": "向上甩动并松手。",
     "trigger.falling": "在输入框上方松手，或上抛后越过最高点。",
     "trigger.landing": "下落触地时短暂缓冲，速度越快回弹越明显。",
@@ -6038,7 +6076,7 @@ var deskPet = (() => {
     "thresholds.reset": "恢复默认",
     "thresholds.summary": "悠闲 0–{calmMax}% · 饱饱 {full}–{fullMax}% · 焦虑 {anxious}–{anxiousMax}% · 过载 {critical}–100%",
     "snapToSurface.label": "贴合输入框",
-    "snapToSurface.hint": "跟随输入框顶边移动，关闭后可自由摆放。",
+    "snapToSurface.hint": "跟随输入框顶边。关闭后，拖到哪里就停在哪里。",
     "notify.label": "对话完成通知",
     "notify.hint": "通知包含对话标题和回复摘要，点击可返回对应对话。",
     "notify.whenFocused": "窗口在前台聚焦时也提醒",

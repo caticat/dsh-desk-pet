@@ -1179,7 +1179,8 @@ function mountForDrag(cardRect, editorRect, settings = {}) {
     releasePointerCapture() {},
   }
 
-  return { env: local, Pet: PetX, element, fire: local.fire }
+  const panel = prepare(applied.registrations.find(r => r.slot === 'settings.section' && r.id === 'pet').component)
+  return { env: local, Pet: PetX, element, fire: local.fire, panel }
 }
 
 function petTransform(PetX) {
@@ -1219,7 +1220,8 @@ function throwTo(setup, toX, toY, opts) {
     pointerId: 9, clientX: toX + 28, clientY: toY + 28,
   })
   if (opts && opts.holdMs) env.advance(opts.holdMs)
-  interactive.props.onPointerUp({ pointerId: 9, currentTarget: element })
+  if (opts?.lost) interactive.props.onLostPointerCapture({ type:'lostpointercapture', pointerId:9, currentTarget:element })
+  else interactive.props.onPointerUp({ pointerId: 9, currentTarget: element })
   return setup
 }
 
@@ -1266,6 +1268,50 @@ function throwTo(setup, toX, toY, opts) {
   view().props.onPointerUp({pointerId:10,currentTarget:setup.element})
   setup.env.runFrames()
   check('releasing a catch settles without a pat', phase()==='idle-calm' && yOf(petTransform(setup.Pet))===544)
+  throwTo(setup, 620, 140, {lost:true})
+  setup.env.runFrames()
+  check('lost capture drops without throwing or getting stuck', phase()==='idle-calm' && xOf(petTransform(setup.Pet))===620)
+}
+
+{
+  const setup = mountForDrag(CARD, EDITOR)
+  const {Pet, panel, env} = setup
+  const point = () => petTransform(Pet)
+  const initial = point()
+  chooseTab(panel, 'preferences')
+  const setting = key => findAll(panel.render({}), n => n.props?.['data-setting'] === key)[0]
+  const toggle = (key,checked) => setting(key).props.onChange({target:{checked}})
+  const reset = () => findAll(panel.render({}), n => n.props?.['data-action'] === 'reset-position')[0].props.onClick()
+  throwTo(setup, 350, 544)
+  env.runFrames()
+  check('adjusting along the edge does not launch the pet', xOf(point()) === 350)
+  reset()
+  point()
+  check('reset restores the initial column when docked', point() === initial)
+  toggle('physicsMotion', false)
+  toggle('snapToSurface', false)
+  point()
+  check('detaching keeps the current location and hides bounce settings', point()===initial && !setting('physicsMotion'))
+  toggle('snapToSurface',true)
+  point()
+  check('reattaching remembers throw preference', !setting('physicsMotion').props.checked)
+  toggle('physicsMotion', true)
+  toggle('snapToSurface', false)
+  point()
+  throwTo(setup, 415, 165)
+  env.runFrames()
+  env.fire('window','resize',{})
+  env.runFrames()
+  check('free placement stays at release through resize', xOf(point()) === 415 && yOf(point()) === 165)
+  toggle('snapToSurface',true)
+  point()
+  check('reattaching returns to the composer', yOf(point()) === 544)
+  throwTo(setup, 450, 150)
+  env.runFrames(2)
+  reset()
+  point()
+  env.runFrames()
+  check('reset stops a throw and returns to the original column', point() === initial)
 }
 
 for (const settings of [{physicsMotion:false},{basicMode:true},{animations:false}]) {
@@ -1758,6 +1804,10 @@ console.log('optional skin download')
   check('last frame stays inside the strip', pageStyle().transform === 'translateX(-93.75%)')
   action('preview-pause').props.onClick()
   check('playing a strip clears the manual frame', !pageStyle().transform && pageStyle().animation.startsWith('dsh-strip'))
+  action('preview-pause').props.onClick()
+  action('preview-pose').props.onChange({target:{value:'falling'}})
+  check('changing action resumes the preview', !action('preview-pause').props['aria-pressed'])
+  action('preview-pose').props.onChange({target:{value:'reading'}})
   action('preview-all').props.onClick()
   const grid = findAll(render(), n => n.props?.['data-compare'])
   check('static comparison shows all poses with trigger explanations', grid.length === 19 &&

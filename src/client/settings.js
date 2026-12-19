@@ -407,7 +407,7 @@ export function makeSettingsSection(t, subscribeLocale) {
           h('input', { type: 'checkbox', role: 'switch', 'aria-label': name, 'data-setting': key,
             checked: settings[key], onChange: event => {
               const checked = event.target.checked
-              writeSettings({ [key]: checked })
+              writeSettings(key === 'snapToSurface' && checked ? { snapToSurface: true, x: null, y: null } : { [key]: checked })
               if (key === 'notifyOnComplete' && checked) requestNotificationPermission()
               if (key === 'chatter' && checked) testSpeech()
               if ((key === 'chatter' && !checked) || (key === 'basicMode' && checked)) store.put({ speechTest: null })
@@ -440,9 +440,8 @@ export function makeSettingsSection(t, subscribeLocale) {
                 writeSettings({ size: next })
               } }),
             h('output', null, size + ' px')),
-          h('div', { className: 'dp-item' },
-            h('div', { className: 'dp-head' }, h('span', { className: 'dp-caption' }, t('thresholds.label')),
-              button('reset-thresholds', 'thresholds.reset', () => writeSettings({ thresholds: DEFAULT_THRESHOLDS }))),
+          h('details', { className: 'dp-item dp-thresholds' },
+            h('summary', null, t('thresholds.label')),
             h('div', { className: 'dp-fields' }, ['full', 'anxious', 'critical'].map((field, i) =>
               h('label', { key: field, className: 'dp-field' },
                 h('span', null, t('thresholds.' + field)),
@@ -452,10 +451,20 @@ export function makeSettingsSection(t, subscribeLocale) {
             h('div', { className: 'dp-meter', 'aria-hidden': true },
               [full, anxious - full, critical - anxious, 100 - critical].map((width, i) =>
                 h('span', { key: i, style: { flex: width, background: ['#46b99c','#6585ec','#e9ae50','#eb787c'][i] } }))),
-            h('span', { className: 'dp-note' }, t('thresholds.summary', {
-              calmMax: full - 1, full, fullMax: anxious - 1, anxious, anxiousMax: critical - 1, critical,
-            })))),
+            h('div', { className: 'dp-head' },
+              h('span', { className: 'dp-note' }, t('thresholds.summary', {
+                calmMax: full - 1, full, fullMax: anxious - 1, anxious, anxiousMax: critical - 1, critical,
+              })),
+              button('reset-thresholds', 'thresholds.reset', () => writeSettings({ thresholds: DEFAULT_THRESHOLDS }))))),
+        group('placement', button('reset-position', 'position.reset', () => {
+          writeSettings({ x: null, y: null })
+          store.put({ resetPosition: (store.get().resetPosition || 0) + 1 })
+        }),
+          toggle('snapToSurface'),
+          settings.snapToSurface && behavior(settings, 'animations') && toggle('physicsMotion'),
+          toggle('passThrough')),
         group('behavior', null,
+          toggle('basicMode'),
           !settings.basicMode && h('label', { className: 'dp-item dp-head' },
             h('span', { className: 'dp-caption' }, t('profile.title')),
             h('select', { 'data-action': 'personality', style: { ...NUM_INPUT, width: 'auto', minHeight: 30 },
@@ -469,13 +478,8 @@ export function makeSettingsSection(t, subscribeLocale) {
                 h('option', { key: value, value }, t('profile.' + value)))),
             h('span', { className: 'dp-note', style: { width: '100%' } },
               t('profile.hint', { name: skinText(currentSkin?.name) || settings.skin }))),
-          ...Object.keys(behaviorDefaults).filter(key => key === 'basicMode' || !settings.basicMode)
+          ...Object.keys(behaviorDefaults).filter(key => key !== 'basicMode' && !settings.basicMode)
             .map(key => toggle(key))),
-        h('details',{className:'dp-maker'},h('summary',null,t('v.advanced')),
-          ...['physicsMotion','focusMode','routines','dayCycle','quickMenu','updateAlerts'].map(key=>toggle(key))),
-        h(Maintenance,{t}),
-        group('placement', button('reset-position', 'position.reset', () => writeSettings({ x: null, y: null })),
-          toggle('passThrough'), toggle('snapToSurface')),
         group('notifications', settings.notifyOnComplete && button('test-notify', 'notify.test',
           () => sendTestNotification(t, setNotifyMsg)),
           toggle('notifyOnComplete', 'notify.label', 'notify.hint'),
@@ -483,6 +487,9 @@ export function makeSettingsSection(t, subscribeLocale) {
           settings.notifyOnComplete && (snapshot.notifyOffline || snapshot.notifyError || notifyMsg) &&
             h('div', { className: 'dp-item', role: 'status' },
               [snapshot.notifyOffline && t('notify.offline'), snapshot.notifyError, notifyMsg].map((text, i) =>
-                text && h('span', { className: 'dp-note', key: i }, text))))))
+                text && h('span', { className: 'dp-note', key: i }, text))))),
+        h('details',{className:'dp-maker'},h('summary',null,t('v.advanced')),
+          ...['focusMode','routines','dayCycle','quickMenu','updateAlerts'].map(key=>toggle(key))),
+        h(Maintenance,{t}))
   }
 }

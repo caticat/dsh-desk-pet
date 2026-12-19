@@ -14,7 +14,7 @@ export const settingsCSS = `
   display:grid; grid-template-columns:minmax(0,1fr); gap:18px;
 }
 .dpet-settings .dp-maker {padding:12px;border:1px solid var(--rule);border-radius:12px;font-size:13px}
-.dpet-settings .dp-maker summary {cursor:pointer;color:var(--accent);font-weight:600}
+.dpet-settings .dp-thresholds summary,.dpet-settings .dp-maker summary {cursor:pointer;color:var(--accent);font-weight:600}
 .dpet-settings .dp-maker-meta,.dpet-settings .dp-maker-grid {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
 .dpet-settings .dp-maker-meta :is(select,input,textarea) {display:block;width:100%;margin-top:4px;padding:6px;color:inherit;background:var(--surface);border:1px solid var(--rule);border-radius:6px}
 .dpet-settings .dp-maker-grid {grid-template-columns:repeat(4,minmax(0,1fr));margin-top:12px}
@@ -129,6 +129,9 @@ export const settingsCSS = `
   .dpet-settings .dp-field span {width:100%}
   .dpet-settings .dp-field input {text-align:left}
   .dpet-settings .dp-tabs button {padding:4px 6px}
+}
+@container (max-width:380px) {
+  .dpet-settings .dp-tabs button {flex:1 1 28%}
 }
 @media (prefers-reduced-motion:reduce) {.dpet-settings *,.dpet-settings *::before{transition:none!important}}
 @media (forced-colors:active) {.dpet-settings input[role="switch"]{appearance:auto;padding:0}.dpet-settings input[role="switch"]::before{display:none}}

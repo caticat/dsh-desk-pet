@@ -1,3 +1,4 @@
+import { writeSettings } from './state.js'
 import { React } from './runtime.js'
 import { nowMs, prefersReducedMotion } from './motion.js'
 
@@ -107,10 +108,18 @@ export function flightVisual(flight, skin, overhang, size) {
 }
 
 export function usePhysics({
-  size, skin, overhang, savedX, savedY, snapToSurface, anchor, settleTick,
+  size, skin, overhang, savedX, savedY, snapToSurface, anchor, resetPosition, settleTick,
   positionRef, setPosition, flightRef, dragRef, anchorRef, preferredXRef, launchRef, enabled,
 }) {
+  const previousReset = React.useRef(resetPosition)
+  const wasSnapped = React.useRef(snapToSurface)
   React.useEffect(function () {
+    const reset = previousReset.current !== resetPosition
+    previousReset.current = resetPosition
+    const detach = wasSnapped.current && !snapToSurface && savedX === null && savedY === null
+    wasSnapped.current = snapToSurface
+    if (reset) preferredXRef.current = null
+    if (reset || !snapToSurface || !enabled) flightRef.current = null
     var frame = 0
     var disposed = false
 
@@ -268,8 +277,13 @@ export function usePhysics({
     // both for a throw and for the settle after a drop.
     function launch(vx, vy) {
       var from = positionRef.current
-      if (!from || !enabled || prefersReducedMotion()) {
-        // Reduced motion: place it directly, no bounce.
+      // Free placement keeps the exact release point. The settings update
+      // will reapply it after this handler returns.
+      if (!snapToSurface) return
+      const surface = anchorRef.current
+      const nearEdge = surface && from && from.y >= surface.top - size + overhang - 10
+      if (!from || !enabled || prefersReducedMotion() || (nearEdge && vy >= -180)) {
+        // A short adjustment along the edge should stay under the pointer.
         flightRef.current = null
         place()
         return
@@ -306,9 +320,9 @@ export function usePhysics({
 
     // A changed anchor or skin cancels the old RAF. Resume an in-flight
     // throw against the new geometry rather than stranding it mid-air.
-    if (!enabled && flightRef.current) {
-      flightRef.current = null
-      place()
+    if (detach && !reset && positionRef.current) {
+      const { x, y } = positionRef.current
+      writeSettings({ x, y })
     } else if (flightRef.current) fly()
     else place()
 
@@ -324,5 +338,5 @@ export function usePhysics({
       window.removeEventListener('scroll', schedule, true)
       if (frame) window.cancelAnimationFrame(frame)
     }
-  }, [size, skin, overhang, savedX, savedY, snapToSurface, anchor, settleTick, enabled])
+  }, [size, skin, overhang, savedX, savedY, snapToSurface, anchor, resetPosition, settleTick, enabled])
 }

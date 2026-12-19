@@ -50,24 +50,31 @@ export function PosePreview({ skins, current, t }) {
   const control = { minWidth: 0, maxWidth: '100%', border: '1px solid var(--dsw-alias-border-l1)', borderRadius: 6,
     padding: '5px 8px', font: 'inherit', background: 'var(--dsw-alias-bg-layer-1)', color: 'inherit' }
   const button = { minWidth: 0, maxWidth: '100%' }
-  const move = step => setPose(poseKeys[(poseKeys.indexOf(pose) + step + poseKeys.length) % poseKeys.length])
+  function selectPose(next) {
+    setFrame(null)
+    setPaused(false)
+    setStep(-1)
+    setPose(next)
+  }
+  const move = step => selectPose(poseKeys[(poseKeys.indexOf(pose) + step + poseKeys.length) % poseKeys.length])
   return h('div', { style: { fontSize: '13px' } },
     h('button', { type: 'button', style: button, 'data-action': 'preview-toggle', 'aria-expanded': opened,
       onClick: () => setOpened(!opened) }, t(opened ? 'preview.close' : 'preview.open')),
-    opened && h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 14, alignItems: 'center', padding: '12px 0' } },
+    opened && h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 14, justifyContent: 'center', alignItems: 'center', padding: '12px 0' } },
       picture(pose, 128),
       h('div', { style: { display: 'grid', gap: 8, flex: '1 1 160px', minWidth: 0 } },
         h('select', { 'aria-label': t('skin.label'), 'data-action': 'preview-skin', style: control, value: skin.id,
-          onChange: event => setSelection(event.target.value) },
+          onChange: event => { setSelection(event.target.value); selectPose(pose) } },
           skins.map(item => h('option', { key: item.id, value: item.id }, item.label || item.id))),
         h('div', { style: { display: 'flex', alignItems: 'center', gap: 6 } },
           h('button', { type: 'button', style: button, 'aria-label': t('preview.prev'), onClick: () => move(-1) }, '‹'),
           h('select', { 'aria-label': t('preview.open'), 'data-action': 'preview-pose', value: pose,
-            style: { ...control, flex: 1 }, onChange: event => setPose(event.target.value) },
+            style: { ...control, flex: 1 }, onChange: event => selectPose(event.target.value) },
             poseKeys.map(key => h('option', { key, value: key }, t('pose.' + key)))),
           h('button', { type: 'button', style: button, 'aria-label': t('preview.next'), onClick: () => move(1) }, '›')),
-        h('span', { role: 'status' }, poseKeys.indexOf(pose) + 1 + ' / ' + poseKeys.length + ' · ' + pose),
-        h('span', { 'data-action': 'trigger-hint' }, t('trigger.' + pose)),
+        h('div', { className: 'dp-note', role: 'status' },
+          h('span', { style: { color: 'var(--accent)', marginRight: 8 } }, (poseKeys.indexOf(pose) + 1) + ' / ' + poseKeys.length),
+          h('span', { 'data-action': 'trigger-hint' }, t('trigger.' + pose))),
         actual && actual !== pose && actual === skin.motion?.bindings?.[pose] && h('span',null,t('bind.show')+' · '+t('pose.'+actual)),
         timeline.length>0 && h('button',{type:'button','data-action':'preview-sequence',onClick:()=>{
           setPaused(false);setFrame(null);setStep(step<0?0:-1)
@@ -95,7 +102,7 @@ export function PosePreview({ skins, current, t }) {
             const body = skin.poses?.[key]?.body
             const shared = body && poseKeys.some(other => other !== key && skin.poses?.[other]?.body === body)
             return h('button', { key, type: 'button', 'data-compare': key, 'aria-pressed': pose === key,
-              title: t('trigger.' + key), onClick: () => setPose(key),
+              title: t('trigger.' + key), onClick: () => selectPose(key),
               style: { ...button, padding: 4, display: 'flex', alignItems: 'center', flexDirection: 'column',
                 boxShadow: pose === key ? '0 0 0 2px var(--dsw-alias-brand-primary, #4d6bfe)' : undefined } },
               picture(key, 88), t('pose.' + key),

@@ -272,7 +272,7 @@ export function PetLayer() {
   }, [])
 
   usePhysics({
-    size, skin, overhang, savedX, savedY, snapToSurface, anchor, settleTick,
+    size, skin, overhang, savedX, savedY, snapToSurface, anchor, settleTick, resetPosition: snapshot.resetPosition,
     positionRef, setPosition, flightRef, dragRef, anchorRef, preferredXRef, launchRef, enabled:physics,
   })
 
@@ -385,7 +385,7 @@ export function PetLayer() {
   var interactive = !hidden && (passThrough ? ctrlDown || dragging : true)
 
   function onPointerDown(event) {
-    if (!interactive || event.button !== 0) return
+    if (!interactive || dragRef.current || event.button !== 0) return
     var point = positionRef.current
     if (!point) return
     event.preventDefault()
@@ -502,9 +502,10 @@ export function PetLayer() {
       /* The capture may already be released. */
     }
 
+    const cancelled = event.type === 'pointercancel' || event.type === 'lostpointercapture'
     var thrown = { vx: 0, vy: 0 }
     if (drag.moved && positionRef.current) {
-      thrown = throwVelocity(drag)
+      if (!cancelled) thrown = throwVelocity(drag)
       // Keep the column the pet was released in: it settles onto the card
       // directly below the release point rather than jumping to a fixed
       // fraction of the card.
@@ -520,7 +521,8 @@ export function PetLayer() {
 
     bumpDrag(function (value) { return value + 1 })
 
-    if (!drag.moved && event.type !== 'pointercancel') {
+    if (!drag.moved) {
+      if (cancelled) return
       const state=store.get()
       const reaction=cueFor('petted',state.sessionId)
       reaction.repeat=state.reaction?.pose==='petted' && state.reaction.sessionId===state.sessionId && state.reaction.until>nowMs()
@@ -554,7 +556,7 @@ export function PetLayer() {
       for (const animation of node?.getAnimations?.() || []) animation.cancel()
       return
     }
-    if (flight || old === 'landing' || !old || old === pose || dragging || !node?.animate || prefersReducedMotion()) return
+    if (flight || old === 'grabbed' || old === 'landing' || !old || old === pose || dragging || !node?.animate || prefersReducedMotion()) return
     const animation = node.animate([
       { scale: '1', transformOrigin: '50% 94%' },
       { scale: '1.025 .965', transformOrigin: '50% 94%', offset: .32 },
@@ -615,6 +617,7 @@ export function PetLayer() {
             : 'translate3d(-9999px,-9999px,0)',
           transition: dragging || flight || !physics ? 'none' : 'transform 140ms ease-out',
           pointerEvents: interactive ? 'auto' : 'none',
+          touchAction: 'none',
           cursor: dragging ? 'grabbing' : 'grab',
           visibility: position ? 'visible' : 'hidden',
           opacity: hidden ? 0 : 1,
@@ -631,6 +634,7 @@ export function PetLayer() {
         onPointerMove: onPointerMove,
         onPointerUp: endDrag,
         onPointerCancel: endDrag,
+        onLostPointerCapture: endDrag,
       },
       h(
         'div',

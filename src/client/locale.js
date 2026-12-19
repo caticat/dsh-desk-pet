@@ -4,7 +4,7 @@ var NS = 'dsh-desk-pet'
 
 var EN = {
   'physicsMotion.label': "Throw and landing effects",
-  'physicsMotion.hint': "Sway when lifted, fall and bounce on release. Turn off to settle immediately.",
+  'physicsMotion.hint': "Flick up to throw, or release to drop. Turn off to settle immediately.",
   'trigger.rising': "Flick upward and release.",
   'trigger.falling': "Release above the input box or pass the top of a throw.",
   'trigger.landing': "Touch down after a drop. Higher speeds give a stronger bounce.",
@@ -240,7 +240,7 @@ var EN = {
     'A lightweight pixel desktop pet perched on the composer card, reacting to context pressure and session activity.',
   'passThrough.label': 'Mouse-through',
   'passThrough.hint':
-    'Hovering hides the pet. Hold Ctrl to show, click and drag it. Turn this off to interact without Ctrl.',
+    'Hover to hide the pet. Hold Ctrl to click or drag it.',
   'skin.label': 'Appearance',
   'skin.whale': 'Pixel Whale Maid',
   'skin.slime': 'Gel Slime (Classic)',
@@ -285,7 +285,7 @@ var EN = {
     'Calm 0–{calmMax}% · Full {full}–{fullMax}% · Anxious {anxious}–{anxiousMax}% · Critical {critical}–100%',
   'snapToSurface.label': 'Rest on the composer',
   'snapToSurface.hint':
-    'Follow the top of the input box. Turn off to place the pet freely.',
+    'Follow the top edge. Turn off to keep the pet where you release it.',
   'notify.label': 'Completion notifications',
   'notify.hint':
     'Show the conversation title and reply summary. Click the notification to return to the conversation.',
@@ -311,7 +311,7 @@ var EN = {
 
 var ZH = {
   'physicsMotion.label': "抛落动效",
-  'physicsMotion.hint': "拎起时轻晃，松手后下落、回弹。关闭后直接就位。",
+  'physicsMotion.hint': "向上甩动可抛起，松手后自然落下。关闭后直接归位。",
   'trigger.rising': "向上甩动并松手。",
   'trigger.falling': "在输入框上方松手，或上抛后越过最高点。",
   'trigger.landing': "下落触地时短暂缓冲，速度越快回弹越明显。",
@@ -590,7 +590,7 @@ var ZH = {
   'thresholds.summary':
     '悠闲 0–{calmMax}% · 饱饱 {full}–{fullMax}% · 焦虑 {anxious}–{anxiousMax}% · 过载 {critical}–100%',
   'snapToSurface.label': '贴合输入框',
-  'snapToSurface.hint': '跟随输入框顶边移动，关闭后可自由摆放。',
+  'snapToSurface.hint': '跟随输入框顶边。关闭后，拖到哪里就停在哪里。',
   'notify.label': '对话完成通知',
   'notify.hint': '通知包含对话标题和回复摘要，点击可返回对应对话。',
   'notify.whenFocused': '窗口在前台聚焦时也提醒',
