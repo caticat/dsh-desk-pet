@@ -3,6 +3,15 @@ import { actions } from '../../actions.js'
 var NS = 'dsh-desk-pet'
 
 var EN = {
+  'chat.other': "Another pet’s chat is still open. Open this one before sending.",
+  'chat.open': "Open pet chat",
+  'chat.here': "In this pet’s chat",
+  'chat.opening': "Opening…",
+  'chat.hint': "Each skin has its own DSH chat. Open again to continue.",
+  'chat.unavailable': "This DSH instance cannot open pet chats.",
+  'chat.loading': "DSH is loading chats. Try again shortly.",
+  'chat.failed': "Could not open this pet’s chat. Please retry.",
+  'chat.temporary': "Chat links last until reload. Local storage is unavailable.",
   'motion.still': "Still",
   'motion.gentle': "Gentle",
   'motion.lively': "Lively",
@@ -339,6 +348,15 @@ var EN = {
 }
 
 var ZH = {
+  'chat.other': "当前仍是另一只宠物的对话，请先打开本角色的专属对话再发送。",
+  'chat.open': "打开专属对话",
+  'chat.here': "已在专属对话中",
+  'chat.opening': "正在打开…",
+  'chat.hint': "每个皮肤独享一个 DSH 会话，再次打开即可续聊。",
+  'chat.unavailable': "当前 DSH 未提供创建或打开会话的接口。",
+  'chat.loading': "DSH 会话列表加载中，请稍后再试。",
+  'chat.failed': "未能打开该皮肤的专属对话，请重试。",
+  'chat.temporary': "本地存储不可用，重载后请从 DSH 历史记录找回对话。",
   'motion.still': "静态",
   'motion.gentle': "轻柔",
   'motion.lively': "活泼",

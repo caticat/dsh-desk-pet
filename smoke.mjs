@@ -244,7 +244,7 @@ function loadPlugin(env, stored) {
 }
 
 // Applies the plugin to a fake Context and returns what it registered.
-function applyPlugin(plugin, env, sessions) {
+function applyPlugin(plugin, env, sessions, uiWorkspace) {
   const result = { registrations: [], slots: [], effects: [], injections: [] }
   const context = {
     get: () => undefined,
@@ -270,7 +270,7 @@ function applyPlugin(plugin, env, sessions) {
     },
     inject(deps, callback) {
       result.injections.push(deps)
-      return callback({ sessions: sessions })
+      return callback({ sessions, uiWorkspace })
     },
   }
   plugin.apply(context)
@@ -2114,6 +2114,7 @@ console.log('extended pet actions')
     for (const listener of listeners) listener()
   }
   local.window.fetch = async () => ({ ok: true, json: async () => ({ skins: [
+    { id: 'slime', kind:'slime' },
     { id: 'whale', motion: { sequences:{petted:{start:['thinking'],loop:['idle-full'],repeat:['idle-calm'],fps:4}}, pastimes: ['idle-full'], strips: { thinking: { layer: 'fxL', frames: 16, fps: 8 } },
       durations: { petted: 2100, reading: -10 } }, poses: { 'idle-full': { body: 'snack.png' }, 'idle-calm': { body: 'calm.png' }, thinking: { body: 'think.png', tail: 'tail.png', earL: 'l.png', earR: 'r.png', fxL: 'spark.png', fxR: 'drop.png' } } },
   ] }) })
@@ -2310,8 +2311,91 @@ console.log('extended pet actions')
   findAll(expand(preferences.render({})), n => n.props?.['data-line']==='hello')[0].props.onChange({target:{value:'早上好'}})
   detail('test-speech').props.onClick()
   check('bubble test uses the language being edited',speech()==='早上好')
+  const switchSkin = id => findAll(expand(preferences.render({})),n=>n.props?.['data-skin']===id && n.props?.className==='dp-card')[0].props.onClick()
+  switchSkin('slime')
+  expect('idle-calm','switching skin drops the previous pet reaction')
+  check('switching skin drops both speech previews',!speech() &&
+    !findAll(expand(preferences.render({})),n=>n.props?.className==='dsh-desk-pet__speech').length)
+  detail('test-speech').props.onClick()
+  check('second skin has its own greeting',!!speech() && speech()!=='早上好')
+  probe.render({sessionId:'b'})
+  check('changing DSH chats cancels a pending test greeting',!speech())
   globalThis.window = env.window
   globalThis.document = env.document
+}
+
+console.log('dedicated pet chats')
+{
+  const local = makeEnv()
+  const sessions = makeSessions()
+  sessions.summary.phase='ready'
+  sessions.summary.byId.work={id:'work',running:false}
+  const opens=[], requests=[]
+  sessions.create = async options => {
+    requests.push(options)
+    const id='pet-'+requests.length
+    sessions.summary.byId[id]={id,blank:true}
+    return id
+  }
+  const workspace={openSession:id=>opens.push(id)}
+  function mount() {
+    local.React=makeReact()
+    const app=applyPlugin(loadPlugin(local),local,sessions,workspace)
+    const slot=name=>prepare(app.registrations.find(r=>r.slot===name).component)
+    const prefs=slot('settings.section')
+    const probe=slot('conversation.composer.dock')
+    probe.render({sessionId:'work'})
+    const find=fn=>findAll(expand(prefs.render({})),n=>fn(n.props||{}))[0]
+    return {
+      enter:()=>find(p=>p['data-action']==='pet-chat').props.onClick(),
+      select:id=>find(p=>p['data-skin']===id && p.className==='dp-card').props.onClick(),
+      here:()=>find(p=>p['data-action']==='pet-chat').props.disabled,
+      switchTab:sessionId=>probe.render({sessionId})
+    }
+  }
+  const view=mount()
+  sessions.summary.phase='pending'
+  await view.enter()
+  check('pet chat waits for the DSH list without adopting the work session',!opens.length && !requests.length)
+  sessions.summary.phase='ready'
+  await Promise.all([view.enter(),view.enter()])
+  check('double click creates one fresh chat without a source session',
+    requests.length===1 && Object.keys(requests[0]).length===0 && opens.join()==='pet-1')
+  view.switchTab('pet-1')
+  check('pet chat recognizes its own active conversation',view.here())
+  view.select('slime')
+  check('changing appearance alone never creates a chat',!view.here() && requests.length===1)
+  await view.enter()
+  check('different skins open distinct native DSH sessions',opens.join()==='pet-1,pet-2')
+  view.switchTab('pet-2')
+  view.select('whale')
+  await view.enter()
+  check('switching back resumes only the original skin session',opens.at(-1)==='pet-1' && requests.length===2)
+  const restored=mount()
+  restored.select('slime')
+  await restored.enter()
+  check('chat binding survives plugin reload outside exported preferences',opens.at(-1)==='pet-2' && requests.length===2 &&
+    !local.storage.get('dsh-desk-pet.settings').includes('pet-2'))
+  delete sessions.summary.byId['pet-2']
+  const create=sessions.create
+  sessions.create=async()=> 'pet-1'
+  const before=opens.length
+  await restored.enter()
+  check('declines a reused session ID from the host',opens.length===before)
+  let finish
+  sessions.create=()=>new Promise(resolve=>{finish=resolve})
+  const slow=restored.enter()
+  restored.select('whale')
+  finish('replacement')
+  sessions.summary.byId.replacement={id:'replacement'}
+  await slow
+  check('late session creation cannot navigate for a different skin',opens.length===before)
+  restored.select('slime')
+  sessions.create=create
+  await restored.enter()
+  check('a deleted pet chat gets an independent replacement',opens.at(-1)==='replacement')
+  globalThis.window=env.window
+  globalThis.document=env.document
 }
 
 console.log('hot reload')

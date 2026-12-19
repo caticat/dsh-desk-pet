@@ -1,3 +1,4 @@
+import { PetChat } from './pet-chat.js'
 import { poseKeys } from '../../actions.js'
 import { React,h,services } from './runtime.js'
 import { store,writeSettings,readSettings,clampSize,useSnapshot } from './state.js'
@@ -128,6 +129,7 @@ export function Quick({point,close}) {
     panel ? h(services.Panel) : h('div',{className:'dp-detail'},
       h('select',{value:settings.skin,'aria-label':t('skin.label'),onChange:e=>writeSettings({skin:e.target.value})},
         (list||[]).map(item=>h('option',{key:item.id,value:item.id},typeof item.name?.[services.language()]==='string'?item.name[services.language()]:item.id))),
+      h(PetChat,{key:settings.skin,skin:settings.skin,t,close}),
       h('div',{className:'dp-head'},button('−',()=>writeSettings({size:clampSize(settings.size-8)})),settings.size+' px',
         button('+',()=>writeSettings({size:clampSize(settings.size+8)}))),
       button(t(settings.basicMode?'v.resume':'v.pause'),()=>writeSettings({basicMode:!settings.basicMode})),

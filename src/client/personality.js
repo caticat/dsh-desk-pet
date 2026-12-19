@@ -94,13 +94,23 @@ export function preset(skin, event, lang) {
   return personality(skin).phrases[event] || common[event]
 }
 
-const recent = new Map()
+// Bounded, in-memory only. Switching back resumes that pet's cooldown and
+// line rotation without reviving an old bubble or saving any chat transcript.
+const conversations = new Map()
+function conversation(id) {
+  if (!conversations.has(id)) {
+    if (conversations.size >= 64) conversations.delete(conversations.keys().next().value)
+    conversations.set(id,{recent:new Map(),lastIdle:-Infinity})
+  }
+  return conversations.get(id)
+}
 export function customLines(text) {
   return [...new Set((text || '').split('\n').map(line => line.trim()).filter(Boolean))]
 }
 
 export function phrase(skin, event, lang = services.language()) {
-  const settings = store.get().settings
+  const { settings, speechScope } = store.get()
+  const { recent } = conversation(speechScope)
   const key = settings.skin + ':' + lang + ':' + event
   const hour = new Date().getHours()
   const slot = hour<6 || hour>=22 ? 0 : hour<11 ? 1 : hour<14 ? 2 : hour<18 ? 3 : 4
@@ -111,7 +121,6 @@ export function phrase(skin, event, lang = services.language()) {
   const line = chooseLine(customLines(settings.lines[key]), last) ||
     (timed !== last && timed) ||
     chooseLine(skin?.speech?.[lang]?.[event], last) || preset(skin, event, lang)
-  if (recent.size>256) recent.clear()
   recent.set(key,line)
   return line
 }
@@ -124,24 +133,24 @@ export function Bubble({ text, style }) {
   } }, text)
 }
 
-export function Speech({ skin, event, idle, token, sample, x, y, size, inline, dragging, running }) {
+export function Speech({ speechScope, skin, event, idle, token, sample, x, y, size, inline, dragging, running }) {
   const [line, setLine] = React.useState(null)
-  const lastIdle = React.useRef(-Infinity)
   const seen = React.useRef(null)
   React.useEffect(() => {
-    if (document.hidden || !window.setTimeout) return
-    const testing = sample && sample.skin === store.get().settings.skin && sample !== seen.current && sample.until > Date.now()
+    if (document.hidden || !window.setTimeout || speechScope !== store.get().speechScope) return
+    const chat = conversation(speechScope)
+    const testing = sample && sample.speechScope === speechScope && sample !== seen.current && sample.until > Date.now()
     seen.current = sample
     if (!testing && !event) {
       setLine(previous => running || previous?.idle || previous?.event === 'waiting' ? null : previous)
       return
     }
-    if (!testing && idle && Date.now() - lastIdle.current < 45000) return
+    if (!testing && idle && Date.now() - chat.lastIdle < 45000) return
     const text = testing ? sample.text : phrase(skin, event)
     if (!text) return
-    if (!testing && idle) lastIdle.current = Date.now()
+    if (!testing && idle) chat.lastIdle = Date.now()
     setLine({ text, event: testing ? null : event, idle: !testing && idle })
-  }, [event, idle, token, sample, running])
+  }, [speechScope, event, idle, token, sample, running])
 
   // The pose may end before its text has been read. Only a new line replaces it.
   React.useEffect(() => {

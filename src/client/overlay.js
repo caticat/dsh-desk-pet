@@ -669,7 +669,7 @@ export function PetLayer() {
           : h(PetArt, { level: level, size: size, pose: frame || pose })
       ),
       position && !flight && behavior(snapshot.settings, 'chatter') && h(Speech, {
-        key: skin + ':' + snapshot.sessionId, skin: skinMeta(skin), sample: snapshot.speechTest,
+        key: snapshot.speechScope, speechScope:snapshot.speechScope, skin: skinMeta(skin), sample: snapshot.speechTest,
         event: pastime || (['celebrating', 'error', 'petted', 'waiting'].includes(pose) ? pose : null),
         idle: !!pastime, token: snapshot.reaction, dragging, running: snapshot.running,
         x: position.x, y: position.y, size,

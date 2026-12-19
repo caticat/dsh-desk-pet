@@ -146,6 +146,10 @@ export const settingsCSS = `
 .dpet-settings .dp-current>details[open] {padding-bottom:10px}
 .dpet-settings .dp-current>details>summary:hover,.dpet-settings .dp-current>details[open]>summary,
 .dpet-settings .dp-current button[data-action=preview-toggle]:is(:hover,[aria-expanded=true]) {color:var(--accent);background:none}
+.dpet-settings .dp-chat {display:flex;align-items:center;flex-wrap:wrap;gap:6px 10px}
+.dpet-settings .dp-current>.dp-chat {padding:11px 0}
+.dpet-settings .dp-chat .dp-note {flex:1 1 160px}
+.dpet-settings .dp-chat button {color:var(--accent)}
 .dpet-settings .dp-current .dp-actions {padding-block:6px}
 .dpet-settings .dp-detail>.dp-lines {margin:0}
 .dpet-settings .dp-detail>.dp-actions {margin:0}

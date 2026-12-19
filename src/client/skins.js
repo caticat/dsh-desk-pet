@@ -1,3 +1,4 @@
+import { forgetChat } from './pet-chat.js'
 import { resolvePose, normalizeSpeech, required as BASE_POSES, normalizeMotion } from '../../actions.js'
 import { React } from './runtime.js'
 import { DEFAULT_SKIN, normalizeSkin, store, writeSettings } from './state.js'
@@ -346,6 +347,7 @@ export function removeSkin(id) {
     .then(function () {
       putSkins({ busy: null })
       var current = store.get().settings.skin
+      forgetChat(id)
       if (current === id) writeSettings({ skin: DEFAULT_SKIN })
       return loadSkins()
     })

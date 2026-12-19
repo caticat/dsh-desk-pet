@@ -151,6 +151,12 @@ export function readSettings(backup) {
 // Shared observable state
 // ---------------------------------------------------------------------
 
+// DSH owns the work session. The pet's temporary conversation is scoped
+// to both the selected skin and the active work session (including a blank tab).
+function speechScope(state) {
+  return JSON.stringify([state.settings.skin, state.sessionId])
+}
+
 export var store = (function () {
   var state = {
     settings: readSettings(),
@@ -163,6 +169,7 @@ export var store = (function () {
     // Null until the probe has measured one.
     anchor: null,
   }
+  state.speechScope = speechScope(state)
   var listeners = []
   // The anchor carries its DOM element for observation, so a fresh object with
   // identical geometry must not count as a change: otherwise every re-measure
@@ -190,6 +197,10 @@ export var store = (function () {
         }
       }
       if (!next) return
+      if (next.settings.skin !== state.settings.skin || next.sessionId !== state.sessionId) {
+        next.speechScope = speechScope(next)
+        next.speechTest = next.reaction = next.impulse = next.toolCue = null
+      }
       state = next
       for (var i = 0; i < listeners.length; i++) {
         try {
@@ -223,7 +234,7 @@ export function writeSettings(patch) {
     /* Storage is best effort; the in-memory value still applies. */
   }
   var nextPatch = { settings, unsaved: !persisted }
-  if (settings.skin !== current.settings.skin || !behavior(settings, 'chatter')) nextPatch.speechTest = null
+  if (!behavior(settings, 'chatter')) nextPatch.speechTest = null
   if (patch && patch.thresholds !== undefined) {
     nextPatch.level = levelOf(current.pressure, settings.thresholds)
   }

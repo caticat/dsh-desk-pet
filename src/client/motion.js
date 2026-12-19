@@ -49,6 +49,7 @@ export function cueFor(pose, sessionId) {
 
 export function usePetPose(snapshot, dragging, ref,inactive) {
   var session = snapshot.sessionId
+  const scope = snapshot.speechScope
   var level = snapshot.level || 'calm'
   var mode = snapshot.activity || 'idle'
   var cue = snapshot.toolCue
@@ -77,7 +78,7 @@ export function usePetPose(snapshot, dragging, ref,inactive) {
   React.useEffect(function () {
     var previous = last.current
     function commit() {
-      last.current = { session: session, pose: desired, at: nowMs() }
+      last.current = { scope, pose: desired, at: nowMs() }
       held[1](last.current)
     }
     if (!inWork || !window.setTimeout) {
@@ -85,13 +86,13 @@ export function usePetPose(snapshot, dragging, ref,inactive) {
       held[1](null)
       return
     }
-    if (!previous || previous.session !== session) return commit()
+    if (!previous || previous.scope !== scope) return commit()
     if (previous.pose === desired) return
     var wait = actions[previous.pose].hold - (nowMs() - previous.at)
     if (wait <= 0) return commit()
     var timer = window.setTimeout(commit, wait)
     return function () { window.clearTimeout(timer) }
-  }, [session, desired, inWork])
+  }, [scope, desired, inWork])
 
   React.useEffect(function () {
     if (!reaction || !window.setTimeout) return
@@ -129,9 +130,9 @@ export function usePetPose(snapshot, dragging, ref,inactive) {
       window.removeEventListener('pointerdown', reset, true)
       window.clearTimeout(nap)
     }
-  }, [canNap, session, delay])
+  }, [canNap, scope, delay])
 
-  const stream = inWork && held[0]?.session === session ? held[0].pose : desired
+  const stream = inWork && held[0]?.scope === scope ? held[0].pose : desired
   const pastime = usePastime(skin, !inactive && idle && !liveCue && !sleeping[0] && level === 'calm' &&
     behavior(snapshot.settings, 'autonomous') && !prefersReducedMotion(), session, ref, accent, behavior(snapshot.settings, 'animations'))
   const pose = priorityPose(

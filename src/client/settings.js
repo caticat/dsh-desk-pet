@@ -1,3 +1,4 @@
+import { PetChat } from './pet-chat.js'
 import { Manager, Maintenance } from './controls.js'
 import { Submission, Contributions, PersonalExport, categories, selector, link } from './community.js'
 import { SkinMaker } from './maker.js'
@@ -238,6 +239,7 @@ function SkinPicker(props) {
       h('span',{className:'dp-note'},skinText(skin.description)),
       skin.minPluginVersion && h('span',{className:'dp-note'},'DSH Desk Pet ≥ '+skin.minPluginVersion)),
 
+      h(PetChat,{skin:skin.id,t}),
       h('label', { className: 'dp-head dp-profile' },
         h('span', { className: 'dp-caption' }, t('profile.title')),
         h('select', { 'data-action': 'personality', style: { ...NUM_INPUT, width: 'auto', minHeight: 30 },
@@ -405,8 +407,8 @@ export function makeSettingsSection(t, subscribeLocale) {
     var snapshot = useSnapshot()
     const tab = React.useState('installed')
     function testSpeech(lang) {
-      const skin = store.get().settings.skin
-      store.put({ speechTest: { skin, text: phrase(skinMeta(skin), 'hello', lang), until: Date.now() + 3400 } })
+      const { settings:{skin}, speechScope } = store.get()
+      store.put({ speechTest: { speechScope, text: phrase(skinMeta(skin), 'hello', lang), until: Date.now() + 3400 } })
     }
     var sizePair = React.useState(snapshot.settings.size)
     var size = sizePair[0]
@@ -479,7 +481,7 @@ export function makeSettingsSection(t, subscribeLocale) {
     const currentSkin = skinMeta(settings.skin)
     const tools = behavior(settings, 'chatter') && (lang => h('div', { className: 'dp-actions', role: 'status' },
       button('test-speech', 'chatter.test', () => testSpeech(lang)),
-      h(Speech, { inline: true, skin: currentSkin, sample: snapshot.speechTest })))
+      h(Speech, { key:snapshot.speechScope, speechScope:snapshot.speechScope, inline: true, skin: currentSkin, sample: snapshot.speechTest })))
     const { full, anxious, critical } = thresholds
     return h('div', { className: 'dpet-settings' },
       h('style', null, settingsCSS),

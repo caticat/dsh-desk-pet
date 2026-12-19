@@ -443,6 +443,9 @@ var deskPet = (() => {
     }
     return next;
   }
+  function speechScope(state) {
+    return JSON.stringify([state.settings.skin, state.sessionId]);
+  }
   var store = (function() {
     var state = {
       settings: readSettings(),
@@ -455,6 +458,7 @@ var deskPet = (() => {
       // Null until the probe has measured one.
       anchor: null
     };
+    state.speechScope = speechScope(state);
     var listeners = [];
     function sameAnchor(a, b) {
       if (a === b) return true;
@@ -475,6 +479,10 @@ var deskPet = (() => {
           }
         }
         if (!next) return;
+        if (next.settings.skin !== state.settings.skin || next.sessionId !== state.sessionId) {
+          next.speechScope = speechScope(next);
+          next.speechTest = next.reaction = next.impulse = next.toolCue = null;
+        }
         state = next;
         for (var i = 0; i < listeners.length; i++) {
           try {
@@ -505,7 +513,7 @@ var deskPet = (() => {
       persisted = false;
     }
     var nextPatch = { settings, unsaved: !persisted };
-    if (settings.skin !== current.settings.skin || !behavior(settings, "chatter")) nextPatch.speechTest = null;
+    if (!behavior(settings, "chatter")) nextPatch.speechTest = null;
     if (patch && patch.thresholds !== void 0) {
       nextPatch.level = levelOf(current.pressure, settings.thresholds);
     }
@@ -530,6 +538,98 @@ var deskPet = (() => {
     if (percent >= t.anxious) return "anxious";
     if (percent >= t.full) return "full";
     return "calm";
+  }
+
+  // src/client/pet-chat.js
+  var storageKey = "dsh-desk-pet.chats.v1";
+  var volatileLinks = null;
+  var pending = /* @__PURE__ */ new Map();
+  function readLinks() {
+    if (volatileLinks) return volatileLinks;
+    try {
+      const pairs = JSON.parse(window.localStorage.getItem(storageKey) || "[]");
+      return new Map(pairs.filter(([key, id]) => typeof key === "string" && typeof id === "string" && id));
+    } catch {
+      return /* @__PURE__ */ new Map();
+    }
+  }
+  function save(links) {
+    try {
+      window.localStorage.setItem(storageKey, JSON.stringify([...links]));
+      volatileLinks = null;
+    } catch {
+      volatileLinks = links;
+    }
+  }
+  function forgetChat(skin) {
+    pending.delete(skin);
+    const links = readLinks();
+    if (links.delete(skin)) save(links);
+  }
+  async function openChat(skin, token, origin) {
+    const { sessions, workspace } = services;
+    if (!sessions?.create || !workspace?.openSession) throw Error("chat.unavailable");
+    const active = () => pending.get(skin) === token && services.sessions === sessions && services.workspace === workspace && store.get().speechScope === origin;
+    if (!active()) return false;
+    const list = sessions.list?.getSnapshot?.();
+    if (!list?.byId || list.phase && list.phase !== "ready") throw Error("chat.loading");
+    let links = readLinks();
+    let id = links.get(skin);
+    const shared = (candidate) => [...links].some(([other, value]) => other !== skin && value === candidate);
+    if (!id || shared(id) || !Object.hasOwn(list.byId, id)) {
+      const existing = new Set(Object.keys(list.byId));
+      if (store.get().sessionId) existing.add(store.get().sessionId);
+      id = await sessions.create({});
+      if (pending.get(skin) !== token || sessions !== services.sessions) return false;
+      links = readLinks();
+      if (typeof id !== "string" || !id || existing.has(id) || shared(id) || id === store.get().sessionId) throw Error("chat.failed");
+      links.set(skin, id);
+      save(links);
+    }
+    if (!active()) return false;
+    if (store.get().sessionId !== id) await workspace.openSession(id);
+    return true;
+  }
+  function PetChat({ skin, t, close }) {
+    const snapshot = useSnapshot();
+    const [busy, setBusy] = React.useState(false);
+    const [error, setError] = React.useState("");
+    const links = readLinks();
+    const other = snapshot.sessionId && [...links].some(([owner, id]) => owner !== skin && id === snapshot.sessionId);
+    const here = !other && snapshot.sessionId && links.get(skin) === snapshot.sessionId;
+    async function enter() {
+      if (pending.has(skin) || store.get().settings.skin !== skin) return;
+      const token = {};
+      pending.set(skin, token);
+      setBusy(true);
+      setError("");
+      const run = () => openChat(skin, token, snapshot.speechScope);
+      try {
+        const opened = window.navigator?.locks?.request ? await window.navigator.locks.request(storageKey, run) : await run();
+        if (opened) close?.();
+      } catch (err) {
+        setError(["chat.unavailable", "chat.loading"].includes(err?.message) ? err.message : "chat.failed");
+      } finally {
+        if (pending.get(skin) === token) pending.delete(skin);
+        setBusy(false);
+      }
+    }
+    return h(
+      "div",
+      { className: "dp-chat" },
+      h("button", {
+        type: "button",
+        "data-action": "pet-chat",
+        disabled: !!here || busy,
+        onClick: enter,
+        title: t("chat.hint")
+      }, t(busy ? "chat.opening" : here ? "chat.here" : "chat.open")),
+      (!close || error || other || volatileLinks) && h(
+        "span",
+        { className: "dp-note", role: "status" },
+        t(error || (other ? "chat.other" : volatileLinks ? "chat.temporary" : "chat.hint"))
+      )
+    );
   }
 
   // src/client/skins.js
@@ -850,6 +950,7 @@ var deskPet = (() => {
     }).then(function() {
       putSkins({ busy: null });
       var current = store.get().settings.skin;
+      forgetChat(id);
       if (current === id) writeSettings({ skin: DEFAULT_SKIN });
       return loadSkins();
     }).catch(function(error) {
@@ -998,19 +1099,26 @@ var deskPet = (() => {
     if (lang === "en") return voices[profileName(skin)][event] || english[event];
     return personality(skin).phrases[event] || common[event];
   }
-  var recent = /* @__PURE__ */ new Map();
+  var conversations = /* @__PURE__ */ new Map();
+  function conversation(id) {
+    if (!conversations.has(id)) {
+      if (conversations.size >= 64) conversations.delete(conversations.keys().next().value);
+      conversations.set(id, { recent: /* @__PURE__ */ new Map(), lastIdle: -Infinity });
+    }
+    return conversations.get(id);
+  }
   function customLines(text) {
     return [...new Set((text || "").split("\n").map((line) => line.trim()).filter(Boolean))];
   }
   function phrase(skin, event, lang = services.language()) {
-    const settings = store.get().settings;
+    const { settings, speechScope: speechScope2 } = store.get();
+    const { recent } = conversation(speechScope2);
     const key = settings.skin + ":" + lang + ":" + event;
     const hour = (/* @__PURE__ */ new Date()).getHours();
     const slot = hour < 6 || hour >= 22 ? 0 : hour < 11 ? 1 : hour < 14 ? 2 : hour < 18 ? 3 : 4;
     const timed = settings.dayCycle && event === "hello" ? (lang === "zh" ? ["夜深了，早点休息。", "早安！", "午安，记得吃饭。", "下午好！", "晚上好！"] : ["Rest well tonight.", "Good morning!", "Time for lunch!", "Good afternoon!", "Good evening!"])[slot] : "";
     const last = recent.get(key);
     const line = chooseLine(customLines(settings.lines[key]), last) || timed !== last && timed || chooseLine(skin?.speech?.[lang]?.[event], last) || preset(skin, event, lang);
-    if (recent.size > 256) recent.clear();
     recent.set(key, line);
     return line;
   }
@@ -1033,24 +1141,24 @@ var deskPet = (() => {
       ...style
     } }, text);
   }
-  function Speech({ skin, event, idle, token, sample, x, y, size, inline, dragging, running }) {
+  function Speech({ speechScope: speechScope2, skin, event, idle, token, sample, x, y, size, inline, dragging, running }) {
     const [line, setLine] = React.useState(null);
-    const lastIdle = React.useRef(-Infinity);
     const seen = React.useRef(null);
     React.useEffect(() => {
-      if (document.hidden || !window.setTimeout) return;
-      const testing = sample && sample.skin === store.get().settings.skin && sample !== seen.current && sample.until > Date.now();
+      if (document.hidden || !window.setTimeout || speechScope2 !== store.get().speechScope) return;
+      const chat = conversation(speechScope2);
+      const testing = sample && sample.speechScope === speechScope2 && sample !== seen.current && sample.until > Date.now();
       seen.current = sample;
       if (!testing && !event) {
         setLine((previous) => running || previous?.idle || previous?.event === "waiting" ? null : previous);
         return;
       }
-      if (!testing && idle && Date.now() - lastIdle.current < 45e3) return;
+      if (!testing && idle && Date.now() - chat.lastIdle < 45e3) return;
       const text = testing ? sample.text : phrase(skin, event);
       if (!text) return;
-      if (!testing && idle) lastIdle.current = Date.now();
+      if (!testing && idle) chat.lastIdle = Date.now();
       setLine({ text, event: testing ? null : event, idle: !testing && idle });
-    }, [event, idle, token, sample, running]);
+    }, [speechScope2, event, idle, token, sample, running]);
     React.useEffect(() => {
       if (!line) return;
       const timer = window.setTimeout(() => setLine(null), 3400);
@@ -1111,6 +1219,7 @@ var deskPet = (() => {
   }
   function usePetPose(snapshot, dragging, ref, inactive) {
     var session = snapshot.sessionId;
+    const scope = snapshot.speechScope;
     var level = snapshot.level || "calm";
     var mode = snapshot.activity || "idle";
     var cue = snapshot.toolCue;
@@ -1138,7 +1247,7 @@ var deskPet = (() => {
     React.useEffect(function() {
       var previous = last.current;
       function commit() {
-        last.current = { session, pose: desired, at: nowMs() };
+        last.current = { scope, pose: desired, at: nowMs() };
         held[1](last.current);
       }
       if (!inWork || !window.setTimeout) {
@@ -1146,7 +1255,7 @@ var deskPet = (() => {
         held[1](null);
         return;
       }
-      if (!previous || previous.session !== session) return commit();
+      if (!previous || previous.scope !== scope) return commit();
       if (previous.pose === desired) return;
       var wait = actions[previous.pose].hold - (nowMs() - previous.at);
       if (wait <= 0) return commit();
@@ -1154,7 +1263,7 @@ var deskPet = (() => {
       return function() {
         window.clearTimeout(timer);
       };
-    }, [session, desired, inWork]);
+    }, [scope, desired, inWork]);
     React.useEffect(function() {
       if (!reaction || !window.setTimeout) return;
       var timer = window.setTimeout(function() {
@@ -1191,8 +1300,8 @@ var deskPet = (() => {
         window.removeEventListener("pointerdown", reset, true);
         window.clearTimeout(nap);
       };
-    }, [canNap, session, delay]);
-    const stream = inWork && held[0]?.session === session ? held[0].pose : desired;
+    }, [canNap, scope, delay]);
+    const stream = inWork && held[0]?.scope === scope ? held[0].pose : desired;
     const pastime = usePastime(skin, !inactive && idle && !liveCue && !sleeping[0] && level === "calm" && behavior(snapshot.settings, "autonomous") && !prefersReducedMotion(), session, ref, accent, behavior(snapshot.settings, "animations"));
     const pose = priorityPose(
       dragging && "grabbed",
@@ -1766,7 +1875,7 @@ var deskPet = (() => {
     const [restore, setRestore] = React.useState(null);
     const [msg, setMsg] = React.useState("");
     const skin = skinMeta(snap.settings.skin);
-    function save() {
+    function save2() {
       const a = document.createElement("a");
       a.href = URL.createObjectURL(new Blob([JSON.stringify({ plugin: "dsh-desk-pet", schema: 2, settings: snap.settings }, null, 2)], { type: "application/json" }));
       a.download = "desk-pet-settings.json";
@@ -1798,7 +1907,7 @@ var deskPet = (() => {
       h(
         "div",
         { className: "dp-actions" },
-        button(t("v.backup"), save),
+        button(t("v.backup"), save2),
         h("label", null, t("v.restore"), h("input", { type: "file", accept: ".json", "data-action": "settings-file", onChange: load }))
       ),
       restore && h(
@@ -1893,6 +2002,7 @@ var deskPet = (() => {
           { value: settings.skin, "aria-label": t("skin.label"), onChange: (e) => writeSettings({ skin: e.target.value }) },
           (list || []).map((item) => h("option", { key: item.id, value: item.id }, typeof item.name?.[services.language()] === "string" ? item.name[services.language()] : item.id))
         ),
+        h(PetChat, { key: settings.skin, skin: settings.skin, t, close }),
         h(
           "div",
           { className: "dp-head" },
@@ -2057,6 +2167,10 @@ var deskPet = (() => {
 .dpet-settings .dp-current>details[open] {padding-bottom:10px}
 .dpet-settings .dp-current>details>summary:hover,.dpet-settings .dp-current>details[open]>summary,
 .dpet-settings .dp-current button[data-action=preview-toggle]:is(:hover,[aria-expanded=true]) {color:var(--accent);background:none}
+.dpet-settings .dp-chat {display:flex;align-items:center;flex-wrap:wrap;gap:6px 10px}
+.dpet-settings .dp-current>.dp-chat {padding:11px 0}
+.dpet-settings .dp-chat .dp-note {flex:1 1 160px}
+.dpet-settings .dp-chat button {color:var(--accent)}
 .dpet-settings .dp-current .dp-actions {padding-block:6px}
 .dpet-settings .dp-detail>.dp-lines {margin:0}
 .dpet-settings .dp-detail>.dp-actions {margin:0}
@@ -2994,7 +3108,7 @@ var deskPet = (() => {
     React.useEffect(function() {
       var disposed = false;
       var frame2 = 0;
-      var pending = 0;
+      var pending2 = 0;
       var clearTimer = 0;
       var cardObserver = null;
       var watchedCard = null;
@@ -3060,9 +3174,9 @@ var deskPet = (() => {
       var observer = null;
       if (typeof window.MutationObserver === "function" && window.document && window.document.body) {
         observer = new window.MutationObserver(function() {
-          if (pending) return;
-          pending = window.setTimeout(function() {
-            pending = 0;
+          if (pending2) return;
+          pending2 = window.setTimeout(function() {
+            pending2 = 0;
             scheduleMeasure();
           }, 80);
         });
@@ -3077,7 +3191,7 @@ var deskPet = (() => {
         window.removeEventListener("resize", scheduleMeasure);
         window.removeEventListener("scroll", scheduleMeasure, true);
         if (frame2) window.cancelAnimationFrame(frame2);
-        if (pending) window.clearTimeout(pending);
+        if (pending2) window.clearTimeout(pending2);
         if (clearTimer) window.clearTimeout(clearTimer);
         if (swayTimerRef.current) {
           window.clearTimeout(swayTimerRef.current);
@@ -3269,13 +3383,13 @@ var deskPet = (() => {
       var samples = drag.samples || [];
       if (samples.length < 2) return { vx: 0, vy: 0 };
       var release = nowMs();
-      var recent2 = [];
+      var recent = [];
       for (var i = 0; i < samples.length; i++) {
-        if (release - samples[i].t <= PHYSICS.throwWindowMs) recent2.push(samples[i]);
+        if (release - samples[i].t <= PHYSICS.throwWindowMs) recent.push(samples[i]);
       }
-      if (recent2.length < 2) return { vx: 0, vy: 0 };
-      var first = recent2[0];
-      var last = recent2[recent2.length - 1];
+      if (recent.length < 2) return { vx: 0, vy: 0 };
+      var first = recent[0];
+      var last = recent[recent.length - 1];
       var span = (last.t - first.t) / 1e3;
       if (!(span > 8e-3)) return { vx: 0, vy: 0 };
       return {
@@ -3449,7 +3563,8 @@ var deskPet = (() => {
           ) : h(PetArt, { level, size, pose: frame || pose })
         ),
         position && !flight && behavior(snapshot.settings, "chatter") && h(Speech, {
-          key: skin + ":" + snapshot.sessionId,
+          key: snapshot.speechScope,
+          speechScope: snapshot.speechScope,
           skin: skinMeta(skin),
           sample: snapshot.speechTest,
           event: pastime || (["celebrating", "error", "petted", "waiting"].includes(pose) ? pose : null),
@@ -3810,7 +3925,7 @@ var deskPet = (() => {
   }
   function PersonalExport({ skin, t, settings }) {
     const [state, setState] = React.useState("");
-    async function save() {
+    async function save2() {
       setState("sub.wait");
       try {
         const form = new FormData();
@@ -3835,7 +3950,7 @@ var deskPet = (() => {
       type: "button",
       "data-action": "personal-export",
       disabled: state === "sub.wait",
-      onClick: save
+      onClick: save2
     }, t("sub.personal")), state && t(state));
   }
   function status(pr, catalog) {
@@ -4234,7 +4349,7 @@ var deskPet = (() => {
         setWorking(false);
       }
     }
-    async function build(save) {
+    async function build(save2) {
       setWorking(true);
       setError("");
       try {
@@ -4245,8 +4360,8 @@ var deskPet = (() => {
         }
         const files = Object.fromEntries(Object.entries(art).map(([key, item]) => [key, item.file]));
         const zip2 = await makeSkinPack({ ...meta, files, speech: draft });
-        if (save === "submit") return setSubmission(zip2);
-        if (!save) return install(zip2);
+        if (save2 === "submit") return setSubmission(zip2);
+        if (!save2) return install(zip2);
         const link2 = document.createElement("a");
         link2.href = URL.createObjectURL(zip2);
         link2.download = meta.id + ".zip";
@@ -5279,6 +5394,7 @@ var deskPet = (() => {
             h("span", { className: "dp-note" }, skinText(skin.description)),
             skin.minPluginVersion && h("span", { className: "dp-note" }, "DSH Desk Pet ≥ " + skin.minPluginVersion)
           ),
+          h(PetChat, { skin: skin.id, t }),
           h(
             "label",
             { className: "dp-head dp-profile" },
@@ -5611,8 +5727,8 @@ var deskPet = (() => {
       var snapshot = useSnapshot();
       const tab = React.useState("installed");
       function testSpeech(lang) {
-        const skin = store.get().settings.skin;
-        store.put({ speechTest: { skin, text: phrase(skinMeta(skin), "hello", lang), until: Date.now() + 3400 } });
+        const { settings: { skin }, speechScope: speechScope2 } = store.get();
+        store.put({ speechTest: { speechScope: speechScope2, text: phrase(skinMeta(skin), "hello", lang), until: Date.now() + 3400 } });
       }
       var sizePair = React.useState(snapshot.settings.size);
       var size = sizePair[0];
@@ -5703,7 +5819,7 @@ var deskPet = (() => {
         "div",
         { className: "dp-actions", role: "status" },
         button2("test-speech", "chatter.test", () => testSpeech(lang)),
-        h(Speech, { inline: true, skin: currentSkin, sample: snapshot.speechTest })
+        h(Speech, { key: snapshot.speechScope, speechScope: snapshot.speechScope, inline: true, skin: currentSkin, sample: snapshot.speechTest })
       ));
       const { full, anxious, critical } = thresholds;
       return h(
@@ -5850,6 +5966,15 @@ var deskPet = (() => {
   // src/client/locale.js
   var NS = "dsh-desk-pet";
   var EN = {
+    "chat.other": "Another pet’s chat is still open. Open this one before sending.",
+    "chat.open": "Open pet chat",
+    "chat.here": "In this pet’s chat",
+    "chat.opening": "Opening…",
+    "chat.hint": "Each skin has its own DSH chat. Open again to continue.",
+    "chat.unavailable": "This DSH instance cannot open pet chats.",
+    "chat.loading": "DSH is loading chats. Try again shortly.",
+    "chat.failed": "Could not open this pet’s chat. Please retry.",
+    "chat.temporary": "Chat links last until reload. Local storage is unavailable.",
     "motion.still": "Still",
     "motion.gentle": "Gentle",
     "motion.lively": "Lively",
@@ -6197,6 +6322,15 @@ var deskPet = (() => {
     "section.title": "Desk Pet"
   };
   var ZH = {
+    "chat.other": "当前仍是另一只宠物的对话，请先打开本角色的专属对话再发送。",
+    "chat.open": "打开专属对话",
+    "chat.here": "已在专属对话中",
+    "chat.opening": "正在打开…",
+    "chat.hint": "每个皮肤独享一个 DSH 会话，再次打开即可续聊。",
+    "chat.unavailable": "当前 DSH 未提供创建或打开会话的接口。",
+    "chat.loading": "DSH 会话列表加载中，请稍后再试。",
+    "chat.failed": "未能打开该皮肤的专属对话，请重试。",
+    "chat.temporary": "本地存储不可用，重载后请从 DSH 历史记录找回对话。",
     "motion.still": "静态",
     "motion.gentle": "轻柔",
     "motion.lively": "活泼",

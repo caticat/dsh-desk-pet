@@ -25,6 +25,10 @@ Open **Settings → Desk Pet** and choose the **Settings** tab for display, beha
 - **Context thresholds** default to 15%, 60% and 85%. Above each threshold the pet changes its resting expression. The working pose changes at 60%.
 - **Completion notifications** are independent of speech. A system notification may include the conversation title and reply summary. Use the test button to check system permissions.
 
+**Open pet chat** from the right-click menu or the selected skin under **Installed**. Each skin ID gets a separate native DSH session. Reopening it resumes that conversation. Changing skins alone leaves the current chat open. Open the selected pet’s chat before sending a message through DSH. The plugin never sends a prompt or copies the previous conversation. Bubbles and personality do not set model instructions.
+
+DSH manages chat history. Only local links are stored in `dsh-desk-pet.chats.v1`, outside settings backups and skin packs. Removing a skin unlinks its chat without deleting the DSH history. If you delete the chat in DSH, opening it again creates a fresh session.
+
 **Pet animations** defaults to Gentle. Choose Still for pose changes only or Lively for bouncier movement. Turning off **Decorative effects** hides generated sparkles, steam and separate confetti while keeping page turns and typing. Embedded artwork and animated image files remain unchanged. Use **Replay** in the action preview to simulate an event. **Repeat pat** tests a separate reaction when supported.
 
 **Personality** lets each pet follow its skin or use Playful, Focused or Quiet behavior. Your saved phrases take priority.
