@@ -1,4 +1,4 @@
-import { resolvePose, normalizeSpeech, required as BASE_POSES, normalizeMotion } from '../../actions.js'
+import { publicPersona, resolvePose, normalizeSpeech, required as BASE_POSES, normalizeMotion } from '../../actions.js'
 import { React } from './runtime.js'
 import { DEFAULT_SKIN, normalizeSkin, store, writeSettings } from './state.js'
 
@@ -150,6 +150,7 @@ function normalizeSkinEntry(entry) {
     // Older Hosts returned builtin=false for bundled skins. Only user copies are removable.
     fromStore: !!entry.fromStore, needsRepair: !!entry.needsRepair,
     version: entry.version, backupVersion:entry.backupVersion,minPluginVersion:entry.minPluginVersion,
+    persona: publicPersona(entry.persona),
     motion: normalizeMotion(entry.motion), speech: normalizeSpeech(entry.speech),
     builtin: entry.source !== 'user',
     overhang: Number.isFinite(entry.overhang) ? entry.overhang : 0,

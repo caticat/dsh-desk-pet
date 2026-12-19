@@ -28,6 +28,9 @@ export const settingsCSS = `
 .dpet-settings .dp-lines .dp-head {margin-top:12px}
 .dpet-settings .dp-line {display:grid;grid-template-columns:minmax(54px,20%) 1fr auto;gap:6px;align-items:center;margin:6px 0}
 .dpet-settings .dp-line :is(input,textarea),.dpet-settings .dp-lines select {min-width:0;padding:6px 8px;border-radius:7px;color:inherit;background:var(--surface);border:1px solid var(--rule);font:inherit}
+.dpet-settings .dp-prompt {box-sizing:border-box;width:100%;max-height:18rem;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;resize:vertical;font:inherit;line-height:1.55;background:var(--surface);color:inherit;padding:9px;border:1px solid var(--rule);border-radius:7px}
+.dpet-settings .dp-persona .dp-prompt-field {display:grid;gap:6px;margin-top:10px}
+.dpet-settings .dp-persona .dp-review {padding:8px 0;border-bottom:1px solid var(--rule)}
 .dpet-settings .dp-persona .dp-line {grid-template-columns:minmax(68px,22%) minmax(0,1fr);align-items:start}
 .dpet-settings .dp-persona[open] {padding-bottom:12px}
 .dpet-settings .dp-line textarea {resize:vertical;line-height:1.4}

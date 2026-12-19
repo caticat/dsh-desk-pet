@@ -62,7 +62,8 @@ function preset(skin,t) {
   const profile = skinMeta(skin)?.motion?.personality || 'playful'
   const known = defaults.get(skin)
   // Imported artwork never supplies executable instructions to the model.
-  const name = known ? chatTitle(skin).slice(0,80) : t('role.generic')
+  const name = skin==='sakiko' ? (services.language()==='zh'?'丰川祥子':'Sakiko') :
+    known ? chatTitle(skin) : t('role.generic')
   return {name,address:'',prompt:t('role.'+(known || profile))}
 }
 
@@ -78,7 +79,8 @@ async function syncRole(skin,chat,role) {
   try {
     const response = await window.fetch(routeBase()+'/pet-role',{
       method:'POST',headers:{'content-type':'application/json','x-dsh-desk-pet':'role'},
-      body:JSON.stringify({skin,sessionId:chat.id,workspaceId:chat.workspaceId,role})
+      body:JSON.stringify({skin,sessionId:chat.id,workspaceId:chat.workspaceId,
+        role:{name:role.name,address:role.address,prompt:role.prompt}})
     })
     if (response.ok && (await response.json()).ok) return
   } catch { /* Never include persona text in an error. */ }
@@ -88,29 +90,56 @@ async function syncRole(skin,chat,role) {
 export function Persona({skin,t}) {
   const [draft,setDraft]=React.useState(()=>readRole(skin,t))
   const [status,setStatus]=React.useState('')
-  const busy=status==='chat.opening'
-  const field = (key,max) => h('label',{className:'dp-line',key},
+  const busy=status==='role.saveBusy'
+  const author=skinMeta(skin)?.persona
+  const approved=!!author && draft.approved===author
+  const defaults=preset(skin,t)
+  const source=approved && draft.prompt===author ? 'role.applied' :
+    draft.prompt===defaults.prompt ? 'role.base' : 'role.custom'
+  function edit(key,value) {
+    setStatus('')
+    setDraft({...draft,[key]:value})
+  }
+  const field=key=>h('label',{className:'dp-line',key},
     h('span',null,t('role.'+key)),
-    h(key==='prompt'?'textarea':'input',{'data-role-field':key,value:draft[key],maxLength:max,
-      disabled:busy,rows:key==='prompt'?4:undefined,placeholder:key==='address'?t('role.auto'):undefined,
-      onChange:e=>{setStatus('');setDraft({...draft,[key]:e.target.value})}}))
-  async function saveRole() {
-    const role={name:draft.name.trim(),address:draft.address.trim(),prompt:draft.prompt.trim()}
-    setStatus('chat.opening')
+    h('input',{'data-role-field':key,value:draft[key],disabled:busy,
+      placeholder:key==='address'?t('role.auto'):undefined,onChange:e=>edit(key,e.target.value)}))
+
+  async function saveRole(role) {
+    if (busy) return
+    setStatus('role.saveBusy')
     try {
       window.localStorage.setItem(roleKey(skin),JSON.stringify(role))
+    } catch {
+      setStatus('role.saveFailed')
+      return
+    }
+    setDraft(role)
+    try {
       const chat=readLinks().get(skin)
       if (chat && services.sessions?.list?.getSnapshot()?.byId?.[chat.id]) await syncRole(skin,chat,role)
       setStatus('role.saved')
-    } catch { setStatus('role.error') }
+    } catch { setStatus('role.syncFailed') }
   }
   return h('details',{className:'dp-lines dp-persona'},
     h('summary',null,t('role.title')),
     h('span',{className:'dp-note'},t('role.hint')),
-    field('name',80),field('address',48),field('prompt',1200),
+    author && h('details',{key:author,className:'dp-review'},
+      h('summary',null,t('role.review')),
+      h('p',{className:'dp-note'},t('role.reviewNote')),
+      h('pre',{className:'dp-prompt',dir:'auto'},author),
+      h('button',{type:'button','data-action':'use-persona',disabled:busy || !draft.name.trim(),
+        onClick:()=>saveRole({...draft,prompt:author,approved:author})},t('role.accept'))),
+    field('name'),field('address'),
+    h('label',{className:'dp-prompt-field'},
+      h('span',{className:'dp-head'},t('role.prompt'),h('small',{className:'dp-note'},t(source))),
+      h('textarea',{className:'dp-prompt','data-role-field':'prompt',rows:6,disabled:busy,
+        value:draft.prompt,onChange:e=>edit('prompt',e.target.value)})),
     h('div',{className:'dp-actions'},
-      h('button',{type:'button','data-action':'save-role',disabled:busy || !draft.name.trim() || !draft.prompt.trim(),onClick:saveRole},t('role.save')),
-      h('button',{type:'button',disabled:busy,onClick:()=>{setDraft(preset(skin,t));setStatus('')}},t('role.reset'))),
+      h('button',{type:'button','data-action':'save-role',disabled:busy || !draft.name.trim(),
+        onClick:()=>saveRole(draft)},t('role.save')),
+      h('button',{type:'button','data-action':'reset-role',disabled:busy,
+        onClick:()=>saveRole(approved ? {...defaults,prompt:author,approved:author} : defaults)},t('role.reset'))),
     status && h('span',{className:'dp-note',role:'status'},t(status)))
 }
 

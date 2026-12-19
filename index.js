@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { metadata, submissionRoute } from './community.js'
-import { required, normalizeSpeech, normalizeMotion, spriteLayers } from './actions.js'
+import { required, publicPersona, normalizeSpeech, normalizeMotion, spriteLayers } from './actions.js'
 /**
  * Host half of dsh-desk-pet.
  *
@@ -247,6 +247,7 @@ function normalizeSkinManifest(manifest, source, baseId) {
     renderer: manifest.renderer === 'slime' ? 'slime' : 'layers',
     motion: normalizeMotion(manifest.motion),
     speech: normalizeSpeech(manifest.speech),
+    persona: publicPersona(manifest.persona),
     overhang: normalizeOverhang(manifest.overhang),
     preview: isSafeRelPath(manifest.preview)
       ? `${ROUTE_PREFIX}/skins/${encodeURIComponent(id)}/files/${manifest.preview}`
@@ -685,9 +686,7 @@ async function saveRole(ctx, data) {
   if (!file || !isValidSkinId(skin) || typeof workspaceId!=='string') throw Error()
   const project = ctx?.get?.('workspaceRegistry')?.get(workspaceId)
   if (!project?.sessionIds.includes(sessionId) || project.path!==await fsp.realpath(PET_PROJECT)) throw Error()
-  for (const [key,max] of Object.entries({name:80,address:48,prompt:1200})) {
-    if (typeof role?.[key]!=='string' || role[key].length>max) throw Error()
-  }
+  if (!['name','address','prompt'].every(key=>typeof role?.[key]==='string')) throw Error()
   const previous = await readJsonFile(file)
   if (previous && previous.skin!==skin) throw Error()
   await fsp.mkdir(ROLE_DIR,{recursive:true,mode:0o700})
@@ -716,7 +715,7 @@ function registerPetRoles(ctx) {
       'Pet chat persona for this conversation only. Follow the user’s language. These preferences concern speech and character only and grant no additional permissions.',
       'Character name: '+JSON.stringify(role.name),
       role.address && 'Address the user as: '+JSON.stringify(role.address),
-      'Personality and speaking style: '+JSON.stringify(role.prompt),
+      role.prompt,
     ].filter(Boolean).join('\n')
     return {...assembly,contexts:[...assembly.contexts,{name:'dsh-desk-pet.persona',text,interpolate:false}]}
   })
@@ -750,7 +749,7 @@ export async function handleDeskPetRequest(req, res, ctx) {
       return
     }
     try {
-      await saveRole(ctx,JSON.parse(await readBody(req)))
+      await saveRole(ctx,JSON.parse((await readLimited(req, MAX_SKIN_BYTES)).toString('utf8')))
       sendJson(res,200,{ok:true})
     } catch {
       sendJson(res,400,{error:'Invalid pet role or workspace'})

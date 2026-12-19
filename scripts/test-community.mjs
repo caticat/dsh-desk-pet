@@ -26,7 +26,7 @@ assert.equal(resolvePose(metaSkin,'compacting'),'thinking')
 assert.deepEqual(normalizeMotion({sequences:{unknown:{loop:['reading']},reading:{fps:66,start:['bad','thinking']}}}),
   {sequences:{reading:{fps:4,start:['thinking']}}})
 const image = await readFile(new URL('../icon.png',import.meta.url))
-const archive = await makeSkinPack({id:'demo',sequences:{reading:{start:['idle-calm'],fps:5}},zh:'示例',en:'Example',speech,
+const archive = await makeSkinPack({id:'demo',persona:'Public character',sequences:{reading:{start:['idle-calm'],fps:5}},zh:'示例',en:'Example',speech,
   files:{'idle-calm':new File([image],'personal.png')}})
 async function unpack(bytes) {
   const stream = Readable.from([bytes])
@@ -39,6 +39,8 @@ const meta = {id:'demo',version:'1.0.1',author:'Example',github:'Alice',license:
   category:'animal',tags:['cat'],name:source.manifest.name,description:{zh:'示例',en:'Example'}}
 const pack = await prepareSubmission(meta,source)
 assert.deepEqual(pack.manifest.speech,speech)
+assert.equal(pack.manifest.persona,'Public character')
+assert.equal((await prepareSubmission({...meta,persona:'Private override'},source)).manifest.persona,'Public character')
 assert.equal(pack.manifest.minPluginVersion,'2.0.0')
 assert.equal(pack.manifest.motion.sequences.reading.fps,5)
 assert.equal(pack.manifest.privateNote,undefined)

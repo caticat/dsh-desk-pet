@@ -27,7 +27,7 @@ export function Submission({ skin, pack, preview, t, catalog, target, account = 
   const [approvedLines,setApprovedLines] = React.useState(null)
   const custom = !pack && Object.entries(settings.lines).some(([key,line])=>key.startsWith(skin.id+':') && line.trim())
   const personal = custom ? localSpeech(skin,settings.lines) : null
-  const content = JSON.stringify([skin.id,skin.version,skin.speech,personal])
+  const content = JSON.stringify([skin.id,skin.version,skin.speech,skin.persona,personal])
   const include = custom && approvedLines === content
   const speech = include ? personal : skin.speech || {}
   const previous = target
@@ -119,6 +119,8 @@ export function Submission({ skin, pack, preview, t, catalog, target, account = 
       h('p',null,fields.author+' · '+fields.license+' · '+t('skin.'+fields.category)+' · '+fields.tags),
       h('button',{type:'button',onClick:()=>{setReview(false);change('rightsConfirmed',false)}},t('sub.edit'))),
     h('div',{hidden:!review},
+    skin.persona && h('details',{open:true},h('summary',null,t('role.public')),
+      h('pre',{className:'dp-prompt'},skin.persona)),
     custom && h('label',{className:'dp-consent'},h('input',{type:'checkbox','data-action':'include-lines',checked:include,
       onChange:e=>{setApprovedLines(e.target.checked ? content : null);setConfirm(null);setUrl('');setMessage('')}}),t('sub.include')),
     h('details',{open:include},h('summary',null,t('sub.lines')),

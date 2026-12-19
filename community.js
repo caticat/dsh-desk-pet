@@ -6,7 +6,7 @@ import path from 'node:path'
 import semver from 'semver'
 import { parseImport, readLimited, skinPlan, validateArtwork, MAX_SKIN_BYTES, MAX_ASSET_BYTES } from './skin-files.js'
 import { zip } from './skin-pack.js'
-import { normalizeMotion, normalizeSpeech, poseKeys } from './actions.js'
+import { publicPersona, normalizeMotion, normalizeSpeech, poseKeys } from './actions.js'
 
 const repo = 'caticat/dsh-desk-pet-skins'
 const api = 'repos/' + repo
@@ -88,6 +88,7 @@ export async function prepareSubmission(input, source) {
     minPluginVersion: minimum,
     renderer:'layers', preview:paths.get(raw.preview) || poses['idle-calm'].body,
     overhang: Number.isFinite(raw.overhang) ? raw.overhang : 0,
+    persona:publicPersona(raw.persona),
     motion, speech:normalizeSpeech(input.speech ?? raw.speech), poses }
   entries.unshift([id + '/manifest.json',Buffer.from(JSON.stringify(manifest,null,2)+'\n')])
   requireValue(entries[0][1].length <= 65536 && total + entries[0][1].length <= MAX_SKIN_BYTES,'size')

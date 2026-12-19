@@ -286,6 +286,9 @@ var deskPet = (() => {
     ["fxL", "fx-l", 4],
     ["fxR", "fx-r", 4]
   ];
+  function publicPersona(value) {
+    return typeof value === "string" && value.trim() ? value : void 0;
+  }
   var speechEvents = ["hello", "petted", "waiting", "celebrating", "error", "idle-full", "reading", "working-calm", "peek", "stretch"];
   function normalizeSpeech(raw) {
     const speech = {};
@@ -663,6 +666,7 @@ var deskPet = (() => {
       version: entry.version,
       backupVersion: entry.backupVersion,
       minPluginVersion: entry.minPluginVersion,
+      persona: publicPersona(entry.persona),
       motion: normalizeMotion(entry.motion),
       speech: normalizeSpeech(entry.speech),
       builtin: entry.source !== "user",
@@ -1772,7 +1776,7 @@ var deskPet = (() => {
     const defaults = /* @__PURE__ */ new Map([["whale", "whale"], ["whale-hoodie", "hoodie"], ["slime", "slime"], ["sakiko", "sakiko"]]);
     const profile = skinMeta(skin)?.motion?.personality || "playful";
     const known = defaults.get(skin);
-    const name = known ? chatTitle(skin).slice(0, 80) : t("role.generic");
+    const name = skin === "sakiko" ? services.language() === "zh" ? "丰川祥子" : "Sakiko" : known ? chatTitle(skin) : t("role.generic");
     return { name, address: "", prompt: t("role." + (known || profile)) };
   }
   function readRole(skin, t) {
@@ -1788,7 +1792,12 @@ var deskPet = (() => {
       const response = await window.fetch(routeBase() + "/pet-role", {
         method: "POST",
         headers: { "content-type": "application/json", "x-dsh-desk-pet": "role" },
-        body: JSON.stringify({ skin, sessionId: chat.id, workspaceId: chat.workspaceId, role })
+        body: JSON.stringify({
+          skin,
+          sessionId: chat.id,
+          workspaceId: chat.workspaceId,
+          role: { name: role.name, address: role.address, prompt: role.prompt }
+        })
       });
       if (response.ok && (await response.json()).ok) return;
     } catch {
@@ -1798,34 +1807,43 @@ var deskPet = (() => {
   function Persona({ skin, t }) {
     const [draft, setDraft] = React.useState(() => readRole(skin, t));
     const [status2, setStatus] = React.useState("");
-    const busy = status2 === "chat.opening";
-    const field = (key, max) => h(
+    const busy = status2 === "role.saveBusy";
+    const author = skinMeta(skin)?.persona;
+    const approved = !!author && draft.approved === author;
+    const defaults = preset2(skin, t);
+    const source = approved && draft.prompt === author ? "role.applied" : draft.prompt === defaults.prompt ? "role.base" : "role.custom";
+    function edit(key, value) {
+      setStatus("");
+      setDraft({ ...draft, [key]: value });
+    }
+    const field = (key) => h(
       "label",
       { className: "dp-line", key },
       h("span", null, t("role." + key)),
-      h(key === "prompt" ? "textarea" : "input", {
+      h("input", {
         "data-role-field": key,
         value: draft[key],
-        maxLength: max,
         disabled: busy,
-        rows: key === "prompt" ? 4 : void 0,
         placeholder: key === "address" ? t("role.auto") : void 0,
-        onChange: (e) => {
-          setStatus("");
-          setDraft({ ...draft, [key]: e.target.value });
-        }
+        onChange: (e) => edit(key, e.target.value)
       })
     );
-    async function saveRole() {
-      const role = { name: draft.name.trim(), address: draft.address.trim(), prompt: draft.prompt.trim() };
-      setStatus("chat.opening");
+    async function saveRole(role) {
+      if (busy) return;
+      setStatus("role.saveBusy");
       try {
         window.localStorage.setItem(roleKey(skin), JSON.stringify(role));
+      } catch {
+        setStatus("role.saveFailed");
+        return;
+      }
+      setDraft(role);
+      try {
         const chat = readLinks().get(skin);
         if (chat && services.sessions?.list?.getSnapshot()?.byId?.[chat.id]) await syncRole(skin, chat, role);
         setStatus("role.saved");
       } catch {
-        setStatus("role.error");
+        setStatus("role.syncFailed");
       }
     }
     return h(
@@ -1833,17 +1851,49 @@ var deskPet = (() => {
       { className: "dp-lines dp-persona" },
       h("summary", null, t("role.title")),
       h("span", { className: "dp-note" }, t("role.hint")),
-      field("name", 80),
-      field("address", 48),
-      field("prompt", 1200),
+      author && h(
+        "details",
+        { key: author, className: "dp-review" },
+        h("summary", null, t("role.review")),
+        h("p", { className: "dp-note" }, t("role.reviewNote")),
+        h("pre", { className: "dp-prompt", dir: "auto" }, author),
+        h("button", {
+          type: "button",
+          "data-action": "use-persona",
+          disabled: busy || !draft.name.trim(),
+          onClick: () => saveRole({ ...draft, prompt: author, approved: author })
+        }, t("role.accept"))
+      ),
+      field("name"),
+      field("address"),
+      h(
+        "label",
+        { className: "dp-prompt-field" },
+        h("span", { className: "dp-head" }, t("role.prompt"), h("small", { className: "dp-note" }, t(source))),
+        h("textarea", {
+          className: "dp-prompt",
+          "data-role-field": "prompt",
+          rows: 6,
+          disabled: busy,
+          value: draft.prompt,
+          onChange: (e) => edit("prompt", e.target.value)
+        })
+      ),
       h(
         "div",
         { className: "dp-actions" },
-        h("button", { type: "button", "data-action": "save-role", disabled: busy || !draft.name.trim() || !draft.prompt.trim(), onClick: saveRole }, t("role.save")),
-        h("button", { type: "button", disabled: busy, onClick: () => {
-          setDraft(preset2(skin, t));
-          setStatus("");
-        } }, t("role.reset"))
+        h("button", {
+          type: "button",
+          "data-action": "save-role",
+          disabled: busy || !draft.name.trim(),
+          onClick: () => saveRole(draft)
+        }, t("role.save")),
+        h("button", {
+          type: "button",
+          "data-action": "reset-role",
+          disabled: busy,
+          onClick: () => saveRole(approved ? { ...defaults, prompt: author, approved: author } : defaults)
+        }, t("role.reset"))
       ),
       status2 && h("span", { className: "dp-note", role: "status" }, t(status2))
     );
@@ -2180,6 +2230,9 @@ var deskPet = (() => {
 .dpet-settings .dp-lines .dp-head {margin-top:12px}
 .dpet-settings .dp-line {display:grid;grid-template-columns:minmax(54px,20%) 1fr auto;gap:6px;align-items:center;margin:6px 0}
 .dpet-settings .dp-line :is(input,textarea),.dpet-settings .dp-lines select {min-width:0;padding:6px 8px;border-radius:7px;color:inherit;background:var(--surface);border:1px solid var(--rule);font:inherit}
+.dpet-settings .dp-prompt {box-sizing:border-box;width:100%;max-height:18rem;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;resize:vertical;font:inherit;line-height:1.55;background:var(--surface);color:inherit;padding:9px;border:1px solid var(--rule);border-radius:7px}
+.dpet-settings .dp-persona .dp-prompt-field {display:grid;gap:6px;margin-top:10px}
+.dpet-settings .dp-persona .dp-review {padding:8px 0;border-bottom:1px solid var(--rule)}
 .dpet-settings .dp-persona .dp-line {grid-template-columns:minmax(68px,22%) minmax(0,1fr);align-items:start}
 .dpet-settings .dp-persona[open] {padding-bottom:12px}
 .dpet-settings .dp-line textarea {resize:vertical;line-height:1.4}
@@ -3850,7 +3903,7 @@ var deskPet = (() => {
     const [approvedLines, setApprovedLines] = React.useState(null);
     const custom = !pack && Object.entries(settings.lines).some(([key, line]) => key.startsWith(skin.id + ":") && line.trim());
     const personal = custom ? localSpeech(skin, settings.lines) : null;
-    const content = JSON.stringify([skin.id, skin.version, skin.speech, personal]);
+    const content = JSON.stringify([skin.id, skin.version, skin.speech, skin.persona, personal]);
     const include = custom && approvedLines === content;
     const speech = include ? personal : skin.speech || {};
     const previous = target;
@@ -4000,6 +4053,12 @@ var deskPet = (() => {
       h(
         "div",
         { hidden: !review },
+        skin.persona && h(
+          "details",
+          { open: true },
+          h("summary", null, t("role.public")),
+          h("pre", { className: "dp-prompt" }, skin.persona)
+        ),
         custom && h("label", { className: "dp-consent" }, h("input", {
           type: "checkbox",
           "data-action": "include-lines",
@@ -4289,7 +4348,7 @@ var deskPet = (() => {
     if (blob.size > 32 * 1048576) throw Error("skin.limits");
     return blob;
   }
-  async function makeSkinPack({ id, zh, en, personality: personality2, files, speech, bindings, sequences }) {
+  async function makeSkinPack({ id, zh, en, personality: personality2, files, speech, persona, bindings, sequences }) {
     if (!/^[a-z0-9][a-z0-9_-]{0,47}$/.test(id) || /^(whale|whale-hoodie|slime|con|prn|aux|nul|com\d|lpt\d)$/.test(id))
       throw Error("skin.badId");
     if (!files["idle-calm"]) throw Error("maker.need");
@@ -4317,11 +4376,14 @@ var deskPet = (() => {
       renderer: "layers",
       preview: poses["idle-calm"].body,
       minPluginVersion: normalizeMotion({ sequences }).sequences ? "2.0.0" : "1.5.0",
+      persona: publicPersona(persona),
       motion: normalizeMotion({ personality: personality2, sequences, bindings: Object.fromEntries(Object.entries(bindings || {}).filter(([, target]) => Object.hasOwn(files, target) && !!files[target])) }),
       speech: normalizeSpeech(speech),
       poses
     };
-    entries.unshift(["manifest.json", new TextEncoder().encode(JSON.stringify(manifest, null, 2))]);
+    const json = new TextEncoder().encode(JSON.stringify(manifest, null, 2));
+    if (json.length > 65536) throw Error("maker.manifestSize");
+    entries.unshift(["manifest.json", json]);
     return zip(entries);
   }
 
@@ -4411,7 +4473,7 @@ var deskPet = (() => {
       if (initial && initial.meta === meta && initial.art === art && initial.draft === draft) return;
       baseline.current = null;
       const items = Object.fromEntries(Object.entries(art).map(([key, { file, size, box }]) => [key, { file, size, box }]));
-      const empty = !Object.keys(items).length && !meta.id && !meta.en && !meta.zh && !Object.keys(draft).length && !meta.bindings && !meta.sequences && meta.personality === "playful";
+      const empty = !Object.keys(items).length && !meta.id && !meta.en && !meta.zh && !Object.keys(draft).length && !meta.persona && !meta.bindings && !meta.sequences && meta.personality === "playful";
       let active = true;
       setStatus("draft.saving");
       draftStore(empty ? null : { meta, draft, art: items }).then(() => {
@@ -4501,7 +4563,7 @@ var deskPet = (() => {
         link2.click();
         window.setTimeout(() => URL.revokeObjectURL(link2.href), 3e4);
       } catch (err) {
-        setError(["maker.need", "maker.missingFrame", "skin.limits", "skin.badId", "maker.format"].includes(err.message) ? err.message : "maker.error");
+        setError(["maker.need", "maker.manifestSize", "maker.missingFrame", "skin.limits", "skin.badId", "maker.format"].includes(err.message) ? err.message : "maker.error");
       } finally {
         setWorking(false);
       }
@@ -4605,6 +4667,21 @@ var deskPet = (() => {
         )))
       ),
       ready && h(Timeline, { meta, setMeta, art, t }),
+      h(
+        "details",
+        { className: "dp-lines" },
+        h("summary", null, t("role.public")),
+        h("p", { className: "dp-note" }, t("role.author")),
+        h("textarea", {
+          className: "dp-prompt",
+          "data-action": "maker-persona",
+          "aria-label": t("role.public"),
+          rows: 5,
+          disabled: locked,
+          value: meta.persona || "",
+          onChange: (e) => setMeta({ ...meta, persona: e.target.value })
+        })
+      ),
       ready && h(LineEditor, { skin: { id: "", motion: { personality: meta.personality } }, name: meta.zh || meta.en || meta.id || t("maker.title"), draft, onEdit: setDraft, t }),
       h(
         "div",
@@ -4615,7 +4692,7 @@ var deskPet = (() => {
         h("button", { type: "button", disabled: locked, "data-action": "maker-install", onClick: () => build(false) }, t("maker.install"))
       ),
       submission && h(Submission, {
-        skin: { id: meta.id, name: { zh: meta.zh, en: meta.en }, speech: normalizeSpeech(draft) },
+        skin: { id: meta.id, persona: meta.persona, name: { zh: meta.zh, en: meta.en }, speech: normalizeSpeech(draft) },
         pack: submission,
         preview: art["idle-calm"]?.url,
         t,
@@ -6100,16 +6177,28 @@ var deskPet = (() => {
   // src/client/locale.js
   var NS = "dsh-desk-pet";
   var EN = {
+    "role.public": "Public skin prompt",
+    "role.author": "Optional. Included in the ZIP and public submissions. Do not include personal information. Users must review it before activation.",
+    "role.review": "Review skin prompt",
+    "role.reviewNote": "This text comes from the skin author. Review the full text before using it. Applying it replaces your private prompt.",
+    "role.accept": "Use this prompt",
+    "role.applied": "Using the reviewed skin prompt",
+    "role.custom": "Personal prompt",
+    "role.base": "Plugin default",
+    "role.saveBusy": "Saving…",
+    "role.saveFailed": "Could not save the prompt. Check available browser storage.",
+    "role.syncFailed": "Saved locally. Reopen this pet’s chat to retry syncing with DSH.",
+    "maker.manifestSize": "The public manifest exceeds 64 KiB. Shorten the public text before exporting.",
     "role.title": "Chat persona",
     "role.name": "Pet name",
     "role.address": "Call me",
     "role.auto": "Use a natural form of address",
-    "role.prompt": "Personality and tone",
+    "role.prompt": "Custom prompt",
     "role.save": "Save persona",
-    "role.reset": "Use preset",
+    "role.reset": "Restore defaults",
     "role.saved": "Saved. Applies on the next message in this pet’s chat.",
     "role.error": "Could not save this persona. Check host access and retry.",
-    "role.hint": "Only for this pet’s model chat. Saved locally and on the DSH host. Excluded from skin exports.",
+    "role.hint": "For this chat only. Supports multiline text and Markdown. Personal settings stay out of skin exports.",
     "role.generic": "Desk pet",
     "role.whale": "A cheerful little whale maid. Be warm and playful, offer concise help, and occasionally use a gentle ocean metaphor.",
     "role.hoodie": "A focused whale in a hoodie. Be a practical teammate. Give the conclusion first and suggest one concrete next step.",
@@ -6476,16 +6565,28 @@ var deskPet = (() => {
     "section.title": "Desk Pet"
   };
   var ZH = {
+    "role.public": "皮肤公开提示词",
+    "role.author": "可选。将随 ZIP 和投稿一起公开，请勿填写私人信息。使用者确认后才会启用。",
+    "role.review": "查看皮肤预设",
+    "role.reviewNote": "以下内容来自皮肤作者。请先阅读原文，确认使用后将替换当前个人提示词。",
+    "role.accept": "确认使用此提示词",
+    "role.applied": "正在使用已确认的皮肤预设",
+    "role.custom": "个人提示词",
+    "role.base": "插件默认提示词",
+    "role.saveBusy": "正在保存…",
+    "role.saveFailed": "未能保存提示词，请检查浏览器可用存储空间。",
+    "role.syncFailed": "已保存到本机，未同步到 DSH。请重新打开专属对话重试。",
+    "maker.manifestSize": "皮肤公开清单超过 64 KiB，请精简公开内容后再导出。",
     "role.title": "对话设定",
     "role.name": "角色名",
     "role.address": "称呼我",
     "role.auto": "留空则自然称呼",
-    "role.prompt": "性格与语气",
+    "role.prompt": "自定义提示词",
     "role.save": "保存设定",
-    "role.reset": "填入默认设定",
+    "role.reset": "恢复默认设定",
     "role.saved": "已保存，下次在本角色的专属对话中发言时生效。",
     "role.error": "未能保存对话设定，请检查主机插件并重试。",
-    "role.hint": "只影响该角色的专属模型对话。保存在本机及 DSH 主机，不随皮肤导出。",
+    "role.hint": "仅用于该角色的专属对话，支持多行和 Markdown。个人设定不随皮肤导出。",
     "role.generic": "桌宠",
     "role.whale": "你是一只开朗贴心的女仆小鲸鱼。说话轻快、简短，偶尔用海洋相关的小比喻。对方遇到困难时，先陪伴，再一起想办法。",
     "role.hoodie": "你是穿卫衣的小鲸鱼搭档，专注、干练，带一点幽默。先说结论，再给一个具体建议。",

@@ -83,7 +83,7 @@ export function SkinMaker({ t, busy, install, catalog }) {
     baseline.current = null
     const items = Object.fromEntries(Object.entries(art).map(([key,{file,size,box}])=>[key,{file,size,box}]))
     const empty = !Object.keys(items).length && !meta.id && !meta.en && !meta.zh &&
-      !Object.keys(draft).length && !meta.bindings && !meta.sequences && meta.personality==='playful'
+      !Object.keys(draft).length && !meta.persona && !meta.bindings && !meta.sequences && meta.personality==='playful'
     let active = true
     setStatus('draft.saving')
     draftStore(empty ? null : {meta,draft,art:items}).then(()=>{
@@ -170,7 +170,7 @@ export function SkinMaker({ t, busy, install, catalog }) {
       link.click()
       window.setTimeout(() => URL.revokeObjectURL(link.href), 30000)
     } catch (err) {
-      setError(['maker.need','maker.missingFrame','skin.limits','skin.badId','maker.format'].includes(err.message) ? err.message : 'maker.error')
+      setError(['maker.need','maker.manifestSize','maker.missingFrame','skin.limits','skin.badId','maker.format'].includes(err.message) ? err.message : 'maker.error')
     } finally {
       setWorking(false)
     }
@@ -219,13 +219,17 @@ export function SkinMaker({ t, busy, install, catalog }) {
           h('option',{value:''},t('bind.default')),
           poseKeys.filter(k=>k!==key && art[k]).map(k=>h('option',{key:k,value:k},t('pose.'+k)))))))),
     ready && h(Timeline,{meta,setMeta,art,t}),
+    h('details',{className:'dp-lines'},h('summary',null,t('role.public')),
+      h('p',{className:'dp-note'},t('role.author')),
+      h('textarea',{className:'dp-prompt','data-action':'maker-persona','aria-label':t('role.public'),rows:5,
+        disabled:locked,value:meta.persona||'',onChange:e=>setMeta({...meta,persona:e.target.value})})),
     ready && h(LineEditor,{skin:{id:'',motion:{personality:meta.personality}},name:meta.zh || meta.en || meta.id || t('maker.title'),draft,onEdit:setDraft,t}),
     h('div', { className: 'dp-actions' },
       h('button',{type:'button',disabled:locked,'data-action':'maker-submit',onClick:()=>build('submit')},t('sub.open')),
       h('span', null, t('maker.count',{count:Object.keys(art).length})),
       h('button', { type: 'button', disabled: locked, 'data-action': 'maker-export', onClick: () => build(true) }, t('maker.export')),
       h('button', { type: 'button', disabled: locked, 'data-action': 'maker-install', onClick: () => build(false) }, t('maker.install'))),
-    submission && h(Submission,{skin:{id:meta.id,name:{zh:meta.zh,en:meta.en},speech:normalizeSpeech(draft)},
+    submission && h(Submission,{skin:{id:meta.id,persona:meta.persona,name:{zh:meta.zh,en:meta.en},speech:normalizeSpeech(draft)},
       pack:submission,preview:art['idle-calm']?.url,t,catalog}),
     error && h('span', { role: 'alert', className: 'dp-note' }, t(error)))
 }

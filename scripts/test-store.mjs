@@ -77,9 +77,10 @@ try {
     webServer:{register(){}},on(name,fn){hooks.set(name,fn);return ()=>hooks.delete(name)}
   }
   apply(ctx)
+  const longPrompt='  # Character {{notAVariable}}\n\n- 自然交流\n'.repeat(2200)
   async function bind(sessionId,skin,address,expected=200) {
     const req=Readable.from([Buffer.from(JSON.stringify({
-      workspaceId:'pets',sessionId,skin,role:{name:skin,address,prompt:'gentle {{notAVariable}}'}
+      workspaceId:'pets',sessionId,skin,role:{name:skin,address,prompt:longPrompt}
     }))])
     Object.assign(req,{url:'/dsh-desk-pet/pet-role',method:'POST',headers:{'x-dsh-desk-pet':'role'}})
     let status
@@ -98,6 +99,7 @@ try {
   await bind('whale-chat','slime','Wrong',400)
   const [one,two]=await Promise.all([assemble('whale-chat'),assemble('slime-chat')])
   assert.equal(one.interpolate,false)
+  assert.ok(one.text.endsWith(longPrompt))
   assert.match(one.text,/June/)
   assert.doesNotMatch(one.text,/Alex/)
   assert.match(two.text,/Alex/)
@@ -111,11 +113,13 @@ try {
   assert.equal(await assemble('whale-chat'),undefined)
   console.log('Pet project, role persistence and model context isolation passed')
   const file = new File([image], 'original.png')
-  const draft = { id: 'my-creation', speech:{zh:{hello:'你好'},en:{reading:'Page two!'}}, zh: '示例', en: 'Demo', personality: 'quiet', files: { 'idle-calm': file, reading: file } }
+  const draft = { id:'my-creation',persona:'## Public\nFriendly', speech:{zh:{hello:'你好'},en:{reading:'Page two!'}}, zh: '示例', en: 'Demo', personality: 'quiet', files: { 'idle-calm': file, reading: file } }
   const pack = await makeSkinPack({...draft,bindings:{waiting:'reading',executing:'reading',error:'thinking'}})
   const imported = (await call('/import', Buffer.from(await pack.arrayBuffer()), 'application/zip')).skin
   assert.deepEqual(imported.motion.bindings,{waiting:'reading',executing:'reading'})
   assert.deepEqual(imported.speech,draft.speech)
+  assert.equal(imported.persona,draft.persona)
+  await assert.rejects(makeSkinPack({...draft,persona:longPrompt}),/maker.manifestSize/)
   assert.equal(imported.name.zh, '示例')
   assert.equal(imported.motion.personality, 'quiet')
   assert.equal(imported.poses.waiting.body, imported.poses['idle-calm'].body)

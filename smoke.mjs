@@ -2331,9 +2331,15 @@ console.log('dedicated pet chats')
   sessions.summary.phase='ready'
   sessions.summary.byId.work={id:'work',running:false}
   const opens=[], requests=[], names=[], paths=new Set(), roles=[]
+  let authorText = '# Author preset\nUse a warm tone.'
   local.storage.set('dsh-desk-pet.chats.v1',JSON.stringify([['whale','work']]))
   const workspaces={create:async ({path})=>{paths.add(path);return {workspaceId:'pets',sessionIds:Object.keys(sessions.summary.byId).filter(id=>id!=='work')}}}
   local.window.fetch = async (url,opts) => {
+    if (url.endsWith('/skins')) return {ok:true,json:async()=>({skins:[
+      {id:'whale',name:{en:'Pixel Whale Maid'}},
+      {id:'slime',kind:'slime',name:{en:'Gel Slime (Classic)'}},
+      {id:'guest',name:{en:'Guest'},source:'user',persona:authorText}
+    ]})}
     if (url.endsWith('/pet-role')) {roles.push(JSON.parse(opts.body));return {ok:true,json:async()=>({ok:true})}}
     if (!url.endsWith('/pet-project') || opts?.headers?.['x-dsh-desk-pet']!=='project') throw Error('no route')
     return {ok:true,json:async()=>({path:'/home/u/DSH Desk Pet/宠物'})}
@@ -2423,9 +2429,33 @@ console.log('dedicated pet chats')
   await restored.enter()
   check('a failed title retries on the original session',requests.length===3 && opens.at(-1)==='pet-3' && names.at(-1)[0]==='pet-3')
   delete sessions.summary.byId['pet-3']
+  restored.select('guest')
+  const action = key => restored.find(p=>p['data-action']===key).props.onClick()
+  const prompt = () => restored.find(p=>p['data-role-field']==='prompt').props
+  await restored.enter()
+  check('imported prompt is inert before approval',roles.at(-1).role.prompt!==authorText && !prompt().maxLength)
+  await action('use-persona')
+  check('explicit approval activates exactly the displayed prompt',roles.at(-1).role.prompt===authorText)
+  const personal='  # My own prompt\n\n  '.repeat(150)
+  prompt().onChange({target:{value:personal}})
+  await action('save-role')
+  check('private Markdown is not trimmed or truncated',roles.at(-1).role.prompt===personal && !roles.at(-1).role.approved)
+  await action('reset-role')
+  check('reset uses the reviewed version',roles.at(-1).role.prompt===authorText)
+  prompt().onChange({target:{value:personal}})
+  await action('save-role')
+  authorText='An updated prompt'
+  const updated=mount()
+  await new Promise(resolve=>setTimeout(resolve,0))
+  await updated.enter()
+  check('a skin update cannot overwrite a private prompt',roles.at(-1).role.prompt===personal)
+  await updated.find(p=>p['data-action']==='reset-role').props.onClick()
+  check('reset never approves an updated prompt',roles.at(-1).role.prompt!==authorText && roles.at(-1).role.prompt!==personal)
+  restored.select('slime')
+  const totalCreated=requests.length
   workspaces.create=async()=>{throw Error('no project')}
   await restored.enter()
-  check('project failures cannot create a loose chat',requests.length===3)
+  check('project failures cannot create a loose chat',requests.length===totalCreated)
   globalThis.window=env.window
   globalThis.document=env.document
 }

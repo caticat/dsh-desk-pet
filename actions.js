@@ -82,6 +82,11 @@ export const spriteLayers = [
   ['fxL', 'fx-l', 4], ['fxR', 'fx-r', 4],
 ]
 
+// Public author text only. Never merge with personal model preferences.
+export function publicPersona(value) {
+  return typeof value === 'string' && value.trim() ? value : undefined
+}
+
 export const speechEvents = ['hello','petted','waiting','celebrating','error','idle-full','reading','working-calm','peek','stretch']
 
 // Manifest speech is data only. Never render HTML or inherit arbitrary properties.

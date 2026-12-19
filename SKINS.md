@@ -8,6 +8,20 @@
 
 Open **Import → Create a skin**. Enter a unique ID, names and personality. Add a Calm image and fill in other poses as desired. Faded previews show fallback artwork. The browser keeps one draft in IndexedDB. Export a ZIP as a backup. **Install locally** uses the same validation as regular ZIP imports and never overwrites another ID. Select the skin under **Installed**. Use **Compare all poses** and the frame slider to check for visual jumps.
 
+## 皮肤公开提示词 / Public skin prompt
+
+可在「本地导入 → 制作皮肤 → 皮肤公开提示词」填写一段可选的多行文本，或在 manifest.json 顶层填写 `persona`。例如：
+
+```json
+{
+  "persona": "## 性格\n温柔、耐心，喜欢钢琴。\n\n## 说话方式\n回答简短，不频繁使用感叹号。"
+}
+```
+
+这段文字随 ZIP 和投稿公开。不要在这里填写私人称呼或个人信息。公开清单整体限制为 64 KiB。用户在「已安装 → 对话设定」确认后才会使用。私人的自定义提示词独立存储，不受清单大小限制。
+
+The optional top-level `persona` string is public author text. The complete manifest must fit in 64 KiB. Users must opt in after reviewing the text. Private overrides never enter a public pack.
+
 ## 文件约定 / Pack format
 
 | 项目 / Item | 要求 / Requirements |
