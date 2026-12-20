@@ -133,8 +133,34 @@ const BUNDLED_SKINS_DIR = path.join(PLUGIN_ROOT, 'assets', 'skins')
 const CATALOG_PATH = path.join(BUNDLED_SKINS_DIR, 'catalog.json')
 // DSH identifies projects by path. Reuse existing installations without moving chats.
 const projectRoot = path.join(os.homedir(), 'DSH Desk Pet')
-const legacyProject = path.join(projectRoot, '宠物')
-const PET_PROJECT = fs.existsSync(legacyProject) ? legacyProject : path.join(projectRoot, '伙伴')
+const legacyTitle = '宠物'
+const companionTitle = '伙伴'
+const legacyProject = path.join(projectRoot, legacyTitle)
+const PET_PROJECT = fs.existsSync(legacyProject) ? legacyProject : path.join(projectRoot, companionTitle)
+
+// DSH persists the sidebar title separately from the path. Never relocate sessions,
+// touch an unrelated project with the same title, or override a chosen name.
+const renameJobs = new WeakMap()
+async function migrateProjectTitle(ctx) {
+  if (PET_PROJECT!==legacyProject || !ctx?.get) return
+  if (renameJobs.has(ctx)) return renameJobs.get(ctx)
+  const job = Promise.resolve().then(async()=>{
+    const registry=ctx.get('workspaceRegistry')
+    if (!registry?.resolveByPath || !registry.list) return
+    if (!(await fsp.lstat(projectRoot)).isDirectory() || !(await fsp.lstat(legacyProject)).isDirectory()) return
+    const directory=await fsp.realpath(legacyProject)
+    const project=await registry.resolveByPath(directory)
+    if (!project?.id || project.path!==directory || project.title!==legacyTitle) return
+    if (registry.list().some(item=>item.id!==project.id && item.title===companionTitle)) return
+    const controller=ctx.get('workspaceController')
+    if (controller?.rename) await controller.rename({workspaceId:project.id,title:companionTitle})
+    else await project.setTitle?.(companionTitle)
+  }).catch(()=>{
+    // A temporarily unavailable controller must not block opening an existing chat.
+  }).finally(()=>renameJobs.delete(ctx))
+  renameJobs.set(ctx,job)
+  return job
+}
 const USER_SKINS_DIR = path.join(os.homedir(), '.dsh', 'desk-pet-skins')
 // The slime is drawn in code, so it has no directory.
 const CODE_SKINS = new Set(['slime'])
@@ -715,6 +741,7 @@ async function saveRole(ctx, data) {
   const project = ctx?.get?.('workspaceRegistry')?.get(workspaceId)
   if (!project?.sessionIds.includes(sessionId) || project.path!==await fsp.realpath(PET_PROJECT)) throw Error()
   if (!['name','address','prompt'].every(key=>typeof role?.[key]==='string')) throw Error()
+  if (project.title===legacyTitle) await migrateProjectTitle(ctx)
   const previous = await readJsonFile(file)
   if (previous && previous.skin!==skin) throw Error()
   await fsp.mkdir(ROLE_DIR,{recursive:true,mode:0o700})
@@ -905,6 +932,7 @@ export async function handleDeskPetRequest(req, res, ctx) {
         if (!(await fsp.lstat(dir)).isDirectory()) throw Error('Invalid project directory')
       }
       directory=await fsp.realpath(PET_PROJECT)
+      await migrateProjectTitle(ctx)
       const history=await roleHistory(ctx,directory,req.headers['x-pet-skin'])
       const removed=ctx?.get?.('workspaceRegistry')?.archivedSessionIds || []
       const archived=history.filter(id=>removed.includes(id))
@@ -1075,6 +1103,15 @@ export async function handleDeskPetRequest(req, res, ctx) {
 
 export function apply(ctx) {
   if (!ctx || !ctx.webServer || typeof ctx.webServer.register !== 'function') return
+  if (PET_PROJECT===legacyProject) {
+    void migrateProjectTitle(ctx)
+    // Some hosts load the registry after the plugin. The chat route also retries.
+    if(typeof ctx.inject==='function'){
+      try {
+        ctx.inject(['workspaceRegistry','workspaceController'],scope=>{void migrateProjectTitle(scope)})
+      } catch { /* Older hosts may not provide the optional controller. */ }
+    }
+  }
   const register = () =>
     ctx.webServer.register({
       kind: 'prefix',

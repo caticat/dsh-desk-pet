@@ -373,8 +373,11 @@ var deskPet = (() => {
     const pose = settings.poseOverrides[skin.id]?.[event];
     return pose && (skin.kind === "slime" || skin.poses?.[pose]?.body) ? pose : null;
   }
+  function pausedByFocus(settings, key) {
+    return settings.focusMode && ["autonomous", "chatter", "pointerReaction"].includes(key);
+  }
   function behavior(settings, key) {
-    return !settings.basicMode && !(settings.focusMode && ["autonomous", "chatter", "pointerReaction"].includes(key)) && settings[key];
+    return !settings.basicMode && !pausedByFocus(settings, key) && settings[key];
   }
   function readSettings(backup) {
     var next = {
@@ -972,12 +975,19 @@ var deskPet = (() => {
       return false;
     }
   }
+  function notificationAccess() {
+    const permission = window.Notification?.permission;
+    if (!window.Notification) return { label: "prefs.noNotify", hint: "notify.testUnsupported" };
+    if (permission === "denied") return { label: "prefs.notifyDenied", hint: "notify.testDenied" };
+    if (permission === "default") return { label: "prefs.notifyDefault", hint: "notify.permission" };
+    return { label: "prefs.notifyGranted" };
+  }
   function requestNotificationPermission() {
     try {
       var N = window.Notification;
       if (!N || typeof N.requestPermission !== "function") return;
       if (N.permission === "default") {
-        Promise.resolve(N.requestPermission()).catch(function() {
+        return Promise.resolve(N.requestPermission()).catch(function() {
         });
       }
     } catch (error) {
@@ -2769,7 +2779,7 @@ var deskPet = (() => {
       )
     );
   }
-  function Maintenance({ t }) {
+  function Maintenance({ t, skinText: skinText2 }) {
     const snap = useSnapshot(), skins = useSkins();
     const [restore, setRestore] = React.useState(null);
     const [msg, setMsg] = React.useState("");
@@ -2792,16 +2802,17 @@ var deskPet = (() => {
         const data = JSON.parse(await file.text());
         if (data.plugin !== "dsh-desk-pet" || ![1, 2].includes(data.schema) || typeof data.settings?.skin !== "string" || !/^[a-z0-9][a-z0-9_-]{0,47}$/.test(data.settings.skin) || !Number.isFinite(data.settings.size)) throw Error();
         const settings = readSettings(JSON.stringify(data.settings));
-        if (!skinMeta(settings.skin)) settings.skin = "whale";
         setRestore(settings);
       } catch {
         setMsg("v.badBackup");
       }
     }
+    const missing = restore && !skinMeta(restore.skin);
+    const target = missing ? "whale" : restore?.skin;
+    const permission = notificationAccess();
     return h(
-      "details",
-      { className: "dp-maker", name: "dp-preferences" },
-      h("summary", null, t("v.tools")),
+      "div",
+      { className: "dp-item" },
       h("p", { className: "dp-note" }, t("v.private")),
       h(
         "div",
@@ -2812,10 +2823,11 @@ var deskPet = (() => {
       ),
       restore && h(
         "div",
-        { className: "dp-actions" },
-        t("v.restore") + " · " + restore.skin + " · " + restore.size + "px",
-        button(t("v.confirm"), () => {
-          const ok = writeSettings(restore);
+        { className: "dp-actions dp-restore" },
+        missing && h("span", { role: "alert", "data-action": "missing-backup-companion" }, t("prefs.backupMissing", { id: restore.skin })),
+        h("div", { className: "dp-note" }, t("prefs.backupPreview", { name: skinText2(skinMeta(target)?.name) || target, size: restore.size })),
+        button(t("prefs.backupConfirm"), () => {
+          const ok = writeSettings({ ...restore, skin: target });
           setRestore(null);
           setMsg(ok ? "v.done" : "");
         }, { "data-action": "restore-settings" }),
@@ -2823,8 +2835,13 @@ var deskPet = (() => {
       ),
       msg && h("p", { role: "status" }, t(msg)),
       h("h4", null, t("v.diagnostics")),
-      h("div", { className: "dp-note" }, t("meta.title") + " 2.1.0 · " + snap.settings.skin + " · " + (skin?.version || "—") + " · " + (skin?.kind === "slime" ? "SVG" : Object.keys(skin?.poses || {}).length + "/" + poseKeys.length) + " · " + (snap.activity || "idle")),
-      h("div", { className: "dp-note" }, t("skin.store") + " · " + (skins.offline || skins.error ? t("skin.cached") : skins.catalog.length) + " · " + t("notify.label") + " · " + (snap.notifyOffline || snap.notifyError ? t("notify.offline") : window.Notification?.permission || "—")),
+      h("div", { className: "dp-note" }, t("meta.title") + " 2.1.0 · " + t("prefs.diagnostic", {
+        name: skinText2(skin?.name) || snap.settings.skin,
+        version: skin?.version || "—",
+        count: skin?.kind === "slime" ? "SVG" : t("preview.coverage", { n: Object.keys(skin?.poses || {}).length, total: poseKeys.length }),
+        state: t("pose." + activityPose(snap.level || "calm", snap.activity || "idle", snap.running))
+      })),
+      h("div", { className: "dp-note" }, t("skin.store") + " · " + (skins.offline || skins.error ? t("skin.cached") : t("prefs.catalogCount", { n: skins.catalog.length })) + " · " + t("notify.label") + " · " + (!snap.settings.notifyOnComplete ? t("prefs.notifyOff") : snap.notifyError || t(snap.notifyOffline ? "notify.offline" : permission.label))),
       skin?.needsRepair && h("p", null, t("skin.damaged"))
     );
   }
@@ -2927,8 +2944,8 @@ var deskPet = (() => {
   --surface:var(--dsw-alias-bg-layer-1,Canvas);
   --rule:color-mix(in srgb,currentColor 13%,transparent);
   --soft:color-mix(in srgb,currentColor 5%,transparent);
-  --blue:#4664df;
-  --accent:color-mix(in srgb,#5272ff 78%,currentColor);
+  --blue:#405bce;
+  --accent:color-mix(in srgb,#5272ff 65%,currentColor);
   --tint:color-mix(in srgb,#6484ff 10%,transparent);
   color:var(--ink); font:inherit; font-size:14px; line-height:1.5;
   width:100%; max-width:680px; container-type:inline-size; padding:2px 2px 24px;
@@ -2943,7 +2960,7 @@ var deskPet = (() => {
 .dpet-settings .dp-maker-grid button:first-child {width:100%;flex-direction:column;padding:6px 2px}
 .dpet-settings .dp-maker-grid button:last-child {position:absolute;right:2px;top:2px;padding:0;width:23px;min-height:23px;background:var(--surface)}
 .dpet-settings .dp-unsaved {position:sticky;top:0;z-index:2;padding:9px 12px;background:var(--surface);border:1px solid #e9ae50;border-radius:10px;font-size:13px}
-.dpet-settings .dp-settings-body {display:grid;gap:18px;grid-template-columns:minmax(0,1fr)}
+.dpet-settings .dp-settings-body {display:grid;gap:10px;grid-template-columns:minmax(0,1fr)}
 .dpet-settings .dp-lines {margin-top:10px;font-size:13px}
 .dpet-settings .dp-lines summary {cursor:pointer;color:var(--accent);font-weight:500}
 .dpet-settings .dp-lines .dp-head {margin-top:12px}
@@ -2951,7 +2968,7 @@ var deskPet = (() => {
 .dpet-settings .dp-line :is(input,textarea),.dpet-settings .dp-lines select {min-width:0;padding:6px 8px;border-radius:7px;color:inherit;background:var(--surface);border:1px solid var(--rule);font:inherit}
 .dpet-settings .dp-prompt {box-sizing:border-box;width:100%;max-height:18rem;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;resize:vertical;font:inherit;line-height:1.55;background:var(--surface);color:inherit;padding:9px;border:1px solid var(--rule);border-radius:7px}
 .dpet-settings .dp-persona>summary .dp-version {margin-left:auto}
-.dpet-settings .dp-persona button[data-action=save-role]:not(:disabled) {background:var(--accent);border-color:var(--accent);color:white}
+.dpet-settings .dp-persona button[data-action=save-role]:not(:disabled) {background:var(--blue);border-color:var(--blue);color:white}
 .dpet-settings .dp-persona .dp-prompt-field {display:grid;gap:6px;margin-top:10px}
 .dpet-settings .dp-persona .dp-review {padding:8px 0;border-bottom:1px solid var(--rule)}
 .dpet-settings .dp-models {margin:0;border-top:1px solid var(--rule)}
@@ -2971,7 +2988,7 @@ var deskPet = (() => {
   padding:4px 11px; background:transparent; border:1px solid var(--rule); border-radius:8px;
   cursor:pointer; transition:background .15s,border-color .15s; overflow-wrap:anywhere;
 }
-.dpet-settings button:disabled {opacity:.55;cursor:wait}
+.dpet-settings button:disabled {opacity:.55;cursor:not-allowed}
 .dpet-settings button:enabled:hover,.dpet-settings a[download]:hover {background:var(--soft);border-color:var(--muted)}
 .dpet-settings .dp-choice {position:relative;min-width:0;display:flex}
 .dpet-settings .dp-choice .dp-card {width:100%}
@@ -2986,7 +3003,45 @@ var deskPet = (() => {
 .dpet-settings .dp-heading {display:flex;align-items:center;gap:8px;font-size:15px;font-weight:600;margin:0;line-height:24px}
 .dpet-settings .dp-heading svg {color:var(--accent);flex:none}
 .dpet-settings .dp-head {display:flex;gap:8px;justify-content:space-between;align-items:center;flex-wrap:wrap}
-.dpet-settings .dp-group {display:grid;gap:9px;min-width:0;grid-template-columns:minmax(0,1fr)}
+.dpet-settings .dp-group {border:1px solid var(--rule);border-radius:12px;min-width:0}
+.dpet-settings .dp-group>summary{list-style:none;display:flex;align-items:center;gap:10px;padding:14px;border-radius:11px}
+.dpet-settings .dp-group>summary::-webkit-details-marker{display:none}
+.dpet-settings .dp-group>summary>.dp-heading{margin-right:auto}
+.dpet-settings .dp-group[open]>summary .dp-note{display:none}
+.dpet-settings .dp-restore{border:1px solid var(--rule);border-radius:8px;padding:10px}
+.dpet-settings .dp-restore :is(span,.dp-note){flex-basis:100%;overflow-wrap:anywhere}
+.dpet-settings .dp-group>summary::after{content:'';width:6px;height:6px;flex:none;border:solid var(--muted);border-width:0 1.5px 1.5px 0;transform:rotate(-45deg);margin-right:3px}
+.dpet-settings .dp-group>summary .dp-note{margin:0 0 0 auto;text-align:right;max-width:44%}
+.dpet-settings .dp-group>summary:hover{background:var(--soft)}
+.dpet-settings .dp-group[open]>summary{color:var(--accent);background:var(--tint);border-radius:11px 11px 0 0}
+.dpet-settings .dp-group[open]>summary::after{transform:rotate(45deg)}
+.dpet-settings .dp-group>.dp-panel{border:0}
+.dpet-settings .dp-group-action{display:flex;justify-content:flex-end;padding:0 0 12px}
+.dpet-settings .dp-scope{margin:0}
+.dpet-settings .dp-motion{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;align-items:center}
+.dpet-settings .dp-motion select{max-width:120px}
+.dpet-settings .dp-heading svg{flex:none}
+.dpet-settings .dp-toggle[data-paused] .dp-caption{display:inline}
+.dpet-settings .dp-pause{font-size:11px;display:inline-block;margin-left:6px;color:var(--muted);padding:2px 5px;background:var(--soft);border-radius:5px}
+.dpet-settings .dp-toggle[data-paused]{cursor:default}
+.dpet-settings .dp-toggle input:disabled{opacity:.48;cursor:not-allowed}
+.dpet-settings .dp-invalid{color:var(--ink);font-weight:600}
+.dpet-settings .dp-field:has([aria-invalid=true]){border-color:#db7542}
+.dpet-settings .dp-bubble-state{background:var(--soft);padding:8px;border-radius:8px}
+.dpet-settings .dp-bubble-state span{flex:1 1 160px;margin:0}
+.dpet-settings .dp-sections .dp-short{display:none}
+.dpet-settings .dp-sections button{overflow-wrap:normal;word-break:normal}
+.dpet-settings :is(button,summary,select,input,a):focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+@container (max-width:450px) {
+  .dpet-settings .dp-sections .dp-short{display:inline}
+  .dpet-settings .dp-sections .dp-long{display:none}
+  .dpet-settings .dp-group>summary{padding:12px 10px;gap:7px}
+  .dpet-settings .dp-group>summary .dp-heading{font-size:13px;line-height:1.35}
+}
+@container (max-width:300px) {
+  .dpet-settings .dp-sections{flex-wrap:wrap}
+  .dpet-settings .dp-sections button:not([data-action=refresh-skins]){flex:1 1 38%}
+}
 .dpet-settings .dp-panel {border:1px solid var(--rule);border-radius:13px;min-width:0;padding:0 15px}
 .dpet-settings .dp-item {padding:10px 0;min-width:0}
 .dpet-settings .dp-item + .dp-item {border-top:1px solid var(--rule)}
@@ -3085,7 +3140,7 @@ var deskPet = (() => {
 .dpet-settings .dp-chat {display:flex;align-items:center;flex-wrap:wrap;gap:6px 10px}
 .dpet-settings .dp-current>.dp-chat-area {border:none}
 .dpet-settings .dp-chat-area>.dp-chat {padding:11px 0}
-.dpet-settings .dp-current .dp-chat button:not(:disabled) {background:var(--accent);border-color:var(--accent);color:white}
+.dpet-settings .dp-current .dp-chat button:not(:disabled) {background:var(--blue);border-color:var(--blue);color:white}
 .dpet-settings .dp-current .dp-chat-area .dp-persona {margin:0}
 .dpet-settings .dp-confirm label {display:flex;align-items:center;gap:4px}
 .dpet-settings .dp-confirm input {flex:none}
@@ -5918,6 +5973,8 @@ var deskPet = (() => {
     display: "M3 7h4m4 0h10M3 17h10m4 0h4 M7 5h4v4H7z M13 15h4v4h-4z",
     behavior: "M12 21C8 18 3 14 3 9a5 5 0 0 1 9-3 5 5 0 0 1 9 3c0 5-5 9-9 12z",
     placement: "M12 2v4m0 12v4M2 12h4m12 0h4 M20 12a8 8 0 1 1-16 0 8 8 0 1 1 16 0 M14 12a2 2 0 1 1-4 0 2 2 0 1 1 4 0",
+    tools: "M5 8a8 8 0 1 1-1 8 M5 3v5h5 M12 8v4l3 2",
+    motion: "M12 3l2.1 6.9L21 12l-6.9 2.1L12 21l-2.1-6.9L3 12l6.9-2.1z M19 2v5 M16.5 4.5h5",
     notifications: "M5 11a7 7 0 0 1 14 0l2 6H3z M10 20q2 2 4 0 M12 2v2"
   };
   function glyph(icon) {
@@ -5938,7 +5995,7 @@ var deskPet = (() => {
     );
   }
   function heading(icon, label2) {
-    return h("h3", { className: "dp-heading" }, glyph(icon), label2);
+    return h("span", { className: "dp-heading" }, glyph(icon), label2);
   }
   function skinText(value) {
     if (!value) return "";
@@ -6575,9 +6632,15 @@ var deskPet = (() => {
             "aria-pressed": key === tab[0],
             "data-action": "tab-" + key,
             disabled: !!snapshot.busy,
-            onClick: () => show(key, false)
+            onClick: () => show(key, false),
+            "aria-label": t("skin." + key)
           },
-          t("skin." + key),
+          ["mine", "store"].includes(key) ? h(
+            "span",
+            null,
+            h("span", { className: "dp-long" }, t("skin." + key)),
+            h("span", { className: "dp-short" }, t("nav." + key))
+          ) : t("skin." + key),
           key === "store" && updates.length > 0 && h("span", { className: "dp-count" }, updates.length)
         )),
         ["installed", "store"].includes(tab[0]) && h("button", {
@@ -6610,8 +6673,8 @@ var deskPet = (() => {
       var size = sizePair[0];
       var setSize = sizePair[1];
       var stored = snapshot.settings.size;
-      var localeTick = React.useState(0);
-      var bumpLocale = localeTick[1];
+      var labelTick = React.useState(0);
+      var refreshLabels = labelTick[1];
       var notifyMsgPair = React.useState("");
       var notifyMsg = notifyMsgPair[0];
       var setNotifyMsg = notifyMsgPair[1];
@@ -6621,48 +6684,47 @@ var deskPet = (() => {
       React.useEffect(function() {
         if (typeof subscribeLocale !== "function") return void 0;
         return subscribeLocale(function() {
-          bumpLocale(function(value) {
+          refreshLabels(function(value) {
             return value + 1;
           });
         });
       }, []);
       var thresholds = normalizeThresholds(snapshot.settings.thresholds);
-      function updateThreshold(field, rawValue) {
-        var num = Number(rawValue);
-        if (!Number.isFinite(num)) return;
-        var next = Object.assign({}, thresholds);
-        next[field] = Math.round(num);
-        if (field === "full") {
-          next.full = Math.min(97, Math.max(1, next.full));
-          if (next.anxious <= next.full) next.anxious = Math.min(98, next.full + 1);
-          if (next.critical <= next.anxious) next.critical = Math.min(99, next.anxious + 1);
-        } else if (field === "anxious") {
-          next.anxious = Math.min(98, Math.max(2, next.anxious));
-          if (next.full >= next.anxious) next.full = Math.max(1, next.anxious - 1);
-          if (next.critical <= next.anxious) next.critical = Math.min(99, next.anxious + 1);
-        } else if (field === "critical") {
-          next.critical = Math.min(99, Math.max(3, next.critical));
-          if (next.anxious >= next.critical) next.anxious = Math.max(2, next.critical - 1);
-          if (next.full >= next.anxious) next.full = Math.max(1, next.anxious - 1);
-        }
-        writeSettings({ thresholds: normalizeThresholds(next) });
+      const [edit, setEdit] = React.useState(null);
+      function limits(field) {
+        if (field === "full") return [1, thresholds.anxious - 1];
+        if (field === "anxious") return [thresholds.full + 1, thresholds.critical - 1];
+        return [thresholds.anxious + 1, 99];
       }
+      function valid(field, value) {
+        const [min, max] = limits(field);
+        return /^\d{1,2}$/.test(value) && Number(value) >= min && Number(value) <= max;
+      }
+      function finishThreshold(field, value) {
+        if (valid(field, value) && Number(value) !== thresholds[field]) {
+          writeSettings({ thresholds: { ...thresholds, [field]: Number(value) } });
+        }
+        setEdit(null);
+      }
+      const invalid = edit && !valid(edit.field, edit.value);
       const settings = snapshot.settings;
       function button2(action, label2, onClick) {
         return h("button", { type: "button", "data-action": action, onClick }, t(label2));
       }
       function toggle(key, label2 = key + ".label", hint = key + ".hint", extra = null) {
         const name = t(label2);
+        const paused = pausedByFocus(settings, key);
         return h(
           "div",
           { key, className: "dp-item" },
           h(
             "label",
-            { className: "dp-toggle" },
+            { className: "dp-toggle", "data-paused": paused || void 0 },
             h(
               "span",
               null,
               h("span", { className: "dp-caption" }, name),
+              paused && h("span", { className: "dp-pause" }, t("mode.paused")),
               hint && h("span", { className: "dp-note" }, t(hint))
             ),
             h("input", {
@@ -6670,11 +6732,16 @@ var deskPet = (() => {
               role: "switch",
               "aria-label": name,
               "data-setting": key,
+              disabled: paused,
               checked: settings[key],
               onChange: (event) => {
                 const checked = event.target.checked;
                 writeSettings(key === "snapToSurface" && checked ? { snapToSurface: true, x: null, y: null } : { [key]: checked });
-                if (key === "notifyOnComplete" && checked) requestNotificationPermission();
+                if (key === "notifyOnComplete") {
+                  setNotifyMsg("");
+                  store.put({ notifyError: null });
+                  if (checked) Promise.resolve(requestNotificationPermission()).then(() => refreshLabels((n) => n + 1));
+                }
                 if (key === "chatter" && checked) testSpeech();
               }
             })
@@ -6682,16 +6749,53 @@ var deskPet = (() => {
           extra
         );
       }
+      const access = notificationAccess();
+      const notices = [
+        snapshot.notifyOffline && t("notify.offline"),
+        snapshot.notifyError,
+        notifyMsg,
+        access.hint && t(access.hint)
+      ].filter(Boolean);
+      const summaries = {
+        display: size + " px",
+        placement: t(settings.snapToSurface ? "prefs.snap" : "prefs.free") + (settings.passThrough ? " · " + t("passThrough.label") : ""),
+        behavior: t(settings.basicMode ? "basicMode.label" : settings.focusMode ? "focusMode.label" : settings.chatter ? "prefs.bubblesOn" : "prefs.bubblesOff"),
+        motion: t(settings.basicMode ? "prefs.still" : "motion." + (settings.animations ? settings.motionStyle : "still")),
+        notifications: t(!settings.notifyOnComplete ? "prefs.notifyOff" : access.hint ? access.label : settings.notifyWhenFocused ? "prefs.notifyAll" : "prefs.notifyAway")
+      };
       function group(key, action, ...items) {
         return h(
-          "section",
-          { className: "dp-group" },
-          h("div", { className: "dp-head" }, heading(key, t("group." + key)), action),
-          h("div", { className: "dp-panel" }, ...items)
+          "details",
+          {
+            key,
+            className: "dp-group",
+            name: "dp-preferences",
+            "data-group": key,
+            open: key === "display",
+            onToggle: (e) => {
+              const el = e.currentTarget;
+              if (el.open && el.getBoundingClientRect().top < 0) el.querySelector("summary")?.scrollIntoView({ block: "nearest" });
+            }
+          },
+          h("summary", null, heading(key, t("group." + key)), summaries[key] && h("span", { className: "dp-note" }, summaries[key])),
+          h(
+            "div",
+            { className: "dp-panel" },
+            ...items,
+            action && h("div", { className: "dp-group-action" }, action)
+          )
         );
       }
       const currentSkin = skinMeta(settings.skin);
-      const tools = behavior(settings, "chatter") && ((lang) => h(
+      const tools = !behavior(settings, "chatter") ? () => h(
+        "div",
+        { className: "dp-actions dp-bubble-state" },
+        h("span", { className: "dp-note" }, t(settings.basicMode ? "lines.basic" : settings.focusMode ? "lines.focus" : "lines.off")),
+        !settings.basicMode && !settings.focusMode && button2("enable-bubbles", "lines.enable", () => {
+          writeSettings({ chatter: true });
+          testSpeech();
+        })
+      ) : ((lang) => h(
         "div",
         { className: "dp-actions", role: "status" },
         button2("test-speech", "chatter.test", () => testSpeech(lang)),
@@ -6713,6 +6817,7 @@ var deskPet = (() => {
         tab[0] === "preferences" && h(
           "div",
           { className: "dp-settings-body" },
+          h("div", { className: "dp-note dp-scope" }, t("prefs.scope")),
           group(
             "display",
             null,
@@ -6738,23 +6843,44 @@ var deskPet = (() => {
             ),
             h(
               "details",
-              { name: "dp-preferences", className: "dp-item dp-thresholds" },
+              { className: "dp-item dp-thresholds" },
               h("summary", null, t("thresholds.label")),
-              h("div", { className: "dp-fields" }, ["full", "anxious", "critical"].map((field, i) => h(
+              h("p", { className: "dp-note" }, t("thresholds.hint")),
+              h("div", { className: "dp-fields" }, ["full", "anxious", "critical"].map((field) => h(
                 "label",
                 { key: field, className: "dp-field" },
                 h("span", null, t("thresholds." + field)),
                 h("input", {
                   type: "number",
-                  min: i + 1,
-                  max: 97 + i,
-                  value: thresholds[field],
+                  min: limits(field)[0],
+                  max: limits(field)[1],
+                  step: 1,
+                  inputMode: "numeric",
+                  value: edit?.field === field ? edit.value : thresholds[field],
                   "data-threshold": field,
                   "aria-label": t("thresholds." + field),
-                  onChange: (event) => updateThreshold(field, event.target.value)
+                  "aria-invalid": !!invalid && edit.field === field,
+                  onChange: (e) => setEdit({ field, value: e.target.value }),
+                  onBlur: (e) => finishThreshold(field, e.target.value),
+                  onKeyDown: (e) => {
+                    if (e.key === "Escape") {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      setEdit(null);
+                    }
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      e.currentTarget.blur();
+                    }
+                  }
                 }),
                 "%"
               ))),
+              invalid && h("div", { className: "dp-note dp-invalid", role: "status" }, t("thresholds.range", {
+                name: t("thresholds." + edit.field),
+                min: limits(edit.field)[0],
+                max: limits(edit.field)[1]
+              })),
               h(
                 "div",
                 { className: "dp-meter", "aria-hidden": true },
@@ -6771,7 +6897,10 @@ var deskPet = (() => {
                   anxiousMax: critical - 1,
                   critical
                 })),
-                button2("reset-thresholds", "thresholds.reset", () => writeSettings({ thresholds: DEFAULT_THRESHOLDS }))
+                button2("reset-thresholds", "thresholds.reset", () => {
+                  setEdit(null);
+                  writeSettings({ thresholds: DEFAULT_THRESHOLDS });
+                })
               )
             )
           ),
@@ -6783,34 +6912,46 @@ var deskPet = (() => {
             }),
             toggle("snapToSurface"),
             settings.snapToSurface && behavior(settings, "animations") && toggle("physicsMotion"),
-            toggle("passThrough")
+            toggle("passThrough"),
+            toggle("quickMenu")
           ),
           group(
             "behavior",
-            null,
+            behavior(settings, "chatter") && button2("test-bubble-here", "chatter.test", () => testSpeech()),
             toggle("basicMode"),
-            ...Object.keys(behaviorDefaults).filter((key) => key !== "basicMode" && !settings.basicMode).flatMap((key) => key !== "animations" ? [toggle(key)] : [
+            !settings.basicMode && toggle(
+              "focusMode",
+              "focusMode.label",
+              "focusMode.hint",
+              settings.focusMode && h("div", { className: "dp-note" }, t("mode.saved"))
+            ),
+            ...!settings.basicMode ? ["chatter", "autonomous", "pointerReaction", "nap"].map((key) => toggle(key)) : [],
+            !settings.basicMode && !settings.focusMode && (settings.chatter || settings.autonomous) && toggle("dayCycle")
+          ),
+          settings.basicMode ? group("motion", null, h("p", { className: "dp-note dp-item" }, t("prefs.motionHint"))) : group(
+            "motion",
+            null,
+            h(
+              "label",
+              { className: "dp-item dp-motion" },
               h(
-                "label",
-                { key, className: "dp-item dp-head" },
-                h(
-                  "span",
-                  null,
-                  h("span", { className: "dp-caption" }, t("animations.label")),
-                  h("span", { className: "dp-note" }, t("animations.hint"))
-                ),
-                h(
-                  "select",
-                  {
-                    "data-setting": "motionStyle",
-                    value: settings.animations ? settings.motionStyle : "still",
-                    onChange: (e) => writeSettings(e.target.value === "still" ? { animations: false } : { animations: true, motionStyle: e.target.value })
-                  },
-                  ["still", "gentle", "lively"].map((value) => h("option", { key: value, value }, t("motion." + value)))
-                )
+                "span",
+                null,
+                h("span", { className: "dp-caption" }, t("animations.label")),
+                h("span", { className: "dp-note" }, t("animations.hint"))
               ),
-              settings.animations && toggle("decorations")
-            ])
+              h(
+                "select",
+                {
+                  "data-setting": "motionStyle",
+                  value: settings.animations ? settings.motionStyle : "still",
+                  onChange: (e) => writeSettings(e.target.value === "still" ? { animations: false } : { animations: true, motionStyle: e.target.value })
+                },
+                ["still", "gentle", "lively"].map((value) => h("option", { key: value, value }, t("motion." + value)))
+              )
+            ),
+            settings.animations && toggle("decorations"),
+            settings.animations && toggle("routines")
           ),
           group(
             "notifications",
@@ -6820,20 +6961,14 @@ var deskPet = (() => {
               () => sendTestNotification(t, setNotifyMsg)
             ),
             toggle("notifyOnComplete", "notify.label", "notify.hint"),
-            settings.notifyOnComplete && toggle("notifyWhenFocused", "notify.whenFocused", "notify.focusHint"),
-            settings.notifyOnComplete && (snapshot.notifyOffline || snapshot.notifyError || notifyMsg) && h(
+            settings.notifyOnComplete && toggle("notifyWhenFocused", "notify.whenFocused", "notify.notViewing"),
+            settings.notifyOnComplete && notices.length > 0 && h(
               "div",
               { className: "dp-item", role: "status" },
-              [snapshot.notifyOffline && t("notify.offline"), snapshot.notifyError, notifyMsg].map((text, i) => text && h("span", { className: "dp-note", key: i }, text))
+              [...new Set(notices)].map((text, i) => text && h("span", { className: "dp-note", key: i }, text))
             )
           ),
-          h(
-            "details",
-            { name: "dp-preferences", className: "dp-maker" },
-            h("summary", null, t("v.advanced")),
-            ...["focusMode", "routines", "dayCycle", "quickMenu"].map((key) => toggle(key))
-          ),
-          h(Maintenance, { t })
+          group("tools", null, h(Maintenance, { t, skinText }))
         )
       );
     };
@@ -6842,6 +6977,38 @@ var deskPet = (() => {
   // src/client/locale.js
   var NS = "dsh-desk-pet";
   var EN = {
+    "prefs.noNotify": "Unavailable",
+    "prefs.diagnostic": "{name} · v{version} · {count} · {state}",
+    "prefs.catalogCount": "{n} companions",
+    "group.tools": "Backup and diagnostics",
+    "prefs.backupMissing": "“{id}” is not installed. Restoring will switch to Pixel Whale Maid.",
+    "prefs.backupConfirm": "Restore and replace settings",
+    "prefs.backupPreview": "After restore: {name} · {size} px",
+    "prefs.notifyGranted": "Allowed",
+    "prefs.notifyDenied": "Blocked by system",
+    "prefs.notifyDefault": "Permission not granted",
+    "group.motion": "Animation",
+    "prefs.free": "Free placement",
+    "prefs.snap": "On composer",
+    "prefs.bubblesOn": "Bubbles on",
+    "prefs.bubblesOff": "Bubbles off",
+    "prefs.notifyOff": "Off",
+    "prefs.notifyAll": "All chats",
+    "prefs.notifyAway": "When not viewing",
+    "prefs.still": "Still in basic mode",
+    "prefs.motionHint": "Turn off basic mode under Behavior to change animations.",
+    "nav.store": "Store",
+    "nav.mine": "Submissions",
+    "mode.paused": "Paused by focus mode",
+    "mode.saved": "Your choices will resume when focus mode ends.",
+    "prefs.scope": "These settings apply to all companions.",
+    "lines.off": "Bubbles are off. You can still edit and preview lines.",
+    "lines.enable": "Enable for all companions",
+    "lines.basic": "Basic mode pauses bubbles. Turn it off in Settings → Behavior.",
+    "lines.focus": "Focus mode pauses bubbles. Turn it off in Settings → Behavior.",
+    "thresholds.range": "{name} must be between {min}% and {max}%. Other thresholds stay unchanged.",
+    "thresholds.hint": "Set the context usage at which each state starts. Press Enter or leave the field to apply.",
+    "notify.notViewing": "Notifications still appear for other chats or when DSH is in the background.",
     "pet.baseStats": "{n}/{total} poses · {clips} animations",
     "skin.justImported": "Imported “{name}”. Your current companion is unchanged.",
     "skin.activate": "Use this companion",
@@ -6905,7 +7072,6 @@ var deskPet = (() => {
     "bind.resetAll": "Reset all actions",
     "skin.redownloadHint": "Download this version again to repair missing artwork. Local preferences stay unchanged.",
     "skin.refreshHint": "Refresh local companions and the store catalog. No automatic downloads.",
-    "notify.focusHint": "Other chats still notify while DSH is in front.",
     "model.title": "Model and reasoning",
     "model.hint": "Applies to this companion’s chats on this DSH host. The DSH default stays unchanged.",
     "model.default": "DSH default",
@@ -7046,8 +7212,7 @@ var deskPet = (() => {
     "v.confirm": "Confirm",
     "v.done": "Saved",
     "v.show": "Show companion now",
-    "v.tools": "Settings backup and diagnostics",
-    "v.private": "Includes personal lines and preferences. Store privately. Images and drafts are excluded. Restore replaces settings.",
+    "v.private": "Keep this backup private. It includes phrases and preferences, excluding images, drafts, personas, models and chats. Restoring replaces preferences.",
     "v.backup": "Export settings",
     "v.restore": "Restore settings",
     "v.badBackup": "Invalid or unsupported backup",
@@ -7056,7 +7221,6 @@ var deskPet = (() => {
     "v.reinstall": "Reinstall",
     "v.incompatible": "Requires a newer plugin",
     "v.cancelled": "Download cancelled",
-    "v.advanced": "More interactions",
     "v.hide10": "Hide for 10 minutes",
     "v.hide30": "Hide for 30 minutes",
     "v.session": "Hide until session changes",
@@ -7213,7 +7377,7 @@ var deskPet = (() => {
     "lines.idle": "Idle activities",
     "lines.interaction": "Interactions",
     "group.display": "Size and context",
-    "group.behavior": "Companion behavior",
+    "group.behavior": "Behavior",
     "group.placement": "Position and controls",
     "group.notifications": "Notifications",
     "preview.all": "Compare all poses",
@@ -7293,7 +7457,7 @@ var deskPet = (() => {
     "skin.image": "Import an image",
     "skin.single": "One image for every pose. No manifest needed.",
     "skin.pack": "Import a pose pack",
-    "skin.importHint": "Choose a folder with manifest.json and artwork at its root, or a ZIP with one companion. Select it under Installed to use it.",
+    "skin.importHint": "Select a folder with manifest.json and artwork at its root, or a ZIP containing one companion. Choose “Use this companion” after import.",
     "skin.template": "Download sample ZIP",
     "skin.guide": "How to create a companion · files and pose keys",
     "skin.steps": "Unzip the sample. Replace its square layers and horizontal strips. Edit name and id in manifest.json. Use a unique ID of 1–48 lowercase letters or digits, with - or _ allowed after the first character. Use matching square transparent images.",
@@ -7347,6 +7511,38 @@ var deskPet = (() => {
     "section.title": "Companion"
   };
   var ZH = {
+    "prefs.noNotify": "系统不支持",
+    "prefs.diagnostic": "{name} · v{version} · {count} · {state}",
+    "prefs.catalogCount": "{n} 位伙伴",
+    "group.tools": "设置备份与诊断",
+    "prefs.backupMissing": "本机未安装「{id}」。继续恢复会切换到像素大肥鱼。",
+    "prefs.backupConfirm": "确认替换设置",
+    "prefs.backupPreview": "恢复后使用「{name}」 · {size} px",
+    "prefs.notifyGranted": "已允许",
+    "prefs.notifyDenied": "系统已阻止",
+    "prefs.notifyDefault": "尚未授权",
+    "group.motion": "动作与特效",
+    "prefs.free": "自由放置",
+    "prefs.snap": "贴合输入框",
+    "prefs.bubblesOn": "气泡开启",
+    "prefs.bubblesOff": "气泡关闭",
+    "prefs.notifyOff": "已关闭",
+    "prefs.notifyAll": "全部对话",
+    "prefs.notifyAway": "未查看时提醒",
+    "prefs.still": "基础模式下静止",
+    "prefs.motionHint": "请先在「行为与互动」关闭基础模式，再调整动效。",
+    "nav.store": "商店",
+    "nav.mine": "投稿",
+    "mode.paused": "专注模式已暂停",
+    "mode.saved": "退出专注模式后恢复下方已开启的选项。",
+    "prefs.scope": "这里的设置对所有伙伴生效。",
+    "lines.off": "气泡已关闭，仍可编辑和预览台词。",
+    "lines.enable": "为所有伙伴开启气泡",
+    "lines.basic": "基础模式已暂停气泡，可在「伙伴设置 → 行为与互动」关闭基础模式。",
+    "lines.focus": "专注模式已暂停气泡，可在「伙伴设置 → 行为与互动」关闭专注模式。",
+    "thresholds.range": "「{name}」可填 {min}% 到 {max}% 的整数，其他阈值保持不变。",
+    "thresholds.hint": "设置每种状态开始时的上下文占用率。按回车或移开焦点后生效。",
+    "notify.notViewing": "查看其他对话或切到其他窗口时，仍会收到通知。",
     "pet.baseStats": "姿态 {n}/{total} · {clips} 组动画",
     "skin.justImported": "已导入「{name}」，当前伙伴未切换。",
     "skin.activate": "立即使用",
@@ -7410,7 +7606,6 @@ var deskPet = (() => {
     "bind.resetAll": "恢复所有场景的动作",
     "skin.redownloadHint": "重新获取当前版本，用于修复丢失、损坏的素材。保留个人设置。",
     "skin.refreshHint": "刷新已安装伙伴和商店目录，不自动下载安装。",
-    "notify.focusHint": "关闭后，仅在窗口聚焦且正在查看该会话时静默。",
     "model.title": "模型与思考等级",
     "model.hint": "仅用于当前伙伴的关联会话，不修改 DSH 全局默认值。",
     "model.default": "DSH 默认",
@@ -7551,8 +7746,7 @@ var deskPet = (() => {
     "v.confirm": "确认操作",
     "v.done": "已保存",
     "v.show": "立即显示伙伴",
-    "v.tools": "设置备份与诊断",
-    "v.private": "包含个人台词和偏好，请妥善保存。图片和草稿不包含在内。恢复将替换当前设置。",
+    "v.private": "备份包含个人台词和偏好，请妥善保存。图片、草稿、人设、模型和对话记录不包含在内。恢复会替换现有偏好。",
     "v.backup": "导出设置",
     "v.restore": "恢复设置",
     "v.badBackup": "备份无效或版本不支持",
@@ -7561,7 +7755,6 @@ var deskPet = (() => {
     "v.reinstall": "重新下载",
     "v.incompatible": "需要更新插件",
     "v.cancelled": "下载已取消",
-    "v.advanced": "更多互动",
     "v.hide10": "隐藏 10 分钟",
     "v.hide30": "隐藏 30 分钟",
     "v.session": "隐藏至切换会话",
@@ -7798,7 +7991,7 @@ var deskPet = (() => {
     "skin.image": "导入单张图片",
     "skin.single": "用一张图创建伙伴，所有动作共用这张图。",
     "skin.pack": "导入伙伴包",
-    "skin.importHint": "选择直接包含 manifest.json 和图片的文件夹，或包含一个伙伴包的 ZIP。导入后在「已安装」里点击启用。",
+    "skin.importHint": "选择根目录包含 manifest.json 和图片的文件夹，或只装有一位伙伴的 ZIP。导入后可点「立即使用」。",
     "skin.template": "下载示例 ZIP",
     "skin.guide": "如何制作伙伴？查看文件要求和动作名称",
     "skin.steps": "解压示例，按原文件名替换图片。在 manifest.json 中修改显示名 name 和唯一标识 id（1–48 位小写字母或数字，可在首位后使用 - 和 _）。图层使用同尺寸透明方图，逐帧动画使用横向帧条。",

@@ -78,7 +78,42 @@ try {
     const legacy=await import('../index.js?upgrade')
     await legacy.handleDeskPetRequest({url:'/dsh-desk-pet/pet-project',method:'POST',headers:marker},
       {writeHead(n){assert.equal(n,200)},end(body){assert.equal(JSON.parse(body).path,fs.realpathSync.native(oldRoot))}})
+    const legacyPath=fs.realpathSync.native(oldRoot)
+    const workspace={id:'keep-id',path:legacyPath,title:'宠物',sessionIds:['whale','sakiko']}
+    const other={id:'other',title:'Personal'}
+    const calls=[]
+    const registry={resolveByPath:p=>p===legacyPath?workspace:null,list:()=>[workspace,other]}
+    const controller={async rename(req){calls.push(req);workspace.title=req.title}}
+    const legacyCtx={webServer:{register(){}},get:key=>({workspaceRegistry:registry,workspaceController:controller})[key]}
+    const open=()=>legacy.handleDeskPetRequest({url:'/dsh-desk-pet/pet-project',method:'POST',headers:marker},
+      {writeHead(n){assert.equal(n,200)},end(body){assert.equal(JSON.parse(body).path,legacyPath)}},legacyCtx)
+    legacy.apply(legacyCtx)
+    for(let i=0;i<50 && !calls.length;i++) await new Promise(done=>setTimeout(done,5))
+    assert.equal(workspace.title,'伙伴','rename when the plugin starts, before opening any chat')
+    await open()
+    assert.deepEqual(calls,[{workspaceId:'keep-id',title:'伙伴'}])
+    assert.deepEqual(workspace.sessionIds,['whale','sakiko'])
+    workspace.title='My team'
+    await open()
+    assert.equal(workspace.title,'My team')
+    workspace.title='宠物'
+    other.title='伙伴'
+    await open()
+    assert.equal(calls.length,1)
+    other.title='Personal'
+    workspace.path=path.dirname(legacyPath)
+    await open()
+    assert.equal(calls.length,1)
+    workspace.path=legacyPath
+    controller.rename=async()=>{throw Error('offline')}
+    await open()
+    assert.equal(workspace.title,'宠物')
+    delete controller.rename
+    workspace.setTitle=async title=>{workspace.title=title}
+    await open()
+    assert.equal(workspace.title,'伙伴')
     assert.deepEqual(fs.readdirSync(path.dirname(oldRoot)),['宠物'])
+    console.log('Companion workspace title upgrades preserve IDs, paths, chats and custom titles')
   } finally { os.homedir=originalHome }
   // Test the actual HTTP handler and DSH prompt hook with isolated workspace membership.
   const petProject={id:'pets',path:directory,sessionIds:['whale-chat','slime-chat','ordinary']}

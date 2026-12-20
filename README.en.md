@@ -4,7 +4,7 @@
 
 Companion sits above the composer and follows the selected conversation. Pixel Whale Maid is the default. Hoodie Whale and Gel Slime are bundled. Open **Plugins** in DSH, add the plugin directory or install the package through the plugin manager, then enable **Companion**. Requires Node.js 20 or later and DSH matching `^0.3.0-rc.2`.
 
-Upgrades reuse the existing 宠物 project, chats and local settings. New installations use 伙伴. The plugin ID remains `dsh-desk-pet`.
+The sidebar project is named 伙伴. Upgrades rename the old default title 宠物 in place, keeping the project path, chats and preferences. Custom titles and name conflicts are left alone. The plugin ID remains `dsh-desk-pet`.
 
 ## Customize a companion
 
@@ -24,7 +24,7 @@ Open **Settings → Companion** and choose the **Settings** tab for display, beh
 - **Speech bubbles** are off by default. Under Installed, select your companion and open **Bubbles and phrases** to preview or customize each line for the active companion. Each language has separate local overrides. Add up to five lines per event, one per row, with 32 characters each. Alternatives avoid consecutive repeats. The test bubble uses the selected language. Clear a field to restore its preset. **Reset this language** resets only this companion and language. Bubbles use companion lines with personality defaults and require no chat history or model calls. Only idle chatter has a 45-second cooldown. Pats, approvals, completed turns and errors can each prompt a response.
 - **Mouse-through** is off by default. When enabled, it hides the companion when the pointer is over it. Hold Ctrl while clicking or dragging. Move away before releasing Ctrl. Turn mouse-through off for direct interaction.
 - **Rest on the composer** follows the input card. Disable it to keep a custom position. The default size is 128 px, adjustable from 32 to 256 px.
-- **Context thresholds** default to 15%, 60% and 85%. Above each threshold the companion changes its resting expression. The working pose changes at 60%.
+- **Context thresholds** default to 15%, 60% and 85%. Press Enter or leave a field to apply a valid value. An invalid entry reverts without changing adjacent thresholds. The working pose changes at 60%.
 - **Completion notifications** are independent of speech. A system notification may include the conversation title and reply summary. Use the test button to check system permissions.
 
 **Open companion chat** from the right-click menu or the selected companion under **Installed**. The first click creates or reuses the **伙伴** project at `~/DSH Desk Pet/伙伴` on the host. Each companion ID gets a separate native DSH session named after the companion. Manual title edits are preserved. Older chats outside the project remain in DSH history. Reopening it resumes that conversation. Changing companions alone leaves the current chat open. Open the selected companion’s chat before sending a message through DSH. The plugin does not send messages automatically or copy the previous conversation.
@@ -57,7 +57,7 @@ Flick up to throw the companion, hold still and release to drop it, or catch it 
 
 Right-click the companion to switch, resize, pause interactions, hide for 10 or 30 minutes, hide until the session changes or open the plugin panel. Hold Ctrl if mouse-through is enabled. Restore the companion early from DSH settings.
 
-Under **More interactions**, Focus mode suppresses idle activities, speech and pointer reactions. Time of day adjusts greetings and idle choices. Under **Companions → Companion store**, optional companion checks refresh GitHub on startup and every six hours while visible. Downloads remain manual. The store supports author filtering, cancellation, retry and same-version repair.
+Open a settings group to edit it. Collapsed groups show the current state. **Behavior** includes Focus mode, which pauses idle activities, bubbles and pointer reactions while preserving your choices. You can also enable bubbles for all companions from **Bubbles and phrases**. **Animation** controls effects and routines. **Position and controls** includes the context menu. **Notifications** shows permission problems. Backup restore previews the target companion and size before confirmation. Time of day adjusts greetings and idle choices. Under **Companions → Companion store**, optional companion checks refresh GitHub on startup and every six hours while visible. Downloads remain manual. The store supports author filtering, cancellation, retry and same-version repair.
 
 **Companion maker** needs just one Calm image for all 19 events. Use **Action mapping** to share one uploaded image across several events. Uploading a dedicated image to a slot clears its mapping. You can also supply 19 individual images.
 

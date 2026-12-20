@@ -64,12 +64,20 @@ function isPageFocusedAndVisible() {
   }
 }
 
+export function notificationAccess(){
+  const permission=window.Notification?.permission
+  if(!window.Notification)return {label:'prefs.noNotify',hint:'notify.testUnsupported'}
+  if(permission==='denied')return {label:'prefs.notifyDenied',hint:'notify.testDenied'}
+  if(permission==='default')return {label:'prefs.notifyDefault',hint:'notify.permission'}
+  return {label:'prefs.notifyGranted'}
+}
+
 export function requestNotificationPermission() {
   try {
     var N = window.Notification
     if (!N || typeof N.requestPermission !== 'function') return
     if (N.permission === 'default') {
-      Promise.resolve(N.requestPermission()).catch(function () {})
+      return Promise.resolve(N.requestPermission()).catch(function () {})
     }
   } catch (error) {
     /* Ignore permission request failures. */

@@ -57,8 +57,12 @@ export function localPose(settings, skin, event) {
   return pose && (skin.kind === 'slime' || skin.poses?.[pose]?.body) ? pose : null
 }
 
+export function pausedByFocus(settings,key) {
+  return settings.focusMode && ['autonomous','chatter','pointerReaction'].includes(key)
+}
+
 export function behavior(settings, key) {
-  return !settings.basicMode && !(settings.focusMode && ['autonomous','chatter','pointerReaction'].includes(key)) && settings[key]
+  return !settings.basicMode && !pausedByFocus(settings,key) && settings[key]
 }
 
 export function readSettings(backup) {

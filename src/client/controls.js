@@ -1,3 +1,5 @@
+import { notificationAccess } from './notifications.js'
+import { activityPose } from './policy.js'
 import { PetChat } from './pet-chat.js'
 import { poseKeys } from '../../actions.js'
 import { React,h,services } from './runtime.js'
@@ -36,7 +38,7 @@ export function Manager({skin,t,busy,run}) {
       button(t('v.confirm'),accept,{disabled:busy}),button(t('skin.cancel'),()=>setConfirm(''))))
 }
 
-export function Maintenance({t}) {
+export function Maintenance({t,skinText}) {
   const snap=useSnapshot(), skins=useSkins()
   const [restore,setRestore]=React.useState(null)
   const [msg,setMsg]=React.useState('')
@@ -60,24 +62,31 @@ export function Maintenance({t}) {
       if(data.plugin!=='dsh-desk-pet'||![1,2].includes(data.schema)||typeof data.settings?.skin!=='string'||
         !/^[a-z0-9][a-z0-9_-]{0,47}$/.test(data.settings.skin)||!Number.isFinite(data.settings.size))throw Error()
       const settings=readSettings(JSON.stringify(data.settings))
-      if(!skinMeta(settings.skin)) settings.skin='whale'
       setRestore(settings)
     } catch {setMsg('v.badBackup')}
   }
-  return h('details',{className:'dp-maker',name:'dp-preferences'},h('summary',null,t('v.tools')),
+  const missing=restore && !skinMeta(restore.skin)
+  const target=missing?'whale':restore?.skin
+  const permission=notificationAccess()
+  return h('div',{className:'dp-item'},
     h('p',{className:'dp-note'},t('v.private')),
     h('div',{className:'dp-actions'},button(t('v.backup'),save),
       h('input',{type:'file',hidden:true,accept:'.json','data-action':'settings-file',onChange:load}),
       button(t('v.restore'),e=>e.currentTarget.previousElementSibling.click(),{'data-action':'choose-backup'})),
-    restore && h('div',{className:'dp-actions'},t('v.restore')+' · '+restore.skin+' · '+restore.size+'px',
-      button(t('v.confirm'),()=>{const ok=writeSettings(restore);setRestore(null);setMsg(ok?'v.done':'')},{'data-action':'restore-settings'}),
+    restore && h('div',{className:'dp-actions dp-restore'},
+      missing && h('span',{role:'alert','data-action':'missing-backup-companion'},t('prefs.backupMissing',{id:restore.skin})),
+      h('div',{className:'dp-note'},t('prefs.backupPreview',{name:skinText(skinMeta(target)?.name)||target,size:restore.size})),
+      button(t('prefs.backupConfirm'),()=>{const ok=writeSettings({...restore,skin:target});setRestore(null);setMsg(ok?'v.done':'')},{'data-action':'restore-settings'}),
       button(t('skin.cancel'),()=>setRestore(null))),
     msg && h('p',{role:'status'},t(msg)),
     h('h4',null,t('v.diagnostics')),
-    h('div',{className:'dp-note'},t('meta.title')+' 2.1.0 · '+snap.settings.skin+' · '+(skin?.version||'—')+' · '+
-      (skin?.kind==='slime' ? 'SVG' : Object.keys(skin?.poses||{}).length+'/'+poseKeys.length)+' · '+(snap.activity||'idle')),
-    h('div',{className:'dp-note'},t('skin.store')+' · '+ (skins.offline||skins.error?t('skin.cached'):skins.catalog.length)+' · '+
-      t('notify.label')+' · '+(snap.notifyOffline || snap.notifyError ? t('notify.offline') : window.Notification?.permission || '—')),
+    h('div',{className:'dp-note'},t('meta.title')+' 2.1.0 · '+t('prefs.diagnostic',{
+      name:skinText(skin?.name)||snap.settings.skin,version:skin?.version||'—',
+      count:skin?.kind==='slime'?'SVG':t('preview.coverage',{n:Object.keys(skin?.poses||{}).length,total:poseKeys.length}),
+      state:t('pose.'+activityPose(snap.level||'calm',snap.activity||'idle',snap.running))
+    })),
+    h('div',{className:'dp-note'},t('skin.store')+' · '+ (skins.offline||skins.error?t('skin.cached'):t('prefs.catalogCount',{n:skins.catalog.length}))+' · '+
+      t('notify.label')+' · '+(!snap.settings.notifyOnComplete?t('prefs.notifyOff'):snap.notifyError || t(snap.notifyOffline?'notify.offline':permission.label))),
     skin?.needsRepair && h('p',null,t('skin.damaged')))
 }
 

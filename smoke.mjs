@@ -1491,8 +1491,8 @@ check('size slider is present and bounded up to 256', !!slider && slider.props.m
 check('three custom threshold inputs are present', thresholdInputs.length === 3, String(thresholdInputs.length))
 check('all fifteen global preferences are labelled keyboard switches', toggles.length === 15 &&
   toggles.every(n => n.props.role === 'switch' && n.props['aria-label'] && !n.props.disabled))
-check('display, behavior, placement and notifications have separate groups',
-  findAll(settingsTree, n => n.props?.className === 'dp-group').length === 4)
+check('six preference groups include animation and diagnostics',
+  findAll(settingsTree, n => n.props?.className === 'dp-group').length === 6)
 const settingToggle = name => toggles.find(n => n.props['data-setting'] === name)
 for (const key of ['passThrough', 'snapToSurface', 'notifyOnComplete', 'notifyWhenFocused', 'autonomous', 'nap', 'pointerReaction', 'decorations', 'basicMode', 'chatter', 'physicsMotion']) {
   check(key + ' default', settingToggle(key)?.props.checked === (!['basicMode', 'chatter','notifyWhenFocused'].includes(key)))
@@ -1524,7 +1524,12 @@ sessions.publish('session-threshold-test', 45, 100)
 Probe.render({ sessionId: 'session-threshold-test' })
 check('45% is full under default thresholds (15/60/85)', petOf(Pet.render({})).props['data-pet'] === 'full')
 const anxiousInput = thresholdInputs.find((n) => n.props['data-threshold'] === 'anxious')
+anxiousInput.props.onChange({target:{value:'4'}})
+check('partial threshold entry leaves neighbours untouched',env.window.__DSH_DESK_PET__.settings().thresholds.full===15)
+anxiousInput.props.onBlur({target:{value:'4'}})
+check('invalid threshold restores the previous value',env.window.__DSH_DESK_PET__.settings().thresholds.anxious===60)
 anxiousInput.props.onChange({ target: { value: '40' } })
+anxiousInput.props.onBlur({target:{value:'40'}})
 const storedThresholds = JSON.parse(env.storage.get('dsh-desk-pet.settings') || '{}').thresholds
 check('custom threshold persists', !!storedThresholds && storedThresholds.anxious === 40, JSON.stringify(storedThresholds))
 check('45% switches live to anxious after lowering anxious threshold to 40',
@@ -1788,6 +1793,7 @@ console.log('optional skin download')
   await restore({skin:'whale',size:140},9)
   check('future backup schemas cannot replace preferences',!action('restore-settings'))
   await restore({skin:'missing',size:999,thresholds:{full:30,anxious:12},extra:'ignored'},1)
+  check('missing backup companion is disclosed before restoring',!!action('missing-backup-companion'))
   check('restore requires confirmation',!!action('restore-settings') && local.window.__DSH_DESK_PET__.settings().size!==256)
   action('restore-settings').props.onClick()
   const restored=local.window.__DSH_DESK_PET__.settings()
@@ -2174,6 +2180,7 @@ console.log('extended pet actions')
   check('manual speech test bypasses cooldown', speech() === greeting)
   toggleOption('focusMode',true)
   check('focus mode suppresses chatter without losing preference',!speech() && setting('chatter').props.checked)
+  check('focus mode marks paused choices and leaves naps available',setting('chatter').props.disabled && setting('autonomous').props.disabled && !setting('nap').props.disabled)
   toggleOption('focusMode',false)
   let opened=false
   render().props.onContextMenu({clientX:100,clientY:50,preventDefault(){opened=true},stopPropagation(){}})
@@ -2782,6 +2789,11 @@ console.log('completion notifications')
     await new Promise(r => setTimeout(r, 0))
     check('re-enabling establishes a fresh cursor without replay', pollStep === 3 && createdToasts.length === 1)
 
+    local.window.Notification.permission='denied'
+    check('blocked permission is visible even before a test',JSON.stringify(panel.render({})).includes('Blocked by system'))
+    local.window.Notification.permission='default'
+    check('permission prompt guides users to test notifications',JSON.stringify(panel.render({})).includes('Click Test notification'))
+    local.window.Notification.permission='granted'
     const testButton = findAll(panel.render({}), n => n.props?.['data-action'] === 'test-notify')[0]
     testButton.props.onClick()
     check('test notification waits for display confirmation', /Waiting for the system|等待系统确认/.test(JSON.stringify(panel.render({}))))
