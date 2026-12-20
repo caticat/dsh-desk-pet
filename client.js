@@ -793,7 +793,7 @@ var deskPet = (() => {
       if (skinState.error || !skinMeta(id)) throw new Error(skinState.error || "Missing skin");
       if (activate && store.get().settings.skin === previous) writeSettings({ skin: id });
     }).catch(function(error) {
-      putSkins({ busy: null, retry: error.message === "Cancelled" ? null : { id, activate } });
+      putSkins({ busy: null, retry: error.message === "Cancelled" ? null : { id, activate, previous } });
       throw error;
     }).finally(() => {
       if (timer) window.clearInterval(timer);
@@ -903,14 +903,15 @@ var deskPet = (() => {
         return data;
       });
     }).then(function() {
-      putSkins({ busy: null });
+      putSkins({
+        list: skinState.list.filter((item) => item.id !== id),
+        catalog: skinState.catalog.map((item) => item.id === id ? { ...item, installed: false, update: false, repair: false } : item),
+        retry: skinState.retry?.id === id ? null : skinState.retry
+      });
       var current = store.get().settings.skin;
       if (current === id) writeSettings({ skin: DEFAULT_SKIN });
       return loadSkins();
-    }).catch(function(error) {
-      putSkins({ busy: null });
-      throw error;
-    });
+    }).finally(() => putSkins({ busy: null }));
   }
   function useSkins() {
     var pair = React.useState(skinState);
@@ -2721,14 +2722,119 @@ var deskPet = (() => {
     );
   }
 
+  // image-format.js
+  function matchesArtwork(file, bytes) {
+    if (bytes.length < 20) return false;
+    const at = (offset, text) => {
+      for (let i = 0; i < text.length; i++) if (bytes[offset + i] !== text.charCodeAt(i)) return false;
+      return true;
+    };
+    switch (file.split(".").pop().toLowerCase()) {
+      case "png":
+        return at(0, "PNG\r\n\n") && at(12, "IHDR") && at(bytes.length - 8, "IEND");
+      case "gif":
+        return at(0, "GIF87a") || at(0, "GIF89a");
+      case "webp":
+        return at(0, "RIFF") && at(8, "WEBP");
+      default:
+        return false;
+    }
+  }
+
+  // skin-pack.js
+  function crc32(bytes) {
+    let sum = -1;
+    for (const byte of bytes) {
+      sum ^= byte;
+      for (let bit = 0; bit < 8; bit++) sum = sum >>> 1 ^ (sum & 1 ? 3988292384 : 0);
+    }
+    return ~sum >>> 0;
+  }
+  function zip(entries) {
+    const content = [], directory = [];
+    let offset = 0, length = 0;
+    for (const [file, data] of entries) {
+      const name = new TextEncoder().encode(file);
+      const head = new DataView(new ArrayBuffer(30));
+      head.setUint32(0, 67324752, true);
+      head.setUint16(4, 20, true);
+      head.setUint16(6, 2048, true);
+      head.setUint16(12, 33, true);
+      head.setUint32(14, crc32(data), true);
+      head.setUint32(18, data.length, true);
+      head.setUint32(22, data.length, true);
+      head.setUint16(26, name.length, true);
+      const index = new DataView(new ArrayBuffer(46));
+      index.setUint32(0, 33639248, true);
+      index.setUint16(4, 20, true);
+      new Uint8Array(index.buffer, 6, 26).set(new Uint8Array(head.buffer, 4));
+      index.setUint32(42, offset, true);
+      directory.push(index, name);
+      content.push(head, name, data);
+      length += 46 + name.length;
+      offset += 30 + name.length + data.length;
+    }
+    const end = new DataView(new ArrayBuffer(22));
+    end.setUint32(0, 101010256, true);
+    end.setUint16(8, entries.length, true);
+    end.setUint16(10, entries.length, true);
+    end.setUint32(12, length, true);
+    end.setUint32(16, offset, true);
+    const blob = new Blob([...content, ...directory, end], { type: "application/zip" });
+    if (blob.size > 32 * 1048576) throw Error("skin.limits");
+    return blob;
+  }
+  function validNewSkinId(id) {
+    return typeof id === "string" && /^[a-z0-9][a-z0-9_-]{0,47}$/.test(id) && !/^(whale|whale-hoodie|slime|previews|catalog-previews|con|prn|aux|nul|com\d|lpt\d)$/.test(id);
+  }
+  async function makeSkinPack({ id, zh, en, personality: personality2, files, speech, persona, bindings, sequences, effects }) {
+    if (!validNewSkinId(id)) throw Error("skin.badId");
+    if (!files["idle-calm"]) throw Error("maker.need");
+    const poses = {};
+    const entries = [];
+    let total = 0;
+    for (const key of poseKeys) {
+      const file = files[key];
+      if (!file) continue;
+      const ext = file.name.match(/\.(png|webp|gif)$/i)?.[1].toLowerCase();
+      total += file.size;
+      if (!ext || file.size > 4 * 1048576 || total > 32 * 1048576) throw Error("skin.limits");
+      const path = key + "." + ext;
+      poses[key] = { body: path };
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      if (!matchesArtwork(path, bytes)) throw Error("maker.format");
+      entries.push([path, bytes]);
+    }
+    for (const key of required) poses[key] ?? (poses[key] = poses["idle-calm"]);
+    const name = { zh: zh.trim() || en.trim() || id, en: en.trim() || zh.trim() || id };
+    const manifest = {
+      id,
+      name,
+      version: "1.0.0",
+      renderer: "layers",
+      preview: poses["idle-calm"].body,
+      minPluginVersion: normalizeMotion({ effects }).effects ? "2.1.0" : normalizeMotion({ sequences }).sequences ? "2.0.0" : "1.5.0",
+      persona: publicPersona(persona),
+      motion: normalizeMotion({ personality: personality2, sequences, effects, bindings: Object.fromEntries(Object.entries(bindings || {}).filter(([, target]) => Object.hasOwn(files, target) && !!files[target])) }),
+      speech: normalizeSpeech(speech),
+      poses
+    };
+    const json = new TextEncoder().encode(JSON.stringify(manifest, null, 2));
+    if (json.length > 65536) throw Error("maker.manifestSize");
+    entries.unshift(["manifest.json", json]);
+    return zip(entries);
+  }
+
   // src/client/controls.js
   var button = (title, onClick, props = {}) => h("button", { type: "button", onClick, ...props }, title);
-  function Manager({ skin, t, busy, run }) {
+  function Manager({ skin, t, busy, run, catalog = [] }) {
     const [id, setId] = React.useState("");
     const [confirm, setConfirm] = React.useState("");
     const [file, setFile] = React.useState(null);
     if (skin.kind === "slime") return null;
-    const canCopy = !skin.needsRepair && /^[a-z0-9][a-z0-9_-]{0,47}$/.test(id) && id !== skin.id;
+    const conflict = !!id && (!!skinMeta(id) || catalog.some((item) => item.id === id));
+    const problem = conflict ? "v.idTaken" : id && !validNewSkinId(id) ? "v.idFormat" : "";
+    const canCopy = !skin.needsRepair && !!id && !problem;
     function accept() {
       const task = confirm === "replace" ? importSkin([file], "zip", skin.id) : manageSkin(confirm, skin.id, id);
       run(task, "v.done");
@@ -2746,6 +2852,8 @@ var deskPet = (() => {
         h("input", {
           type: "text",
           maxLength: 48,
+          "data-action": "copy-id",
+          "aria-invalid": !!problem,
           placeholder: t("v.copyId"),
           "aria-label": t("v.copyId"),
           value: id,
@@ -2754,7 +2862,7 @@ var deskPet = (() => {
             setConfirm("");
           }
         }),
-        button(t("v.copy"), () => setConfirm("copy"), { disabled: busy || !canCopy }),
+        button(t("v.copy"), () => setConfirm("copy"), { "data-action": "copy-companion", disabled: busy || !canCopy }),
         skin.backupVersion && button(t("v.rollback") + " · " + skin.backupVersion, () => setConfirm("rollback"), { disabled: busy }),
         !skin.builtin && !skin.fromStore && h(
           "span",
@@ -2770,7 +2878,8 @@ var deskPet = (() => {
           button(t("v.replace"), (e) => e.currentTarget.previousElementSibling.click(), { disabled: busy })
         )
       ),
-      confirm && h(
+      problem && h("span", { className: "dp-note dp-invalid", role: "status" }, t(problem)),
+      confirm && (confirm !== "copy" || canCopy) && h(
         "div",
         { className: "dp-actions" },
         t("v." + confirm) + " · " + skin.id + " → " + (confirm === "replace" ? file.name : confirm === "copy" ? id : skin.backupVersion),
@@ -2781,6 +2890,7 @@ var deskPet = (() => {
   }
   function Maintenance({ t, skinText: skinText2 }) {
     const snap = useSnapshot(), skins = useSkins();
+    const readVersion = React.useRef(0);
     const [restore, setRestore] = React.useState(null);
     const [msg, setMsg] = React.useState("");
     const skin = skinMeta(snap.settings.skin);
@@ -2792,6 +2902,7 @@ var deskPet = (() => {
       window.setTimeout(() => URL.revokeObjectURL(a.href), 3e4);
     }
     async function load(e) {
+      const request = ++readVersion.current;
       const file = e.target.files[0];
       e.target.value = "";
       setRestore(null);
@@ -2802,9 +2913,9 @@ var deskPet = (() => {
         const data = JSON.parse(await file.text());
         if (data.plugin !== "dsh-desk-pet" || ![1, 2].includes(data.schema) || typeof data.settings?.skin !== "string" || !/^[a-z0-9][a-z0-9_-]{0,47}$/.test(data.settings.skin) || !Number.isFinite(data.settings.size)) throw Error();
         const settings = readSettings(JSON.stringify(data.settings));
-        setRestore(settings);
+        if (request === readVersion.current) setRestore(settings);
       } catch {
-        setMsg("v.badBackup");
+        if (request === readVersion.current) setMsg("v.badBackup");
       }
     }
     const missing = restore && !skinMeta(restore.skin);
@@ -2981,7 +3092,7 @@ var deskPet = (() => {
 .dpet-settings .dp-line label {font-size:12px;overflow-wrap:anywhere}
 .dpet-settings .dp-example {display:flex;flex-wrap:wrap;gap:6px;justify-content:center;align-items:center;background:var(--soft);border-radius:10px;padding:10px;margin:6px 0}
 .dpet-settings,.dpet-settings * {box-sizing:border-box}
-.dpet-settings :is(button,input,select,a):focus-visible {outline:2px solid var(--accent);outline-offset:2px}
+.dpet-settings :is(button,input,select,a,summary,textarea):focus-visible {outline:2px solid var(--accent);outline-offset:2px}
 .dpet-settings button,.dpet-settings a[download] {
   font:inherit; font-size:12px; font-weight:500; color:inherit; text-decoration:none;
   display:inline-flex; justify-content:center; align-items:center; gap:6px; min-height:30px;
@@ -2996,8 +3107,10 @@ var deskPet = (() => {
   color:#db414b;background:var(--surface);border-color:color-mix(in srgb,#db414b 25%,transparent)}
 .dpet-settings button.dp-trash:enabled:hover,.dpet-settings button[data-action="confirm-remove"] {background:#c62938;color:white;border-color:transparent}
 .dpet-settings button[data-action="confirm-remove"]:enabled:hover {background:#a51e2b}
-.dpet-settings .dp-confirm {font-size:12px;justify-content:center;gap:6px;overflow-wrap:anywhere;border-color:#df6871}
-.dpet-settings .dp-confirm button {width:90%;padding-inline:4px}
+.dpet-settings .dp-confirm {font-size:13px;padding:12px 14px;border-radius:12px;overflow-wrap:anywhere;
+  background:color-mix(in srgb,#e04451 5%,transparent);border:1px solid color-mix(in srgb,#e04451 45%,transparent)}
+.dpet-settings .dp-confirm .dp-actions {justify-content:flex-end}
+.dpet-settings .dp-confirm label {margin-right:auto;gap:8px;font-size:12px;min-height:32px}
 .dpet-settings button[data-action="download-skin"] {background:var(--blue);color:white;border-color:transparent}
 .dpet-settings button[data-action="download-skin"]:hover {background:#3653c3}
 .dpet-settings .dp-heading {display:flex;align-items:center;gap:8px;font-size:15px;font-weight:600;margin:0;line-height:24px}
@@ -3025,7 +3138,13 @@ var deskPet = (() => {
 .dpet-settings .dp-pause{font-size:11px;display:inline-block;margin-left:6px;color:var(--muted);padding:2px 5px;background:var(--soft);border-radius:5px}
 .dpet-settings .dp-toggle[data-paused]{cursor:default}
 .dpet-settings .dp-toggle input:disabled{opacity:.48;cursor:not-allowed}
-.dpet-settings .dp-invalid{color:var(--ink);font-weight:600}
+.dpet-settings .dp-invalid{color:color-mix(in srgb,#db414b 62%,currentColor);font-weight:600}
+.dpet-settings :is(.dp-community,.dp-maker-meta) input[aria-invalid=true]{border-color:#db414b}
+.dpet-settings [data-action=refresh-skins][aria-busy=true] svg {color:var(--accent)}
+@media (prefers-reduced-motion:no-preference) {
+  @keyframes dp-refresh-spin {to{transform:rotate(360deg)}}
+  .dpet-settings [data-action=refresh-skins][aria-busy=true] svg {animation:dp-refresh-spin 1s linear infinite}
+}
 .dpet-settings .dp-field:has([aria-invalid=true]){border-color:#db7542}
 .dpet-settings .dp-bubble-state{background:var(--soft);padding:8px;border-radius:8px}
 .dpet-settings .dp-bubble-state span{flex:1 1 160px;margin:0}
@@ -3071,6 +3190,12 @@ var deskPet = (() => {
 .dpet-settings .dp-sections [data-action=refresh-skins] {display:inline-flex;align-items:center;gap:4px;margin-left:auto;flex:none;padding:4px 7px;margin-bottom:4px;border-radius:7px}
 @container (max-width:420px){.dpet-settings .dp-sections [data-action=refresh-skins] span{display:none}}
 .dpet-settings .dp-count,.dpet-settings .dp-version {padding:1px 7px;border-radius:9px;background:var(--tint);color:var(--accent);font-size:11px;font-variant-numeric:tabular-nums}
+.dpet-settings .dp-empty {display:grid;justify-items:center;text-align:center;gap:10px;padding:24px 16px;
+  font-size:13px;color:var(--muted);background:var(--soft);border-radius:12px}
+.dpet-settings .dp-empty svg {width:25px;height:25px;color:var(--accent)}
+.dpet-settings .dp-empty button {color:var(--accent);background:var(--surface)}
+.dpet-settings .dp-loading {font-size:12px;color:var(--accent);text-align:center}
+.dpet-settings .dp-warning {padding:9px 12px;font-size:12px;background:color-mix(in srgb,#e9ae50 12%,transparent);border-left:3px solid #d99a32;border-radius:6px}
 .dpet-settings .dp-feedback {background:var(--tint);padding:9px 12px;border-radius:8px;overflow-wrap:anywhere;font-size:13px}
 .dpet-settings .dp-contributions {display:grid;gap:12px;grid-template-columns:minmax(0,1fr)}
 .dpet-settings .dp-contributions .dp-actions {flex-wrap:wrap}
@@ -3081,7 +3206,9 @@ var deskPet = (() => {
 .dpet-settings .dp-cards {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(111px,100%),1fr));gap:10px}
 .dpet-settings .dp-card {position:relative;display:flex;flex-direction:column;align-items:center;justify-content:space-between;
   gap:4px;min-width:0;border:1px solid var(--rule);border-radius:12px;padding:10px 5px 9px;text-align:center}
-.dpet-settings .dp-card[data-skin-active="true"] {border-color:var(--blue);box-shadow:inset 0 0 0 .5px var(--blue);background:var(--tint)}
+.dpet-settings .dp-choice .dp-card {background:linear-gradient(180deg,var(--soft),transparent 75%);transition:background-color .15s,border-color .15s,box-shadow .15s}
+.dpet-settings .dp-choice .dp-card[data-skin-active="false"]:hover {background-color:var(--tint);border-color:var(--accent)}
+.dpet-settings .dp-choice .dp-card[data-skin-active="true"] {border-color:var(--accent);box-shadow:inset 0 0 0 .5px var(--blue);background:linear-gradient(165deg,var(--tint),transparent),var(--tint)}
 .dpet-settings .dp-card[data-skin-active="true"]::after {content:"✓";position:absolute;top:7px;right:7px;border-radius:50%;color:white;background:var(--blue);font:600 12px/17px system-ui;width:17px}
 .dpet-settings .dp-card[data-skin-active="true"] .dp-status {color:var(--accent);font-weight:600}
 .dpet-settings .dp-status {color:var(--muted);font-size:11px}
@@ -3103,7 +3230,7 @@ var deskPet = (() => {
 .dpet-settings button.dp-fav[aria-pressed=true] {color:var(--accent);background:var(--tint)}
 .dpet-settings .dp-listing {position:relative;display:grid;grid-template-columns:104px minmax(0,1fr);gap:10px 14px;border:1px solid var(--rule);border-radius:14px;padding:14px;overflow-wrap:anywhere}
 .dpet-settings .dp-cover {grid-row:1 / 3;display:grid;place-items:center;border-radius:12px;background:var(--soft);min-height:104px;align-self:start}
-.dpet-settings .dp-description {padding-right:24px;min-width:0}
+.dpet-settings .dp-description {padding-right:32px;min-width:0}
 .dpet-settings button[data-action=view-author] {color:var(--accent);min-height:22px;border:none;padding:0;background:none}
 .dpet-settings button[data-action=view-author]:hover {text-decoration:underline;background:none}
 .dpet-settings .dp-listing-actions {display:flex;align-items:center;flex-wrap:wrap;gap:8px}
@@ -3124,7 +3251,7 @@ var deskPet = (() => {
 .dpet-settings .dp-current>.dp-local {padding-block:10px}
 .dpet-settings .dp-local .dp-head .dp-note {flex:1 1 190px;margin:0}
 .dpet-settings .dp-local .dp-actions {justify-content:flex-end}
-.dpet-settings .dp-current>.dp-identity {border:none;padding:14px 0}
+.dpet-settings .dp-current>.dp-identity {border:none;padding:14px 0;display:grid;gap:3px;grid-template-columns:minmax(0,1fr)}
 .dpet-settings .dp-name {display:flex;align-items:center;gap:8px;font-size:15px;flex-wrap:wrap;min-width:0}
 .dpet-settings .dp-current .dp-profile {padding:0 0 12px;gap:3px}
 .dpet-settings :is(.dp-current,.dp-chat-area)>details>summary,.dpet-settings .dp-current button[data-action=preview-toggle] {
@@ -3142,8 +3269,6 @@ var deskPet = (() => {
 .dpet-settings .dp-chat-area>.dp-chat {padding:11px 0}
 .dpet-settings .dp-current .dp-chat button:not(:disabled) {background:var(--blue);border-color:var(--blue);color:white}
 .dpet-settings .dp-current .dp-chat-area .dp-persona {margin:0}
-.dpet-settings .dp-confirm label {display:flex;align-items:center;gap:4px}
-.dpet-settings .dp-confirm input {flex:none}
 .dpet-settings .dp-chat-copy {flex:1 1 180px;min-width:0;font-size:12px;overflow-wrap:anywhere}
 .dpet-settings .dp-chat-copy .dp-note {margin:0}
 .dpet-settings .dp-chat-copy [data-action=chat-status] {font-weight:600}
@@ -3195,6 +3320,10 @@ var deskPet = (() => {
   .dpet-settings .dp-cover {grid-row:1;min-height:76px}
   .dpet-settings .dp-listing-actions {grid-column:1/-1}
   .dpet-settings .dp-listing .dp-fav {top:5px;right:5px}
+}
+@container (max-width:380px) {
+  .dpet-settings .dp-confirm label {width:100%;justify-content:flex-start}
+  .dpet-settings .dp-confirm button {flex:1}
 }
 @media (prefers-reduced-motion:reduce) {.dpet-settings *,.dpet-settings *::before{transition:none!important}}
 @media (forced-colors:active) {.dpet-settings input[role="switch"]{appearance:auto;padding:0}.dpet-settings input[role="switch"]::before{display:none}}
@@ -5108,107 +5237,6 @@ var deskPet = (() => {
     });
   }
 
-  // image-format.js
-  function matchesArtwork(file, bytes) {
-    if (bytes.length < 20) return false;
-    const at = (offset, text) => {
-      for (let i = 0; i < text.length; i++) if (bytes[offset + i] !== text.charCodeAt(i)) return false;
-      return true;
-    };
-    switch (file.split(".").pop().toLowerCase()) {
-      case "png":
-        return at(0, "PNG\r\n\n") && at(12, "IHDR") && at(bytes.length - 8, "IEND");
-      case "gif":
-        return at(0, "GIF87a") || at(0, "GIF89a");
-      case "webp":
-        return at(0, "RIFF") && at(8, "WEBP");
-      default:
-        return false;
-    }
-  }
-
-  // skin-pack.js
-  function crc32(bytes) {
-    let sum = -1;
-    for (const byte of bytes) {
-      sum ^= byte;
-      for (let bit = 0; bit < 8; bit++) sum = sum >>> 1 ^ (sum & 1 ? 3988292384 : 0);
-    }
-    return ~sum >>> 0;
-  }
-  function zip(entries) {
-    const content = [], directory = [];
-    let offset = 0, length = 0;
-    for (const [file, data] of entries) {
-      const name = new TextEncoder().encode(file);
-      const head = new DataView(new ArrayBuffer(30));
-      head.setUint32(0, 67324752, true);
-      head.setUint16(4, 20, true);
-      head.setUint16(6, 2048, true);
-      head.setUint16(12, 33, true);
-      head.setUint32(14, crc32(data), true);
-      head.setUint32(18, data.length, true);
-      head.setUint32(22, data.length, true);
-      head.setUint16(26, name.length, true);
-      const index = new DataView(new ArrayBuffer(46));
-      index.setUint32(0, 33639248, true);
-      index.setUint16(4, 20, true);
-      new Uint8Array(index.buffer, 6, 26).set(new Uint8Array(head.buffer, 4));
-      index.setUint32(42, offset, true);
-      directory.push(index, name);
-      content.push(head, name, data);
-      length += 46 + name.length;
-      offset += 30 + name.length + data.length;
-    }
-    const end = new DataView(new ArrayBuffer(22));
-    end.setUint32(0, 101010256, true);
-    end.setUint16(8, entries.length, true);
-    end.setUint16(10, entries.length, true);
-    end.setUint32(12, length, true);
-    end.setUint32(16, offset, true);
-    const blob = new Blob([...content, ...directory, end], { type: "application/zip" });
-    if (blob.size > 32 * 1048576) throw Error("skin.limits");
-    return blob;
-  }
-  async function makeSkinPack({ id, zh, en, personality: personality2, files, speech, persona, bindings, sequences, effects }) {
-    if (!/^[a-z0-9][a-z0-9_-]{0,47}$/.test(id) || /^(whale|whale-hoodie|slime|con|prn|aux|nul|com\d|lpt\d)$/.test(id))
-      throw Error("skin.badId");
-    if (!files["idle-calm"]) throw Error("maker.need");
-    const poses = {};
-    const entries = [];
-    let total = 0;
-    for (const key of poseKeys) {
-      const file = files[key];
-      if (!file) continue;
-      const ext = file.name.match(/\.(png|webp|gif)$/i)?.[1].toLowerCase();
-      total += file.size;
-      if (!ext || file.size > 4 * 1048576 || total > 32 * 1048576) throw Error("skin.limits");
-      const path = key + "." + ext;
-      poses[key] = { body: path };
-      const bytes = new Uint8Array(await file.arrayBuffer());
-      if (!matchesArtwork(path, bytes)) throw Error("maker.format");
-      entries.push([path, bytes]);
-    }
-    for (const key of required) poses[key] ?? (poses[key] = poses["idle-calm"]);
-    const name = { zh: zh.trim() || en.trim() || id, en: en.trim() || zh.trim() || id };
-    const manifest = {
-      id,
-      name,
-      version: "1.0.0",
-      renderer: "layers",
-      preview: poses["idle-calm"].body,
-      minPluginVersion: normalizeMotion({ effects }).effects ? "2.1.0" : normalizeMotion({ sequences }).sequences ? "2.0.0" : "1.5.0",
-      persona: publicPersona(persona),
-      motion: normalizeMotion({ personality: personality2, sequences, effects, bindings: Object.fromEntries(Object.entries(bindings || {}).filter(([, target]) => Object.hasOwn(files, target) && !!files[target])) }),
-      speech: normalizeSpeech(speech),
-      poses
-    };
-    const json = new TextEncoder().encode(JSON.stringify(manifest, null, 2));
-    if (json.length > 65536) throw Error("maker.manifestSize");
-    entries.unshift(["manifest.json", json]);
-    return zip(entries);
-  }
-
   // src/client/maker.js
   function storageAvailable() {
     try {
@@ -5248,6 +5276,7 @@ var deskPet = (() => {
     const [art, setArt] = React.useState({});
     const effect = meta.effects?.[effectEvent] || "";
     const taken = [...catalog, ...installed].some((item) => item.id === meta.id.trim().toLowerCase()) || /^(whale|whale-hoodie|slime|previews|catalog-previews)$/i.test(meta.id.trim());
+    const invalidId = !!meta.id && !validNewSkinId(meta.id);
     const [error, setError] = React.useState("");
     const [working, setWorking] = React.useState(false);
     React.useEffect(() => setSubmission(null), [art, meta, draft]);
@@ -5410,7 +5439,7 @@ var deskPet = (() => {
         ),
         reset && h("button", { type: "button", onClick: () => setReset(false) }, t("sub.cancel"))
       ),
-      taken && h("span", { role: "alert", className: "dp-note" }, t("maker.taken")),
+      (taken || invalidId) && h("span", { role: "alert", className: "dp-note dp-invalid" }, t(taken ? "maker.taken" : "v.idFormat")),
       h(
         "div",
         { className: "dp-maker-meta" },
@@ -5423,6 +5452,7 @@ var deskPet = (() => {
             maxLength: 48,
             value: meta[key],
             disabled: locked,
+            "aria-invalid": key === "id" && (taken || invalidId),
             placeholder: key === "id" ? "my-pet" : "",
             onChange: (e) => setMeta({ ...meta, [key]: e.target.value })
           })
@@ -5545,10 +5575,10 @@ var deskPet = (() => {
       h(
         "div",
         { className: "dp-actions" },
-        h("button", { type: "button", disabled: locked || taken, "data-action": "maker-submit", onClick: () => build("submit") }, t("sub.open")),
+        h("button", { type: "button", disabled: locked || taken || invalidId, "data-action": "maker-submit", onClick: () => build("submit") }, t("sub.open")),
         h("span", null, t("maker.count", { count: Object.keys(art).length })),
-        h("button", { type: "button", disabled: locked || taken, "data-action": "maker-export", onClick: () => build(true) }, t("maker.export")),
-        h("button", { type: "button", disabled: locked || taken, "data-action": "maker-install", onClick: () => build(false) }, t("maker.install"))
+        h("button", { type: "button", disabled: locked || taken || invalidId, "data-action": "maker-export", onClick: () => build(true) }, t("maker.export")),
+        h("button", { type: "button", disabled: locked || taken || invalidId, "data-action": "maker-install", onClick: () => build(false) }, t("maker.install"))
       ),
       submission && h(Submission, {
         skin: { id: meta.id, persona: meta.persona, name: { zh: meta.zh, en: meta.en }, speech: normalizeSpeech(draft) },
@@ -6009,7 +6039,7 @@ var deskPet = (() => {
     var failed = React.useState(false);
     if (props.kind === "slime") return h(PetArt, { level: "calm", size: 88, preview: true });
     if (!props.src || failed[0]) {
-      return h("span", { style: Object.assign({}, SECONDARY, { lineHeight: "88px" }) }, props.unavailable);
+      return h("span", { style: { ...SECONDARY, display: "grid", placeItems: "center", minHeight: 88, textAlign: "center" } }, props.unavailable);
     }
     return h("img", {
       loading: "lazy",
@@ -6173,6 +6203,56 @@ var deskPet = (() => {
         }, id)
       );
     }
+    const removeTrigger = React.useRef(null);
+    React.useEffect(() => {
+      if (removing && removing !== byId.get(props.current)) setRemoving(null);
+    }, [props.current, installed, removing]);
+    function cancelRemoval() {
+      setRemoving(null);
+      removeTrigger.current?.focus?.();
+    }
+    function removalPanel(skin) {
+      const name = skinText(skin.name) || skin.id;
+      const question = t("skin.removePrompt", { name });
+      return h(
+        "div",
+        {
+          className: "dp-confirm",
+          role: "group",
+          "aria-label": question,
+          onKeyDown: (event) => {
+            if (event.key === "Escape") {
+              event.stopPropagation();
+              cancelRemoval();
+            }
+          }
+        },
+        h(
+          "div",
+          { className: "dp-head" },
+          h("strong", null, question),
+          h("span", { className: "dp-status" }, skin.id + (skin.version ? " · v" + skin.version : ""))
+        ),
+        h("span", { className: "dp-note" }, t("chat.retain") + (skin.backupVersion ? " " + t("v.eraseBackup") : "")),
+        h(
+          "div",
+          { className: "dp-actions" },
+          h("label", { className: "dp-toggle" }, h("input", {
+            type: "checkbox",
+            role: "switch",
+            checked: clearPersonal,
+            "data-action": "clear-personal",
+            onChange: (e) => setClearPersonal(e.target.checked)
+          }), t("chat.clear")),
+          h("button", { type: "button", autoFocus: true, "data-action": "cancel-remove", onClick: cancelRemoval }, t("skin.cancel")),
+          action(t("skin.confirmRemove"), "confirm-remove", () => {
+            if (store.get().settings.skin !== skin.id || busy || skinMeta(skin.id) !== skin) return;
+            setRemoving(null);
+            run(deletePet(skin.id, clearPersonal, removeSkin), "skin.removed");
+          }, skin.id)
+        )
+      );
+    }
     function installedPanel() {
       const skin = byId.get(props.current);
       const update = updates.find((item) => item.id === props.current);
@@ -6187,38 +6267,6 @@ var deskPet = (() => {
           const name = skinText(skin2.name) || skin2.id;
           const version = !skin2.builtin && skin2.version ? " · v" + skin2.version : "";
           const question = t("skin.removePrompt", { name }) + (skin2.backupVersion ? " " + t("v.eraseBackup") : "");
-          if (removable && removing === skin2) {
-            return h(
-              "div",
-              {
-                key: skin2.id,
-                className: "dp-card dp-confirm",
-                role: "group",
-                "aria-label": question,
-                onKeyDown: (event) => {
-                  if (event.key === "Escape") {
-                    event.stopPropagation();
-                    setRemoving(null);
-                  }
-                }
-              },
-              h("strong", null, question),
-              h("span", { className: "dp-status" }, skin2.id + version),
-              h("label", null, h("input", { type: "checkbox", checked: clearPersonal, "data-action": "clear-personal", onChange: (e) => setClearPersonal(e.target.checked) }), t("chat.clear")),
-              h("small", null, t("chat.retain")),
-              h("button", {
-                type: "button",
-                autoFocus: true,
-                "data-action": "cancel-remove",
-                onClick: () => setRemoving(null)
-              }, t("skin.cancel")),
-              action(t("skin.confirmRemove"), "confirm-remove", () => {
-                if (store.get().settings.skin !== skin2.id || busy) return;
-                setRemoving(null);
-                run(deletePet(skin2.id, clearPersonal, removeSkin), "skin.removed");
-              }, skin2.id)
-            );
-          }
           const status2 = skin2.needsRepair ? "skin.damaged" : active ? "skin.active" : skin2.builtin ? "skin.builtin" : skin2.fromStore ? "skin.downloadedLabel" : "skin.local";
           return h(
             "div",
@@ -6247,8 +6295,10 @@ var deskPet = (() => {
               className: "dp-trash",
               "data-action": "remove-skin",
               "data-skin": skin2.id,
+              ref: removeTrigger,
               title: question,
               "aria-label": question,
+              "aria-expanded": removing === skin2,
               disabled: busy,
               onClick: () => {
                 setClearPersonal(false);
@@ -6271,6 +6321,7 @@ var deskPet = (() => {
             ))
           );
         })),
+        skin && removing === skin && !skin.builtin && removalPanel(skin),
         skin && h(
           "section",
           { className: "dp-detail dp-current", key: "detail-" + skin.id },
@@ -6336,7 +6387,7 @@ var deskPet = (() => {
           }),
           h(LineEditor, { key: "lines-" + skin.id + "-" + resetVersion, skin, name: skinText(skin.name) || skin.id, settings, t, tools: props.tools }),
           h(LocalPreferences, { key: "local-" + skin.id, id: skin.id, name: skinText(skin.name) || skin.id, t, busy, onReset: () => setResetVersion((n) => n + 1) }),
-          h(Manager, { key: "manage-" + skin.id, skin, t, busy, run }),
+          h(Manager, { key: "manage-" + skin.id, skin, t, busy, run, catalog }),
           local && h(PersonalExport, { key: "export-" + skin.id, skin, t, settings }),
           local && h(
             "details",
@@ -6450,6 +6501,9 @@ var deskPet = (() => {
       );
     }
     function storePanel() {
+      const retry = snapshot.retry;
+      const activate = retry?.activate && retry.previous === props.current && !byId.has(retry.id);
+      const empty = query.trim() || author || tag || category !== "category" ? "skin.empty" : filter === "updates" ? "skin.noUpdates" : filter === "favorites" ? "skin.noFavorites" : filter === "available" ? "skin.allInstalled" : "skin.empty";
       return h(
         "div",
         { style: STACK },
@@ -6461,9 +6515,8 @@ var deskPet = (() => {
           h("button", { type: "button", disabled: snapshot.progress?.committing, onClick: () => window.fetch(snapshot.job, { method: "POST" }).catch(() => {
           }) }, t("sub.cancel"))
         ),
-        snapshot.retry && action(t("v.retry") + " · " + snapshot.retry.id, "retry-download", () => run(downloadSkin(snapshot.retry.id, snapshot.retry.activate), "skin.downloaded", snapshot.retry.activate)),
+        retry && catalog.some((item) => item.id === retry.id && !item.incompatible && (!byId.has(item.id) || byId.get(item.id).fromStore)) && action(t("v.retry") + " · " + retry.id, "retry-download", () => run(downloadSkin(retry.id, activate), "skin.downloaded", activate)),
         author && link("https://github.com/" + author, "@" + author),
-        snapshot.offline ? h("span", { style: SECONDARY }, t("skin.cached")) : null,
         h(
           "div",
           { className: "dp-search" },
@@ -6499,11 +6552,17 @@ var deskPet = (() => {
           selector(t("skin.filterTag"), ["", ...tags], tag, setTag, (k) => k || t("skin.filterTag"), "store-tag"),
           selector(t("skin.order"), ["featured", "byName", "newest"], order, setOrder, (k) => t("skin." + k), "store-order")
         )),
-        (!visible.length && !busy || !!filtered) && h(
+        !visible.length && !busy && !snapshot.error && !(snapshot.offline && !catalog.length) ? h(
           "div",
-          { className: "dp-head", role: "status" },
-          h("span", { className: "dp-note" }, !visible.length && !busy ? t("skin.empty") : ""),
+          { className: "dp-empty", role: "status", "data-empty": empty },
+          glyph("skin"),
+          h("span", null, t(empty)),
           !!filtered && action(t("skin.reset"), "store-reset", () => resetStore())
+        ) : !!filtered && h(
+          "div",
+          { className: "dp-head" },
+          h("span", { className: "dp-note", role: "status" }, t("skin.matches", { count: visible.length })),
+          action(t("skin.reset"), "store-reset", () => resetStore())
         ),
         visible.map(storeCard),
         h(
@@ -6649,16 +6708,18 @@ var deskPet = (() => {
           title: t("skin.refreshHint"),
           "aria-label": t(snapshot.refreshing ? "skin.loading" : "skin.refresh"),
           disabled: busy,
+          "aria-busy": !!snapshot.refreshing,
           onClick: () => show(tab[0], true)
-        }, glyph("refresh"), h("span", null, t("skin.refresh")))
+        }, glyph("refresh"), h("span", null, t(snapshot.refreshing ? "skin.loading" : "skin.refresh")))
       ),
       settings.updateAlerts && tab[0] === "installed" && updates.length > 0 && action(t("v.new") + " · " + updates.length, "show-updates", () => {
         resetStore("updates");
         show("store", false);
       }),
+      tab[0] === "store" && snapshot.refreshing && !catalog.length && h("div", { className: "dp-loading", role: "status" }, t("skin.loading")),
+      ["installed", "store", "mine"].includes(tab[0]) && !snapshot.refreshing && (snapshot.error || snapshot.offline) && h("div", { className: "dp-warning", role: "status" }, t(catalog.length ? "skin.cached" : "skin.offline")),
       feedback(),
-      tab[0] === "preferences" ? null : tab[0] === "installed" ? installedPanel() : tab[0] === "store" ? storePanel() : tab[0] === "mine" ? h(Contributions, { t, catalog, installed, label: skinText, create: () => show("import", false) }) : importPanel(),
-      tab[0] !== "preferences" && snapshot.error ? h("span", { style: SECONDARY }, t("skin.offline")) : null
+      tab[0] === "preferences" ? null : tab[0] === "installed" ? installedPanel() : tab[0] === "store" ? storePanel() : tab[0] === "mine" ? h(Contributions, { t, catalog, installed, label: skinText, create: () => show("import", false) }) : importPanel()
     );
   }
   function makeSettingsSection(t, subscribeLocale) {
@@ -7205,6 +7266,8 @@ var deskPet = (() => {
     "v.temporary": "Applied for this session only. Storage unavailable.",
     "v.manage": "Manage versions and copies",
     "v.manageHint": "One previous version is kept on replacement. Deletion removes it. Local ZIP updates must use this ID.",
+    "v.idFormat": "Use 1–48 lowercase letters or digits. Hyphens and underscores are allowed after the first character. Reserved IDs are unavailable.",
+    "v.idTaken": "This ID is already used locally or in the store. Choose another ID.",
     "v.copyId": "New local ID",
     "v.copy": "Create local copy",
     "v.rollback": "Roll back",
@@ -7391,6 +7454,10 @@ var deskPet = (() => {
     "skin.all": "All companions",
     "skin.updates": "Updates and repairs",
     "skin.available": "Not installed",
+    "skin.matches": "{count} found",
+    "skin.noUpdates": "No updates or repairs in this catalog.",
+    "skin.noFavorites": "Select the star on a companion to add it here.",
+    "skin.allInstalled": "All companions in this catalog are installed.",
     "skin.empty": "No matching companions",
     "skin.reset": "Clear filters",
     "skin.retry": "Check your connection and try again.",
@@ -7739,6 +7806,8 @@ var deskPet = (() => {
     "v.temporary": "存储不可用，设置仅本次生效。",
     "v.manage": "版本与副本管理",
     "v.manageHint": "替换时保留上一版，删除伙伴时一并移除。更新本地 ZIP 须使用当前 ID。",
+    "v.idFormat": "请使用 1–48 位小写字母或数字，首位之后可用 - 和 _。不能使用保留名称。",
+    "v.idTaken": "本机或商店已有相同 ID，请换一个。",
     "v.copyId": "副本 ID",
     "v.copy": "创建本地副本",
     "v.rollback": "恢复上一版",
@@ -7925,6 +7994,10 @@ var deskPet = (() => {
     "skin.all": "全部伙伴",
     "skin.updates": "可更新或修复",
     "skin.available": "未安装",
+    "skin.matches": "找到 {count} 位伙伴",
+    "skin.noUpdates": "当前目录中没有需要更新或修复的伙伴。",
+    "skin.noFavorites": "点击伙伴卡片右上角的星标，即可收藏到这里。",
+    "skin.allInstalled": "当前目录中的伙伴都已安装。",
     "skin.empty": "没有匹配的伙伴",
     "skin.reset": "清除筛选",
     "skin.retry": "请检查网络后重试。",

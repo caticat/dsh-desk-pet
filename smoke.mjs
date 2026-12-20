@@ -1739,10 +1739,11 @@ console.log('optional skin download')
   local.React = makeReact()
   local.document.baseURI = 'http://host/app/x/'
   const item = JSON.parse(fs.readFileSync(path.join(here, 'assets/skins/catalog.json'), 'utf8')).skins.find(s => s.id === 'sakiko')
-  let installed = false, offline = true, downloads = 0, imported = false, single = null, requests = 0
+  let failList = false, installed = false, offline = true, downloads = 0, imported = false, single = null, requests = 0
   const tick = () => new Promise(resolve => setTimeout(resolve, 0))
   local.window.fetch = async (url, options) => {
     if (!url.startsWith('/app/x/dsh-desk-pet/')) throw Error('unexpected request ' + url)
+    if (url.endsWith('/skins') && failList) throw Error('offline')
     if (url.endsWith('/skins')) requests++
     if (url.endsWith('/skins/import')) {
       if (options.body.has('pet.png')) {
@@ -1792,7 +1793,12 @@ console.log('optional skin download')
   }
   await restore({skin:'whale',size:140},9)
   check('future backup schemas cannot replace preferences',!action('restore-settings'))
+  let finishOldRead
+  const slowRead=action('settings-file').props.onChange({target:{files:[{size:100,text:()=>new Promise(resolve=>{finishOldRead=resolve})}]}})
   await restore({skin:'missing',size:999,thresholds:{full:30,anxious:12},extra:'ignored'},1)
+  finishOldRead(JSON.stringify({plugin:'dsh-desk-pet',schema:2,settings:{skin:'whale',size:60}}))
+  await slowRead
+  check('late backup reads cannot replace the last selected file',!!action('missing-backup-companion'))
   check('missing backup companion is disclosed before restoring',!!action('missing-backup-companion'))
   check('restore requires confirmation',!!action('restore-settings') && local.window.__DSH_DESK_PET__.settings().size!==256)
   action('restore-settings').props.onClick()
@@ -1920,6 +1926,14 @@ console.log('optional skin download')
   action('preview-toggle').props.onClick()
   check('reopened preview plays again', !action('preview-pause').props['aria-pressed'])
   action('preview-toggle').props.onClick()
+  const copyId=value=>action('copy-id').props.onChange({target:{value}})
+  for(const id of ['whale','sakiko','con','bad.id']){
+    copyId(id)
+    check('copy blocks unavailable ID '+id,action('copy-companion').props.disabled && action('copy-id').props['aria-invalid'])
+  }
+  copyId('my-companion_2')
+  check('copy accepts a unique local ID',!action('copy-companion').props.disabled)
+  copyId('')
   check('only installed pets appear initially', !action('download-skin') && !action('remove-skin'))
   action('tab-import').props.onClick()
   check('import hides settings', !action('reset-position'))
@@ -1940,6 +1954,10 @@ console.log('optional skin download')
   action('store-reset').props.onClick()
   check('reset clears author and search together',!findAll(render(),n=>n.props?.href==='https://github.com/caticat').length && !!action('download-skin'))
   filterStore('filter', 'updates')
+  check('empty update filter explains the result',findAll(render(),n=>n.props?.['data-empty']==='skin.noUpdates').length===1)
+  filterStore('filter','favorites')
+  check('empty favorites explains how to add companions',findAll(render(),n=>n.props?.['data-empty']==='skin.noFavorites').length===1)
+  filterStore('filter','updates')
   check('updates filter hides uninstalled skins', !action('download-skin') && !!action('store-reset'))
   action('store-reset').props.onClick()
   filterStore('search', '小祥')
@@ -1975,7 +1993,8 @@ console.log('optional skin download')
   await tick()
   check('failed download keeps active skin', downloads === 1 && current() === 'whale')
   offline = false
-  action('download-skin').props.onClick()
+  check('dedicated retry remains available after a failed download',!!action('retry-download'))
+  action('retry-download').props.onClick()
   await tick()
   check('successful download activates and persists Sakiko', installed && current() === 'sakiko' && JSON.parse(local.storage.get('dsh-desk-pet.settings')).skin === 'sakiko')
   const selected = findAll(render(), n => n.props?.['data-skin'] === 'sakiko' && !n.props['data-action'])
@@ -2003,7 +2022,16 @@ console.log('optional skin download')
   pick('sakiko')
   check('reselecting starts with no pending confirmation', !!action('remove-skin') && !action('confirm-remove'))
   action('remove-skin').props.onClick()
+  check('removal keeps the selected card visible and personal settings by default',
+    action('clear-personal').props.role==='switch' && !action('clear-personal').props.checked &&
+    findAll(render(),n=>n.props?.['data-skin']==='sakiko' && n.props['aria-pressed']).length===1)
+  failList = true
   action('confirm-remove').props.onClick()
+  await tick()
+  check('successful deletion survives a failed list reload',!findAll(render(),n=>n.props?.['data-skin']==='sakiko').length && !action('show-updates'))
+  failList = false
+  action('refresh-skins').props.onClick()
+  check('manual refresh announces progress and prevents duplicate requests',action('refresh-skins').props['aria-busy'] && action('refresh-skins').props.disabled)
   await tick()
   check('removing active optional skin restores whale', !installed && current() === 'whale')
   action('tab-import').props.onClick()

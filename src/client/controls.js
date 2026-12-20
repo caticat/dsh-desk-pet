@@ -1,3 +1,4 @@
+import { validNewSkinId } from '../../skin-pack.js'
 import { notificationAccess } from './notifications.js'
 import { activityPose } from './policy.js'
 import { PetChat } from './pet-chat.js'
@@ -8,12 +9,14 @@ import { useSkins,skinMeta,manageSkin,importSkin } from './skins.js'
 
 const button=(title,onClick,props={})=>h('button',{type:'button',onClick,...props},title)
 
-export function Manager({skin,t,busy,run}) {
+export function Manager({skin,t,busy,run,catalog=[]}) {
   const [id,setId]=React.useState('')
   const [confirm,setConfirm]=React.useState('')
   const [file,setFile]=React.useState(null)
   if (skin.kind==='slime') return null
-  const canCopy=!skin.needsRepair && /^[a-z0-9][a-z0-9_-]{0,47}$/.test(id) && id!==skin.id
+  const conflict = !!id && (!!skinMeta(id) || catalog.some(item=>item.id===id))
+  const problem = conflict ? 'v.idTaken' : id && !validNewSkinId(id) ? 'v.idFormat' : ''
+  const canCopy = !skin.needsRepair && !!id && !problem
   function accept() {
     const task=confirm==='replace'?importSkin([file],'zip',skin.id):manageSkin(confirm,skin.id,id)
     run(task,'v.done')
@@ -23,9 +26,9 @@ export function Manager({skin,t,busy,run}) {
   return h('details',{name:'dp-installed'},h('summary',null,t('v.manage')),
     h('p',{className:'dp-note'},t('v.manageHint')),
     h('div',{className:'dp-actions dp-community'},
-      h('input',{type:'text',maxLength:48,placeholder:t('v.copyId'),'aria-label':t('v.copyId'),value:id,
+      h('input',{type:'text',maxLength:48,'data-action':'copy-id','aria-invalid':!!problem,placeholder:t('v.copyId'),'aria-label':t('v.copyId'),value:id,
         onChange:e=>{setId(e.target.value.trim());setConfirm('')}}),
-      button(t('v.copy'),()=>setConfirm('copy'),{disabled:busy||!canCopy}),
+      button(t('v.copy'),()=>setConfirm('copy'),{'data-action':'copy-companion',disabled:busy||!canCopy}),
       skin.backupVersion && button(t('v.rollback')+' · '+skin.backupVersion,()=>setConfirm('rollback'),{disabled:busy}),
       !skin.builtin && !skin.fromStore && h('span',null,
         h('input',{type:'file',hidden:true,accept:'.zip',disabled:busy,onChange:e=>{
@@ -33,13 +36,15 @@ export function Manager({skin,t,busy,run}) {
           if(f){setFile(f);setConfirm('replace')}
           e.target.value=''
         }}),button(t('v.replace'),e=>e.currentTarget.previousElementSibling.click(),{disabled:busy}))),
-    confirm && h('div',{className:'dp-actions'},t('v.'+confirm)+' · '+skin.id+' → '+
+    problem && h('span',{className:'dp-note dp-invalid',role:'status'},t(problem)),
+    confirm && (confirm!=='copy'||canCopy) && h('div',{className:'dp-actions'},t('v.'+confirm)+' · '+skin.id+' → '+
       (confirm==='replace'?file.name:confirm==='copy'?id:skin.backupVersion),
       button(t('v.confirm'),accept,{disabled:busy}),button(t('skin.cancel'),()=>setConfirm(''))))
 }
 
 export function Maintenance({t,skinText}) {
   const snap=useSnapshot(), skins=useSkins()
+  const readVersion=React.useRef(0)
   const [restore,setRestore]=React.useState(null)
   const [msg,setMsg]=React.useState('')
   const skin=skinMeta(snap.settings.skin)
@@ -51,6 +56,7 @@ export function Maintenance({t,skinText}) {
     window.setTimeout(()=>URL.revokeObjectURL(a.href),30000)
   }
   async function load(e) {
+    const request=++readVersion.current
     const file=e.target.files[0]
     e.target.value=''
     setRestore(null)
@@ -62,8 +68,8 @@ export function Maintenance({t,skinText}) {
       if(data.plugin!=='dsh-desk-pet'||![1,2].includes(data.schema)||typeof data.settings?.skin!=='string'||
         !/^[a-z0-9][a-z0-9_-]{0,47}$/.test(data.settings.skin)||!Number.isFinite(data.settings.size))throw Error()
       const settings=readSettings(JSON.stringify(data.settings))
-      setRestore(settings)
-    } catch {setMsg('v.badBackup')}
+      if(request===readVersion.current)setRestore(settings)
+    } catch {if(request===readVersion.current)setMsg('v.badBackup')}
   }
   const missing=restore && !skinMeta(restore.skin)
   const target=missing?'whale':restore?.skin

@@ -244,7 +244,7 @@ export function downloadSkin(id, activate) {
       if (activate && store.get().settings.skin === previous) writeSettings({ skin: id })
     })
     .catch(function (error) {
-      putSkins({ busy: null, retry:error.message==='Cancelled'?null:{id,activate} })
+      putSkins({ busy: null, retry:error.message==='Cancelled'?null:{id,activate,previous} })
       throw error
     }).finally(()=>{if(timer)window.clearInterval(timer);putSkins({job:null,progress:null})})
 }
@@ -346,15 +346,18 @@ export function removeSkin(id,clear=false) {
       })
     })
     .then(function () {
-      putSkins({ busy: null })
+      // DELETE is authoritative even if the subsequent catalog request fails.
+      putSkins({
+        list: skinState.list.filter(item => item.id !== id),
+        catalog: skinState.catalog.map(item => item.id === id
+          ? { ...item, installed: false, update: false, repair: false } : item),
+        retry: skinState.retry?.id === id ? null : skinState.retry,
+      })
       var current = store.get().settings.skin
       if (current === id) writeSettings({ skin: DEFAULT_SKIN })
       return loadSkins()
     })
-    .catch(function (error) {
-      putSkins({ busy: null })
-      throw error
-    })
+    .finally(() => putSkins({ busy: null }))
 }
 
 export function useSkins() {

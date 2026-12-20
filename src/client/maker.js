@@ -5,7 +5,7 @@ import { LineEditor } from './line-editor.js'
 import { Submission } from './community.js'
 import { React, h } from './runtime.js'
 import { poseKeys, actions, normalizeSpeech, petEffects } from '../../actions.js'
-import { makeSkinPack } from '../../skin-pack.js'
+import { validNewSkinId, makeSkinPack } from '../../skin-pack.js'
 
 function storageAvailable() {
   try { return !!window.indexedDB } catch { return false }
@@ -42,6 +42,7 @@ export function SkinMaker({ t, busy, install, catalog=[], installed=[] }) {
   const effect=meta.effects?.[effectEvent]||''
   const taken=[...catalog,...installed].some(item=>item.id===meta.id.trim().toLowerCase()) ||
     /^(whale|whale-hoodie|slime|previews|catalog-previews)$/i.test(meta.id.trim())
+  const invalidId = !!meta.id && !validNewSkinId(meta.id)
   const [error, setError] = React.useState('')
   const [working, setWorking] = React.useState(false)
   React.useEffect(()=>setSubmission(null),[art,meta,draft])
@@ -189,11 +190,11 @@ export function SkinMaker({ t, busy, install, catalog=[], installed=[] }) {
       h('button',{type:'button',disabled:locked,'data-action':'clear-draft',onClick:()=>reset ? clearDraft() : setReset(true)},
         t(reset?'draft.sure':'draft.clear')),
       reset && h('button',{type:'button',onClick:()=>setReset(false)},t('sub.cancel'))),
-    taken && h('span',{role:'alert',className:'dp-note'},t('maker.taken')),
+    (taken || invalidId) && h('span',{role:'alert',className:'dp-note dp-invalid'},t(taken?'maker.taken':'v.idFormat')),
     h('div', { className: 'dp-maker-meta' },
       ['id','zh','en'].map(key => h('label', { key }, key === 'id' ? 'ID' : t('maker.' + key),
         h('input', { type: 'text', maxLength: 48, value: meta[key], disabled: locked,
-          placeholder: key === 'id' ? 'my-pet' : '', onChange: e => setMeta({ ...meta, [key]: e.target.value }) }))),
+          'aria-invalid':key==='id' && (taken || invalidId),placeholder: key === 'id' ? 'my-pet' : '', onChange: e => setMeta({ ...meta, [key]: e.target.value }) }))),
       h('label', null, t('profile.title'), h('select', { value: meta.personality, disabled: locked,
         onChange: e => setMeta({ ...meta, personality: e.target.value }) },
         ['playful','focused','quiet'].map(value => h('option', { key: value, value }, t('profile.' + value)))))),
@@ -252,10 +253,10 @@ export function SkinMaker({ t, busy, install, catalog=[], installed=[] }) {
         disabled:locked,value:meta.persona||'',onChange:e=>setMeta({...meta,persona:e.target.value})})),
     ready && h(LineEditor,{skin:{id:'',motion:{personality:meta.personality}},name:meta.zh || meta.en || meta.id || t('maker.title'),draft,onEdit:setDraft,t}),
     h('div', { className: 'dp-actions' },
-      h('button',{type:'button',disabled:locked || taken,'data-action':'maker-submit',onClick:()=>build('submit')},t('sub.open')),
+      h('button',{type:'button',disabled:locked || taken || invalidId,'data-action':'maker-submit',onClick:()=>build('submit')},t('sub.open')),
       h('span', null, t('maker.count',{count:Object.keys(art).length})),
-      h('button', { type: 'button', disabled:locked || taken,'data-action':'maker-export', onClick: () => build(true) }, t('maker.export')),
-      h('button', { type: 'button', disabled:locked || taken,'data-action':'maker-install', onClick: () => build(false) }, t('maker.install'))),
+      h('button', { type: 'button', disabled:locked || taken || invalidId,'data-action':'maker-export', onClick: () => build(true) }, t('maker.export')),
+      h('button', { type: 'button', disabled:locked || taken || invalidId,'data-action':'maker-install', onClick: () => build(false) }, t('maker.install'))),
     submission && h(Submission,{skin:{id:meta.id,persona:meta.persona,name:{zh:meta.zh,en:meta.en},speech:normalizeSpeech(draft)},
       pack:submission,preview:art['idle-calm']?.url,t,catalog}),
     error && h('span', { role: 'alert', className: 'dp-note' }, t(error)))

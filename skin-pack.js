@@ -46,9 +46,13 @@ export function zip(entries) {
   return blob
 }
 
+export function validNewSkinId(id) {
+  return typeof id === 'string' && /^[a-z0-9][a-z0-9_-]{0,47}$/.test(id) &&
+    !/^(whale|whale-hoodie|slime|previews|catalog-previews|con|prn|aux|nul|com\d|lpt\d)$/.test(id)
+}
+
 export async function makeSkinPack({ id, zh, en, personality, files, speech, persona, bindings, sequences, effects }) {
-  if (!/^[a-z0-9][a-z0-9_-]{0,47}$/.test(id) || /^(whale|whale-hoodie|slime|con|prn|aux|nul|com\d|lpt\d)$/.test(id))
-    throw Error('skin.badId')
+  if (!validNewSkinId(id)) throw Error('skin.badId')
   if (!files['idle-calm']) throw Error('maker.need')
   const poses = {}
   const entries = []

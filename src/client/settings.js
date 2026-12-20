@@ -72,7 +72,7 @@ function SkinPreview(props) {
   var failed = React.useState(false)
   if (props.kind === 'slime') return h(PetArt, { level: 'calm', size: 88, preview: true })
   if (!props.src || failed[0]) {
-    return h('span', { style: Object.assign({}, SECONDARY, { lineHeight: '88px' }) }, props.unavailable)
+    return h('span', { style: { ...SECONDARY, display:'grid',placeItems:'center',minHeight:88,textAlign:'center' } }, props.unavailable)
   }
   return h('img', {
     loading:'lazy',decoding:'async',src: props.src, alt: '', style: SKIN_THUMB, draggable: false,
@@ -218,6 +218,39 @@ function SkinPicker(props) {
       },id))
   }
 
+  const removeTrigger = React.useRef(null)
+  React.useEffect(() => {
+    if (removing && removing !== byId.get(props.current)) setRemoving(null)
+  }, [props.current, installed, removing])
+  function cancelRemoval() {
+    setRemoving(null)
+    removeTrigger.current?.focus?.()
+  }
+
+  function removalPanel(skin) {
+    const name = skinText(skin.name) || skin.id
+    const question = t('skin.removePrompt', { name })
+    return h('div', { className: 'dp-confirm', role: 'group', 'aria-label': question,
+      onKeyDown: event => {
+        if (event.key === 'Escape') {
+          event.stopPropagation()
+          cancelRemoval()
+        }
+      } },
+      h('div',{className:'dp-head'},h('strong',null,question),
+        h('span',{className:'dp-status'},skin.id + (skin.version ? ' · v'+skin.version : ''))),
+      h('span',{className:'dp-note'},t('chat.retain')+(skin.backupVersion?' '+t('v.eraseBackup'):'')),
+      h('div',{className:'dp-actions'},
+        h('label',{className:'dp-toggle'},h('input',{type:'checkbox',role:'switch',checked:clearPersonal,
+          'data-action':'clear-personal',onChange:e=>setClearPersonal(e.target.checked)}),t('chat.clear')),
+        h('button',{type:'button',autoFocus:true,'data-action':'cancel-remove',onClick:cancelRemoval},t('skin.cancel')),
+        action(t('skin.confirmRemove'),'confirm-remove',()=>{
+          if (store.get().settings.skin !== skin.id || busy || skinMeta(skin.id)!==skin) return
+          setRemoving(null)
+          run(deletePet(skin.id,clearPersonal,removeSkin),'skin.removed')
+        },skin.id)))
+  }
+
   function installedPanel() {
     const skin = byId.get(props.current)
     const update = updates.find(item => item.id === props.current)
@@ -230,26 +263,6 @@ function SkinPicker(props) {
         const name = skinText(skin.name) || skin.id
         const version = !skin.builtin && skin.version ? ' · v' + skin.version : ''
         const question = t('skin.removePrompt', { name })+(skin.backupVersion?' '+t('v.eraseBackup'):'')
-        if (removable && removing === skin) {
-          return h('div', { key: skin.id, className: 'dp-card dp-confirm', role: 'group',
-            'aria-label': question, onKeyDown: event => {
-              if (event.key === 'Escape') {
-                event.stopPropagation()
-                setRemoving(null)
-              }
-            } },
-            h('strong', null, question),
-            h('span', { className: 'dp-status' }, skin.id + version),
-            h('label',null,h('input',{type:'checkbox',checked:clearPersonal,'data-action':'clear-personal',onChange:e=>setClearPersonal(e.target.checked)}),t('chat.clear')),
-            h('small',null,t('chat.retain')),
-            h('button', { type: 'button', autoFocus: true, 'data-action': 'cancel-remove',
-              onClick: () => setRemoving(null) }, t('skin.cancel')),
-            action(t('skin.confirmRemove'), 'confirm-remove', () => {
-              if (store.get().settings.skin !== skin.id || busy) return
-              setRemoving(null)
-              run(deletePet(skin.id,clearPersonal,removeSkin), 'skin.removed')
-            }, skin.id))
-        }
         const status = skin.needsRepair ? 'skin.damaged' : active ? 'skin.active' : skin.builtin ? 'skin.builtin' :
           skin.fromStore ? 'skin.downloadedLabel' : 'skin.local'
         return h('div', { key: skin.id, className: 'dp-choice' },
@@ -267,11 +280,12 @@ function SkinPicker(props) {
             h('span', { className: 'dp-status' }, t(status) + version)),
           removable && h('button', {
             type: 'button', className: 'dp-trash', 'data-action': 'remove-skin', 'data-skin': skin.id,
-            title: question, 'aria-label': question, disabled: busy, onClick: () => { setClearPersonal(false);setRemoving(skin) },
+            ref:removeTrigger, title: question, 'aria-label': question, 'aria-expanded':removing===skin, disabled: busy, onClick: () => { setClearPersonal(false);setRemoving(skin) },
           }, h('svg', { width: 15, height: 15, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor',
             strokeWidth: 1.8, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true },
             h('path', { d: 'M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7' }))))
       })),
+      skin && removing===skin && !skin.builtin && removalPanel(skin),
       skin && h('section',{className:'dp-detail dp-current', key:'detail-'+skin.id},
       h('div', { className:'dp-identity' },
       h('div',{className:'dp-head'},
@@ -312,7 +326,7 @@ function SkinPicker(props) {
       }),
       h(LineEditor,{key:'lines-'+skin.id+'-'+resetVersion,skin,name:skinText(skin.name)||skin.id,settings,t,tools:props.tools}),
       h(LocalPreferences,{key:'local-'+skin.id,id:skin.id,name:skinText(skin.name)||skin.id,t,busy,onReset:()=>setResetVersion(n=>n+1)}),
-      h(Manager,{key:'manage-'+skin.id,skin,t,busy,run}),
+      h(Manager,{key:'manage-'+skin.id,skin,t,busy,run,catalog}),
       local && h(PersonalExport,{key:'export-'+skin.id,skin,t,settings}),
       local && h('details',{name:'dp-installed',key:'submit-'+skin.id},h('summary',null,t('sub.open')+' · '+skinText(skin.name)),
         h(Submission,{skin,preview:skin.thumbUrl,t,catalog,account:settings.contributor})))
@@ -369,14 +383,19 @@ function SkinPicker(props) {
   }
 
   function storePanel() {
+    const retry = snapshot.retry
+    const activate = retry?.activate && retry.previous === props.current && !byId.has(retry.id)
+    const empty = query.trim() || author || tag || category !== 'category' ? 'skin.empty' :
+      filter === 'updates' ? 'skin.noUpdates' : filter === 'favorites' ? 'skin.noFavorites' :
+      filter === 'available' ? 'skin.allInstalled' : 'skin.empty'
     return h('div', { style: STACK },
       snapshot.job && h('div',{className:'dp-head'},
         h('progress',{value:snapshot.progress?.done,max:snapshot.progress?.total||1}),
         snapshot.progress && snapshot.progress.done+' / '+snapshot.progress.total,
         h('button',{type:'button',disabled:snapshot.progress?.committing,onClick:()=>window.fetch(snapshot.job,{method:'POST'}).catch(()=>{})},t('sub.cancel'))),
-      snapshot.retry && action(t('v.retry')+' · '+snapshot.retry.id,'retry-download',()=>run(downloadSkin(snapshot.retry.id,snapshot.retry.activate),'skin.downloaded',snapshot.retry.activate)),
+      retry && catalog.some(item=>item.id===retry.id && !item.incompatible && (!byId.has(item.id) || byId.get(item.id).fromStore)) &&
+        action(t('v.retry')+' · '+retry.id,'retry-download',()=>run(downloadSkin(retry.id,activate),'skin.downloaded',activate)),
       author && link('https://github.com/'+author,'@'+author),
-      snapshot.offline ? h('span', { style: SECONDARY }, t('skin.cached')) : null,
       h('div', { className:'dp-search' },
         h('input', { type: 'search', placeholder: t('skin.search'), 'aria-label': t('skin.search'),
           'data-action': 'store-search', value: query, style: { ...NUM_INPUT, width: 'auto', minWidth: 100, flex: '1 1 175px' },
@@ -389,9 +408,12 @@ function SkinPicker(props) {
         selector(t('skin.category'),['category',...categories],category,setCategory,k=>t('skin.'+k),'store-category'),
         selector(t('skin.filterTag'),['',...tags],tag,setTag,k=>k||t('skin.filterTag'),'store-tag'),
         selector(t('skin.order'),['featured','byName','newest'],order,setOrder,k=>t('skin.'+k),'store-order'))),
-      (!visible.length && !busy || !!filtered) && h('div',{className:'dp-head',role:'status'},
-        h('span',{className:'dp-note'}, !visible.length && !busy ? t('skin.empty') : ''),
-        !!filtered && action(t('skin.reset'), 'store-reset', () => resetStore())),
+      !visible.length && !busy && !snapshot.error && !(snapshot.offline && !catalog.length)
+        ? h('div',{className:'dp-empty',role:'status','data-empty':empty},glyph('skin'),
+          h('span',null,t(empty)),!!filtered && action(t('skin.reset'),'store-reset',()=>resetStore()))
+        : !!filtered && h('div',{className:'dp-head'},
+          h('span',{className:'dp-note',role:'status'},t('skin.matches',{count:visible.length})),
+          action(t('skin.reset'),'store-reset',()=>resetStore())),
       visible.map(storeCard),
       h('div',{className:'dp-panel'},
         h('div',{className:'dp-head'},h('span',{className:'dp-note'},t('skin.refreshHint')),
@@ -457,12 +479,14 @@ function SkinPicker(props) {
           key==='store' && updates.length>0 && h('span',{className:'dp-count'},updates.length))),
       ['installed','store'].includes(tab[0]) && h('button',{type:'button','data-action':'refresh-skins',
         title:t('skin.refreshHint'),'aria-label':t(snapshot.refreshing?'skin.loading':'skin.refresh'),
-        disabled:busy,onClick:()=>show(tab[0],true)},glyph('refresh'),h('span',null,t('skin.refresh')))),
+        disabled:busy,'aria-busy':!!snapshot.refreshing,onClick:()=>show(tab[0],true)},glyph('refresh'),h('span',null,t(snapshot.refreshing?'skin.loading':'skin.refresh')))),
     settings.updateAlerts && tab[0]==='installed' && updates.length>0 && action(t('v.new')+' · '+updates.length,'show-updates',()=>{resetStore('updates');show('store',false)}),
+    tab[0]==='store' && snapshot.refreshing && !catalog.length && h('div',{className:'dp-loading',role:'status'},t('skin.loading')),
+    ['installed','store','mine'].includes(tab[0]) && !snapshot.refreshing && (snapshot.error || snapshot.offline) &&
+      h('div',{className:'dp-warning',role:'status'},t(catalog.length?'skin.cached':'skin.offline')),
     feedback(),
     tab[0] === 'preferences' ? null : tab[0] === 'installed' ? installedPanel() : tab[0] === 'store' ? storePanel() :
-      tab[0] === 'mine' ? h(Contributions,{t,catalog,installed,label:skinText,create:()=>show('import',false)}) : importPanel(),
-    tab[0] !== 'preferences' && snapshot.error ? h('span', { style: SECONDARY }, t('skin.offline')) : null
+      tab[0] === 'mine' ? h(Contributions,{t,catalog,installed,label:skinText,create:()=>show('import',false)}) : importPanel()
   )
 }
 
