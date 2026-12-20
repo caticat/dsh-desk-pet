@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<title>伙伴 · Companion</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;width:1200px;height:630px;padding:38px 68px;font:24px "Microsoft YaHei",sans-serif;color:#152d63;background:radial-gradient(#cbdafe 1px,transparent 1.5px) 0 0 / 28px 28px,#eff5ff}
+header{color:#355ce1;font:700 25px Consolas;letter-spacing:3px}
+h1{font-size:76px;line-height:1;margin:20px 0 16px;letter-spacing:2px}
+p{margin:0;color:#465f90;line-height:1.6;font-size:26px}
+main{position:absolute;top:316px;left:68px;width:1064px;height:266px;border-radius:25px;background:white;display:flex;box-shadow:0 7px #d4e1fb;padding:17px 36px;justify-content:space-around}
+article{width:220px;display:grid;justify-items:center;gap:2px;font-weight:600}
+b{font:700 24px Consolas;color:#4261db}
+figure{position:relative;width:154px;height:154px;margin:0}
+img{position:absolute;inset:0;width:100%}
+aside{position:absolute;left:760px;top:23px;width:324px;height:270px;border-radius:55%;background:#dae7ff}
+aside figure{width:304px;height:304px;left:10px;top:-18px}
+small{position:absolute;color:#3965ef;font-size:34px}
+</style>
+<header>DSH　/　COMPANION</header>
+<h1>伙伴</h1>
+<p>像素大肥鱼，陪你写代码，也陪你聊聊天。<br>专属对话 · 自定义人设 · 动作与台词</p>
+<aside><small style="top:53px;left:-12px">✦</small><small style="top:21px;right:8px">✧</small></aside>
+<div style="margin-top:13px;font-size:19px;font-weight:600;color:#4261db">上下文占用与伙伴状态</div><main></main>
+<script>
+function whale(pose){
+  const figure=document.createElement('figure')
+  for(const layer of ['body','ahoge']){
+    const image=new Image()
+    image.src='../assets/skins/whale/idle-'+pose+'/'+layer+'.png'
+    figure.append(image)
+  }
+  return figure
+}
+document.querySelector('aside').append(whale('calm'))
+for(const [pose,level,name] of [['calm','0–14%','悠闲'],['full','15–59%','饱饱'],['anxious','60–84%','焦虑'],['critical','85–100%','过载']]){
+  const item=document.createElement('article')
+  const value=document.createElement('b')
+  value.textContent=level
+  item.append(value,whale(pose),name)
+  document.querySelector('main').append(item)
+}
+</script>
+</html>

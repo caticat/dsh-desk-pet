@@ -145,10 +145,10 @@ export function Submission({ skin, pack, preview, t, catalog, target, account = 
       url && link(url,t('sub.done'))),
     message && h('span',{role:'status',className:'dp-note'},t(message)),
     h('details',null,h('summary',null,t('sub.manual')),h('p',null,t('sub.steps')),
-      h('code',null,'skin: '+fields.id+' v'+fields.version),
+      h('code',null,'companion: '+fields.id+' v'+fields.version),
       h('div',{className:'dp-actions'},link(home+'/fork',t('sub.forkLink')),
         valid && link('https://github.com/'+name+'/dsh-desk-pet-skins/upload/main',t('sub.upload')),
-        valid && link(home+'/compare/main...'+name+':dsh-desk-pet-skins:main?expand=1&title='+encodeURIComponent('skin: '+fields.id+' v'+fields.version),t('sub.compare'))))))
+        valid && link(home+'/compare/main...'+name+':dsh-desk-pet-skins:main?expand=1&title='+encodeURIComponent('companion: '+fields.id+' v'+fields.version),t('sub.compare'))))))
 }
 
 export function PersonalExport({skin,t,settings}) {
@@ -177,7 +177,7 @@ export function PersonalExport({skin,t,settings}) {
 function status(pr, catalog) {
   if (pr.state === 'open') return pr.draft ? 'draft' : 'openPR'
   if (!pr.pull_request?.merged_at) return 'closed'
-  const match = /^skin: ([a-z0-9_-]+) v(\d+\.\d+\.\d+)$/i.exec(pr.title)
+  const match = /^(?:skin|companion): ([a-z0-9_-]+) v(\d+\.\d+\.\d+)$/i.exec(pr.title)
   return match && catalog.some(item=>item.id===match[1] && item.version.localeCompare(match[2],'en',{numeric:true})>=0)
     ? 'listed' : 'merged'
 }

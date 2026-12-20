@@ -1,6 +1,6 @@
 {
   "meta": {
-    "title": "Desk Pet",
-    "description": "A lightweight pixel desktop pet (Pixel Whale Maid by default, with optional downloadable skins) perched on the composer card. Reacts live to the selected Session's activity and context usage with customizable thresholds, drag-and-throw physics, and optional mouse-through."
+    "title": "Companion",
+    "description": "A companion beside your composer. Start with Pixel Whale Maid, browse the Companion store or create your own. Each companion has a separate chat, persona, actions and phrases."
   }
 }

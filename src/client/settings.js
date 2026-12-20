@@ -290,7 +290,7 @@ function SkinPicker(props) {
           clips:Object.keys(skin.motion?.strips||{}).length,
           custom:Object.keys(settings.poseOverrides[skin.id]||{}).length+Object.keys(settings.effectOverrides[skin.id]||{}).length
         }))),
-      skin.minPluginVersion && h('span',{className:'dp-note'},'DSH Desk Pet ≥ '+skin.minPluginVersion)),
+      skin.minPluginVersion && h('span',{className:'dp-note'},t('meta.title')+' ≥ '+skin.minPluginVersion)),
 
       h(PetChat,{key:'chat-'+skin.id,skin:skin.id,t,resetVersion}),
       h(PosePreview, { key:'preview-'+props.current+resetVersion, current: props.current, t, skins: installed.map(skin => ({ ...skin, label: skinText(skin.name) })),
@@ -349,7 +349,7 @@ function SkinPicker(props) {
           action(t(downloadLabel),'download-skin',()=>run(downloadSkin(id,!existing),'skin.downloaded',!existing),id)),
       h('details',{className:'dp-store-info',name:'dp-catalog'},
         h('summary',null,t('skin.more')),
-        item.minPluginVersion && h('span',{className:'dp-note'},'DSH Desk Pet ≥ v'+item.minPluginVersion),
+        item.minPluginVersion && h('span',{className:'dp-note'},t('meta.title')+' ≥ v'+item.minPluginVersion),
         !!item.poseCount && h('span',{className:'dp-note'},t('skin.count',item)),
         !!Object.keys(item.fallbacks||{}).length && h('span',{className:'dp-note'},
           Object.entries(item.fallbacks).map(([from,to])=>t('pose.'+from)+' → '+t('pose.'+to)).join(' · ')),

@@ -1603,6 +1603,11 @@ check('size clamps to the maximum (256)', clamped.size === 256, JSON.stringify(c
   }
   const { en, zh } = dictionaries
   const placeholders = text => (text.match(/\{\w+\}/g) || []).sort().join()
+  check('Companion branding covers both locales without changing internal identifiers',
+    en['section.title']==='Companion' && zh['section.title']==='伙伴' &&
+    en['skin.store']==='Companion store' && zh['skin.store']==='伙伴商店' &&
+    !Object.values(en).some(value=>/\b(?:pets?|skins?)\b/i.test(value)) &&
+    !Object.values(zh).some(value=>/皮肤|桌宠|宠物/.test(value)))
   check('both languages have matching keys and parameters',
     Object.keys(en).length === Object.keys(zh).length &&
     Object.keys(en).every(key => !!zh[key] && placeholders(en[key]) === placeholders(zh[key]) && !/\p{Script=Han}/u.test(en[key])))
@@ -1615,7 +1620,7 @@ check('size clamps to the maximum (256)', clamped.size === 256, JSON.stringify(c
   local.document.documentElement.lang = 'en'
   changed()
   check('live language change updates labels and skin names together',
-    content().includes('像素大肥鱼') && content().includes('桌宠设置'))
+    content().includes('像素大肥鱼') && content().includes('伙伴设置'))
   check('activates cleanly under strict Cordis proxy without uninjected service reads',
     threw === null && regs.some((r) => r.name === 'shell.overlay' && r.id === 'pet'),
     threw ? threw.message : JSON.stringify(regs.map((r) => r.name)))

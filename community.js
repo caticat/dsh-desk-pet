@@ -130,7 +130,7 @@ export async function submitPR({ manifest:m, entries, update }, request = gh) {
     requireValue((data.github || 'caticat').toLowerCase() === login.toLowerCase(),'owner')
     requireValue(semver.gt(m.version,data.version),'version')
   }
-  const title = 'skin: ' + m.id + ' v' + m.version
+  const title = 'companion: ' + m.id + ' v' + m.version
   const fingerprint = createHash('sha256')
   for (const [name,bytes] of entries) fingerprint.update(name+' '+bytes.length+' ').update(bytes)
   const branch = 'skin-' + m.id + '-' + fingerprint.digest('hex').slice(0,16)
@@ -140,7 +140,7 @@ export async function submitPR({ manifest:m, entries, update }, request = gh) {
   for(let page=1;;page++) {
     const pending=await request(api+'/pulls?state=open&base=main&per_page=100&page='+page)
     requireValue(Array.isArray(pending),'github')
-    requireValue(!pending.some(pr=>pr.title?.trim().toLowerCase().split(/\s+/).slice(0,2).join(' ')==='skin: '+m.id),'pendingId')
+    requireValue(!pending.some(pr=>/^(?:companion|skin):\s+([a-z0-9_-]+)(?:\s|$)/i.exec(pr.title?.trim())?.[1]?.toLowerCase()===m.id),'pendingId')
     if (pending.length<100) break
   }
   const owner = login.toLowerCase() === 'caticat'
@@ -173,7 +173,7 @@ export async function submitPR({ manifest:m, entries, update }, request = gh) {
     await request(dest+'/git/refs',{ ref:'refs/heads/'+branch, sha:commit.sha })
   }
   const result = await request(api+'/pulls',{ title, head:login+':'+branch, base:'main', draft:true,
-    body:'Skin submission for review. I confirm I have the right to distribute the artwork under the license stated in the manifest.' })
+    body:'Companion submission for review. I confirm I have the right to distribute the artwork under the license stated in the manifest.' })
   return { number:result.number, url:'https://github.com/'+repo+'/pull/'+result.number }
 }
 

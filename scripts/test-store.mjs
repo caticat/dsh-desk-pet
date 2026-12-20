@@ -61,7 +61,7 @@ try {
     return data.path
   }
   const marker = {'x-dsh-desk-pet':'project'}
-  const root = path.join(home,'DSH Desk Pet','宠物')
+  const root = path.join(home,'DSH Desk Pet','伙伴')
   await project({},403)
   await project({...marker,'sec-fetch-site':'cross-site'},403)
   assert.equal(fs.existsSync(root),false)
@@ -69,6 +69,17 @@ try {
   assert.equal(directory,fs.realpathSync.native(root))
   assert.equal(await project(marker,200),directory)
   assert.deepEqual(fs.readdirSync(root),[])
+  // Simulate an upgrade without moving a project or splitting its history.
+  const legacyHome=path.join(home,'legacy')
+  const oldRoot=path.join(legacyHome,'DSH Desk Pet','宠物')
+  fs.mkdirSync(oldRoot,{recursive:true})
+  os.homedir=()=>legacyHome
+  try {
+    const legacy=await import('../index.js?upgrade')
+    await legacy.handleDeskPetRequest({url:'/dsh-desk-pet/pet-project',method:'POST',headers:marker},
+      {writeHead(n){assert.equal(n,200)},end(body){assert.equal(JSON.parse(body).path,fs.realpathSync.native(oldRoot))}})
+    assert.deepEqual(fs.readdirSync(path.dirname(oldRoot)),['宠物'])
+  } finally { os.homedir=originalHome }
   // Test the actual HTTP handler and DSH prompt hook with isolated workspace membership.
   const petProject={id:'pets',path:directory,sessionIds:['whale-chat','slime-chat','ordinary']}
   const hooks = new Map()

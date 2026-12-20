@@ -99,7 +99,7 @@ try {
 let old
 let changes, existingPR, existingRef, created=0
 async function api(endpoint,data) {
-  if (endpoint.includes('per_page=100')) return pendingId?[{title:'skin: demo v9.1.0'}]:[]
+  if (endpoint.includes('per_page=100')) return pendingId?[{title:pendingId+' demo v9.1.0'}]:[]
   if (endpoint.includes('/pulls?')) return existingPR ? [{number:15}] : []
   if (endpoint.includes('/matching-refs/')) return existingRef ? [{ref:'refs/heads/'+endpoint.split('/').pop(),object:{sha:'saved'}}] : []
   if (endpoint.endsWith('/commits/saved')) return {tree:{sha:'test'},parents:[{sha:'base'}]}
@@ -115,14 +115,15 @@ async function api(endpoint,data) {
   if (endpoint.endsWith('/pulls')) {
     assert.equal(data.draft,true)
     assert.equal(data.base,'main')
-    assert.equal(data.title,'skin: demo v1.0.1')
+    assert.equal(data.title,'companion: demo v1.0.1')
     return {number:15}
   }
   return {sha:'test'}
 }
 await assert.rejects(submitPR(pack,async()=>({login:'other'})),/login/)
-pendingId=true
-await assert.rejects(submitPR(pack,api),/pendingId/)
+for (pendingId of ['skin:', 'companion:']) {
+  await assert.rejects(submitPR(pack,api),/pendingId/)
+}
 pendingId=false
 assert.equal((await submitPR(pack,api)).number,15)
 assert.equal(changes.length,2)

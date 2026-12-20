@@ -74,7 +74,7 @@ export function Maintenance({t}) {
       button(t('skin.cancel'),()=>setRestore(null))),
     msg && h('p',{role:'status'},t(msg)),
     h('h4',null,t('v.diagnostics')),
-    h('div',{className:'dp-note'},'DSH Desk Pet 2.1.0 · '+snap.settings.skin+' · '+(skin?.version||'—')+' · '+
+    h('div',{className:'dp-note'},t('meta.title')+' 2.1.0 · '+snap.settings.skin+' · '+(skin?.version||'—')+' · '+
       (skin?.kind==='slime' ? 'SVG' : Object.keys(skin?.poses||{}).length+'/'+poseKeys.length)+' · '+(snap.activity||'idle')),
     h('div',{className:'dp-note'},t('skin.store')+' · '+ (skins.offline||skins.error?t('skin.cached'):skins.catalog.length)+' · '+
       t('notify.label')+' · '+(snap.notifyOffline || snap.notifyError ? t('notify.offline') : window.Notification?.permission || '—')),

@@ -1,16 +1,16 @@
-# DSH Desk Pet · 皮肤制作规范 / Skin authoring guide
+# DSH Companion · 伙伴制作规范 / Companion authoring guide
 
 ## 在本机制作 / Create locally
 
-1. 打开「本地导入 → 制作皮肤」，填写唯一 ID、中英文名称和性格。添加「悠闲」图片后，其余未指定动作显示半透明的回退预览。点击格子添加对应图片。
-2. 先导出 ZIP，再选择「安装到本机」。制作器在当前浏览器的 IndexedDB 保存一份草稿，包含原图和台词。存储不可用时请先导出。已存在的 ID 不会被覆盖。安装后在「已安装」中选择角色。
-3. 「动作预览 → 全部姿态对比」检查脸型、眼睛位置、衣服颜色、身体比例与脚底基线。含横排动画条的皮肤可拖动帧滑块检查边缘和接缝。默认动作使用模板不会改变原图片。
+1. 打开「本地导入 → 制作伙伴」，填写唯一 ID、中英文名称和性格。添加「悠闲」图片后，其余未指定动作显示半透明的回退预览。点击格子添加对应图片。
+2. 先导出 ZIP，再选择「安装到本机」。制作器在当前浏览器的 IndexedDB 保存一份草稿，包含原图和台词。存储不可用时请先导出。已存在的 ID 不会被覆盖。安装后在「已安装」中选择伙伴。
+3. 「动作预览 → 全部姿态对比」检查脸型、眼睛位置、衣服颜色、身体比例与脚底基线。含横排动画条的伙伴可拖动帧滑块检查边缘和接缝。默认动作使用模板不会改变原图片。
 
-Open **Import → Create a skin**. Enter a unique ID, names and personality. Add a Calm image and fill in other poses as desired. Faded previews show fallback artwork. The browser keeps one draft in IndexedDB. Export a ZIP as a backup. **Install locally** uses the same validation as regular ZIP imports and never overwrites another ID. Select the skin under **Installed**. Use **Compare all poses** and the frame slider to check for visual jumps.
+Open **Import → Create a companion**. Enter a unique ID, names and personality. Add a Calm image and fill in other poses as desired. Faded previews show fallback artwork. The browser keeps one draft in IndexedDB. Export a ZIP as a backup. **Install locally** uses the same validation as regular ZIP imports and never overwrites another ID. Select the companion under **Installed**. Use **Compare all poses** and the frame slider to check for visual jumps.
 
-## 皮肤公开提示词 / Public skin prompt
+## 伙伴公开提示词 / Public companion prompt
 
-可在「本地导入 → 制作皮肤 → 皮肤公开提示词」填写一段可选的多行文本，或在 manifest.json 顶层填写 `persona`。例如：
+可在「本地导入 → 制作伙伴 → 伙伴公开提示词」填写一段可选的多行文本，或在 manifest.json 顶层填写 `persona`。例如：
 
 ```json
 {
@@ -69,7 +69,7 @@ node scripts/inspect-skin.mjs assets/my-pet.zip
 node scripts/inspect-skin.mjs ./my-pet
 ```
 
-检查器不安装皮肤。它检查文件、图层、帧数和 PNG 画布，无法判断人物是否一致。发布前请确认素材授权，保留原稿。
+检查器不安装伙伴。它检查文件、图层、帧数和 PNG 画布，无法判断人物是否一致。发布前请确认素材授权，保留原稿。
 
 The inspector does not install anything. File and dimension checks cannot verify character identity. Review all poses visually, keep the originals and verify artwork permissions before distribution.
 
@@ -84,11 +84,11 @@ The inspector does not install anything. File and dimension checks cannot verify
 }
 ```
 
-Events in order are hello, petted, waiting, celebrating, error, idle-full, reading, working-calm, peek and stretch. Use a single string or a list of 1–5 distinct strings of up to 32 UTF-16 units per language and event. Omit unused entries. Local edits override skin lines. Missing entries use personality defaults. The master speech switch controls display. See [community submission](COMMUNITY.md).
+Events in order are hello, petted, waiting, celebrating, error, idle-full, reading, working-calm, peek and stretch. Use a single string or a list of 1–5 distinct strings of up to 32 UTF-16 units per language and event. Omit unused entries. Local edits override companion lines. Missing entries use personality defaults. The master speech switch controls display. See [community submission](COMMUNITY.md).
 
-依次对应问候、摸头、等待确认、完成、出错、饱饱、空闲阅读、轻松输出、探头和伸懒腰。每种语言和场景可用单句或 1–5 句纯文本数组，可留缺。清空本机修改后回到皮肤台词或性格预设。
+依次对应问候、摸头、等待确认、完成、出错、饱饱、空闲阅读、轻松输出、探头和伸懒腰。每种语言和场景可用单句或 1–5 句纯文本数组，可留缺。清空本机修改后回到伙伴台词或性格预设。
 
-## 皮肤动作映射 / Action mapping
+## 伙伴动作映射 / Action mapping
 
 ```json
 {
@@ -99,15 +99,15 @@ Events in order are hello, petted, waiting, celebrating, error, idle-full, readi
 }
 ```
 
-映射只改变画面，保留原事件优先级和触发逻辑。按顺序选择映射目标、同名姿态、内置回退键和悠闲姿态，始终使用同一皮肤。只映射一次，不递归。空闲活动可选 peek、stretch、idle-full、reading 和 working-calm。开启默认动作后忽略映射和自定义空闲列表，保留该角色的图层、动画条和性格。
+映射只改变画面，保留原事件优先级和触发逻辑。按顺序选择映射目标、同名姿态、内置回退键和悠闲姿态，始终使用同一伙伴。只映射一次，不递归。空闲活动可选 peek、stretch、idle-full、reading 和 working-calm。开启默认动作后忽略映射和自定义空闲列表，保留该伙伴的图层、动画条和性格。
 
-Map an event to a pose in the same skin. The player resolves one mapping, then tries the event’s own pose, its fallback and Calm. Default mode ignores bindings and custom pastimes. The event itself and its priority stay unchanged. An example with all 19 poses is in [my-pet.zip](assets/my-pet.zip).
+Map an event to a pose in the same companion. The player resolves one mapping, then tries the event’s own pose, its fallback and Calm. Default mode ignores bindings and custom pastimes. The event itself and its priority stay unchanged. An example with all 19 poses is in [my-pet.zip](assets/my-pet.zip).
 
-### 个人设置与皮肤默认值 / Personal overrides
+### 个人设置与伙伴默认值 / Personal overrides
 
-在「已安装 → 动作与性格」为场景指定姿态后，该场景直接播放选中的姿态，暂停它的皮肤序列。选择「跟随皮肤」即可恢复。若皮肤更新后缺少选中的姿态，插件临时使用皮肤默认行为。点击「清除此设置」可移除失效选择。开启「使用默认动作和空闲活动」会暂时跳过所有个人动作、皮肤序列、映射及自定义空闲列表。
+在「已安装 → 动作与性格」为场景指定姿态后，该场景直接播放选中的姿态，暂停该场景原有的动作序列。选择「伙伴默认」即可恢复。若伙伴更新后缺少选中的姿态，插件临时使用伙伴默认行为。点击「清除此设置」可移除失效选择。开启「使用默认动作和空闲活动」会暂时跳过所有个人动作、伙伴序列、映射及自定义空闲列表。
 
-An explicit pose under **Installed → Actions and personality** takes priority over that event’s sequence and mapping. **Skin default** clears the override. If a skin update removes a selected pose, the skin default runs until the pose returns or the user clears the choice. The default actions switch suspends overrides, sequences, mappings and custom pastimes.
+An explicit pose under **Installed → Actions and personality** takes priority over that event’s sequence and mapping. **Companion default** clears the override. If a companion update removes a selected pose, the companion default runs until the pose returns or the user clears the choice. The default actions switch suspends overrides, sequences, mappings and custom pastimes.
 
 ## 2.0 动画时间轴 / Timelines
 
@@ -125,7 +125,7 @@ An explicit pose under **Installed → Actions and personality** takes priority 
 ```
 
 - 每个阶段最多 24 个已定义的姿态键，可重复，fps 为 1–12，默认 4。循环存在时优先使用循环，未设循环时从 variants 随机选一项。上次摸头反应结束前再次摸头会使用 repeat。
-- 返回空闲时播放收尾，最多 800 毫秒。新任务、审批、拖拽和切换会话会打断播放。基础模式、关闭角色动效、关闭动作序列或使用默认动作会停用自定义序列。旧皮肤仍可使用。
+- 返回空闲时播放收尾，最多 800 毫秒。新任务、审批、拖拽和切换会话会打断播放。基础模式、关闭伙伴动效、关闭动作序列或使用默认动作会停用自定义序列。旧伙伴仍可使用。
 - 制作器对比透明边距、中心和底线，偏移超过约 10% 画布或高度相差超过 20% 提示复查。姿态不同造成的变化需人工判断。GIF 轮播用于快速检查 19 种姿态，独立动画条与时间轴需在插件中检查。
 - Each phase references up to 24 existing pose keys at 1–12 fps. Repeat overrides the loop for rapid pats. Variants are used without a loop. End frames play only on return to idle, capped at 800 ms. A higher-priority event interrupts immediately. Review warnings are advisory.
 
@@ -141,6 +141,6 @@ Set effects per event and mark decorative layers per pose. Omit effects for auto
       "sequences": { "celebrating": { "variants": ["reading", "reading", "idle-calm"] } }
     } }
 
-可选的 motion.seat 指定从顶部算起的支点百分比（50–100，默认 76）。motion.sway 控制待机摆幅（0–2，默认 1）。本机调整优先于皮肤默认值。
+可选的 motion.seat 指定从顶部算起的支点百分比（50–100，默认 76）。motion.sway 控制待机摆幅（0–2，默认 1）。本机调整优先于伙伴默认值。
 
 Optional motion.seat sets the pivot percentage from the top (50–100, default 76). motion.sway multiplies idle rotation (0–2, default 1). Local overrides take priority.

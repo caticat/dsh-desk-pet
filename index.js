@@ -131,7 +131,10 @@ const PLUGIN_ROOT = path.dirname(fileURLToPath(import.meta.url))
 // directory: nothing here enumerates them by hand.
 const BUNDLED_SKINS_DIR = path.join(PLUGIN_ROOT, 'assets', 'skins')
 const CATALOG_PATH = path.join(BUNDLED_SKINS_DIR, 'catalog.json')
-const PET_PROJECT = path.join(os.homedir(), 'DSH Desk Pet', '宠物')
+// DSH identifies projects by path. Reuse existing installations without moving chats.
+const projectRoot = path.join(os.homedir(), 'DSH Desk Pet')
+const legacyProject = path.join(projectRoot, '宠物')
+const PET_PROJECT = fs.existsSync(legacyProject) ? legacyProject : path.join(projectRoot, '伙伴')
 const USER_SKINS_DIR = path.join(os.homedir(), '.dsh', 'desk-pet-skins')
 // The slime is drawn in code, so it has no directory.
 const CODE_SKINS = new Set(['slime'])
