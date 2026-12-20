@@ -177,9 +177,9 @@ function SkinPicker(props) {
 
   function run(promise, okKey, selectInstalled) {
     notice[1]('')
-    promise.then(function () {
+    promise.then(function (result) {
       if (selectInstalled) tab[1]('installed')
-      notice[1](t(okKey))
+      notice[1](okKey==='skin.imported' && result ? {imported:result} : t(okKey))
     }).catch(function (error) {
       var message = String(error.message || error)
       notice[1](message==='Cancelled'?t('v.cancelled'):t('skin.error') + ' · ' + importError(message, t))
@@ -200,11 +200,28 @@ function SkinPicker(props) {
     }, label)
   }
 
+  function feedback() {
+    const result=notice[0]
+    if(!result)return null
+    const id=result.imported
+    if(!id)return h('div',{className:'dp-feedback',role:'status'},result)
+    const item=byId.get(id)
+    if(!item)return null
+    const name=skinText(item.name)||id
+    return h('div',{className:'dp-feedback dp-head',role:'status'},
+      h('span',null,t(props.current===id?'skin.enabled':'skin.justImported',{name})),
+      props.current!==id && action(t('skin.activate'),'activate-import',()=>{
+        setRemoving(null)
+        writeSettings({skin:normalizeSkin(id)})
+      },id))
+  }
+
   function installedPanel() {
     const skin = byId.get(props.current)
     const update = updates.find(item => item.id === props.current)
     const local = skin?.builtin === false && !skin.fromStore && !skin.needsRepair
     return h('div', { style: STACK },
+      !notice[0] && h('span',{className:'dp-note'},t('skin.activeHelp')),
       h('div', { className: 'dp-cards' }, installed.map(function (skin) {
         const active = skin.id === props.current
         const removable = active && skin.builtin === false
@@ -268,7 +285,7 @@ function SkinPicker(props) {
       h('span',{className:'dp-note'},skinText(skin.description)),
       h('div',{className:'dp-note','data-action':'skin-overview'},
         t('profile.'+(settings.personalities[skin.id]||skinProfile(skin)))+' · '+
-        (skin.kind==='slime'?t('skin.slime'):t('pet.stats',{
+        (skin.kind==='slime'?t('skin.slime'):t(Object.keys(settings.poseOverrides[skin.id]||{}).length || Object.keys(settings.effectOverrides[skin.id]||{}).length ? 'pet.stats':'pet.baseStats',{
           n:poseKeys.filter(key=>skin.poses?.[key]?.body).length,total:poseKeys.length,
           clips:Object.keys(skin.motion?.strips||{}).length,
           custom:Object.keys(settings.poseOverrides[skin.id]||{}).length+Object.keys(settings.effectOverrides[skin.id]||{}).length
@@ -438,7 +455,7 @@ function SkinPicker(props) {
         title:t('skin.refreshHint'),'aria-label':t(snapshot.refreshing?'skin.loading':'skin.refresh'),
         disabled:busy,onClick:()=>show(tab[0],true)},glyph('refresh'),h('span',null,t('skin.refresh')))),
     settings.updateAlerts && tab[0]==='installed' && updates.length>0 && action(t('v.new')+' · '+updates.length,'show-updates',()=>{resetStore('updates');show('store',false)}),
-    notice[0] && h('div',{className:'dp-feedback',role:'status'},notice[0]),
+    feedback(),
     tab[0] === 'preferences' ? null : tab[0] === 'installed' ? installedPanel() : tab[0] === 'store' ? storePanel() :
       tab[0] === 'mine' ? h(Contributions,{t,catalog,installed,label:skinText,create:()=>show('import',false)}) : importPanel(),
     tab[0] !== 'preferences' && snapshot.error ? h('span', { style: SECONDARY }, t('skin.offline')) : null

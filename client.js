@@ -886,6 +886,7 @@ var deskPet = (() => {
       if (!resp.ok || !result.skin) throw new Error(result.error || "HTTP " + resp.status);
       await loadSkins();
       if (skinState.error || !skinMeta(result.skin.id)) throw new Error(skinState.error || "Missing skin");
+      return result.skin.id;
     } finally {
       putSkins({ busy: null });
     }
@@ -1232,6 +1233,11 @@ var deskPet = (() => {
   // src/client/pet-models.js
   var idOf = (value) => value ? JSON.stringify([value.provider, value.model]) : "";
   var label = (value) => [value.provider, value.model, value.reasoningEffort].filter(Boolean).join(" / ");
+  var drafts = /* @__PURE__ */ new Map();
+  var sameChoice = (a, b) => idOf(a) === idOf(b) && a?.reasoningEffort === b?.reasoningEffort;
+  function clearModelDraft(skin) {
+    drafts.delete(skin);
+  }
   function PetModels({ skin, sessionId, t, serialized: serialized2 }) {
     const [catalog, setCatalog] = React.useState(null);
     const [choice, setChoice] = React.useState(null);
@@ -1259,25 +1265,37 @@ var deskPet = (() => {
       if (!res.ok) throw Error();
       return res.json();
     }
+    function editChoice(next) {
+      if (sameChoice(next, catalog?.selected)) drafts.delete(skin);
+      else drafts.set(skin, next);
+      setChoice(next);
+    }
     async function change(next, op) {
       const token = ++generation.current;
       setStatus("model.loading");
-      setInfo(null);
+      if (!op) setInfo(null);
       try {
         if (op) {
           const data = await (op === "save" ? serialized2(() => request(op, next)) : request(op));
           if (token !== generation.current) return;
           if (!Array.isArray(data.models)) throw Error();
           setCatalog(data);
-          next = data.selected || null;
+          if (op === "save" && sameChoice(drafts.get(skin), next)) drafts.delete(skin);
+          next = drafts.has(skin) ? drafts.get(skin) : data.selected || null;
+          if (sameChoice(next, data.selected)) drafts.delete(skin);
         }
-        setChoice(next);
+        if (op && idOf(next) !== idOf(choice)) setInfo(null);
+        if (op) setChoice(next);
+        else editChoice(next);
         const levels = next ? await request("efforts", next) : {};
         if (token !== generation.current) return;
         setInfo(levels);
         setStatus(op === "save" ? "model.saved" : "");
       } catch {
-        if (token === generation.current) setStatus("model.failed");
+        if (token === generation.current) {
+          if (op !== "save") setInfo(null);
+          setStatus("model.failed");
+        }
       }
     }
     const field = (key, value, onChange, options) => h(
@@ -1288,15 +1306,18 @@ var deskPet = (() => {
     );
     const option = (id, text) => h("option", { key: id, value: id }, text);
     const missing = choice && !catalog?.models.some((item) => idOf(item) === idOf(choice));
+    const dirty = catalog ? !sameChoice(choice, catalog.selected) : drafts.has(skin);
+    const invalid = choice?.reasoningEffort && info && !info.efforts?.includes(choice.reasoningEffort);
+    const message = busy ? status2 : missing ? "model.missing" : invalid ? "model.badEffort" : status2 || (dirty ? "model.changed" : "");
     const live = (catalog || summary)?.current;
     const selected = (catalog || summary)?.selected;
     const caption = live ? label(live) + (live.reasoningEffort ? "" : " / " + t("model.auto")) : selected ? t("model.preferred") + " · " + label(selected) : "";
     return h(
       "details",
       { className: "dp-lines dp-models", name: "dp-installed", onToggle: (e) => {
-        if (e.currentTarget.open && !catalog && !busy) change(null, "list");
+        if (e.currentTarget.open && (!catalog || !dirty) && !busy) change(null, "list");
       } },
-      h("summary", null, t("model.title"), caption && h("span", { className: "dp-note", style: { overflowWrap: "anywhere" } }, " · " + caption)),
+      h("summary", null, t("model.title"), (caption || dirty) && h("span", { className: "dp-note dp-model-caption" }, dirty ? t("role.dirty") : caption)),
       h("p", { className: "dp-note" }, t("model.hint")),
       catalog && h(
         "div",
@@ -1313,10 +1334,10 @@ var deskPet = (() => {
             ...catalog.models.map((item) => option(idOf(item), label(item)))
           ]
         ),
-        !!info?.efforts?.length && field("effort", choice.reasoningEffort || "", (value) => {
-          setChoice({ ...choice, reasoningEffort: value || void 0 });
+        (!!info?.efforts?.length || !!invalid) && field("effort", choice.reasoningEffort || "", (value) => {
+          editChoice({ ...choice, reasoningEffort: value || void 0 });
           setStatus("");
-        }, [option("", [t("model.auto"), info.defaultEffort].filter(Boolean).join(" · ")), ...info.efforts.map((id) => option(id, id))])
+        }, [option("", [t("model.auto"), info.defaultEffort].filter(Boolean).join(" · ")), ...invalid ? [option(choice.reasoningEffort, choice.reasoningEffort + " ×")] : [], ...(info.efforts || []).map((id) => option(id, id))])
       ),
       h(
         "div",
@@ -1324,11 +1345,12 @@ var deskPet = (() => {
         catalog && h("button", {
           type: "button",
           "data-action": "model-save",
-          disabled: busy || !info || !!missing,
+          disabled: busy || !info || !!missing || !!invalid || !dirty,
           onClick: () => change(choice, "save")
         }, t("model.save")),
+        dirty && catalog && h("button", { type: "button", "data-action": "model-discard", disabled: busy, onClick: () => change(catalog.selected || null) }, t("model.discard")),
         h("button", { type: "button", "data-action": "model-refresh", disabled: busy, onClick: () => change(null, "list") }, t("model.refresh")),
-        status2 && h("span", { className: "dp-note", role: "status" }, t(status2))
+        message && h("span", { className: "dp-note", role: "status" }, t(message))
       )
     );
   }
@@ -1337,7 +1359,7 @@ var deskPet = (() => {
   var storageKey = "dsh-desk-pet.chats.v2";
   var volatileLinks = null;
   var pending = /* @__PURE__ */ new Map();
-  var drafts = /* @__PURE__ */ new Map();
+  var drafts2 = /* @__PURE__ */ new Map();
   var tail = Promise.resolve();
   function serialized(task) {
     const result = tail.then(() => window.navigator?.locks?.request ? window.navigator.locks.request(storageKey, task) : task());
@@ -1367,14 +1389,16 @@ var deskPet = (() => {
     pending.delete(skin);
     return serialized(async () => {
       await remove(skin, clear);
-      drafts.delete(skin);
+      drafts2.delete(skin);
+      clearModelDraft(skin);
       forgetChat(skin);
       if (clear) clearLocal(skin, true);
     });
   }
   function clearLocal(skin, removeFavorite = false) {
     window.localStorage.removeItem(roleKey(skin));
-    drafts.delete(skin);
+    drafts2.delete(skin);
+    clearModelDraft(skin);
     const settings = store.get().settings;
     const patch = {};
     if (removeFavorite) patch.favorites = settings.favorites.filter((id) => id !== skin);
@@ -1500,8 +1524,8 @@ var deskPet = (() => {
     }
   }
   function Persona({ skin, t, manage, link: link2 }) {
-    const [draft, setDraft] = React.useState(() => drafts.get(skin) || readRole(skin, t));
-    const [message, setStatus] = React.useState(() => drafts.has(skin) ? "role.dirty" : "");
+    const [draft, setDraft] = React.useState(() => drafts2.get(skin) || readRole(skin, t));
+    const [message, setStatus] = React.useState(() => drafts2.has(skin) ? "role.dirty" : "");
     const status2 = link2?.needsSync && !["role.dirty", "role.saveBusy", "role.saveFailed"].includes(message) ? "role.syncFailed" : message;
     const invalid = !draft.name.trim();
     const [undo, setUndo] = React.useState(null);
@@ -1513,7 +1537,7 @@ var deskPet = (() => {
     const source = approved && draft.prompt === author ? "role.applied" : draft.prompt === defaults.prompt ? "role.base" : "role.custom";
     function edit(key, value) {
       const next = { ...draft, [key]: value };
-      drafts.set(skin, next);
+      drafts2.set(skin, next);
       setStatus("role.dirty");
       setDraft(next);
     }
@@ -1541,7 +1565,7 @@ var deskPet = (() => {
           } catch {
             return "role.saveFailed";
           }
-          if (drafts.get(skin) === draft) drafts.delete(skin);
+          if (drafts2.get(skin) === draft) drafts2.delete(skin);
           if (restore) setUndo(null);
           else if (JSON.stringify(previous) !== JSON.stringify(role)) setUndo(previous);
           setDraft(role);
@@ -1628,13 +1652,13 @@ var deskPet = (() => {
           disabled: busy,
           onClick: () => saveRole(approved ? { ...defaults, prompt: author, approved: author } : defaults)
         }, t(approved ? "role.restoreAuthor" : "role.reset")),
-        (undo || drafts.has(skin)) && h("button", { type: "button", "data-action": "undo-role", disabled: busy, onClick: () => {
-          if (drafts.has(skin)) {
-            drafts.delete(skin);
+        (undo || drafts2.has(skin)) && h("button", { type: "button", "data-action": "undo-role", disabled: busy, onClick: () => {
+          if (drafts2.has(skin)) {
+            drafts2.delete(skin);
             setDraft(readRole(skin, t));
             setStatus("");
           } else return saveRole(undo, true);
-        } }, t(drafts.has(skin) ? "role.discard" : "role.undo"))
+        } }, t(drafts2.has(skin) ? "role.discard" : "role.undo"))
       ),
       status2 && h("span", { className: "dp-note", role: "status" }, t(status2 === "role.dirty" ? "role.draftHint" : status2))
     );
@@ -1786,28 +1810,33 @@ var deskPet = (() => {
         h(
           "select",
           { "aria-label": t("chat.list"), value: choice, onChange: (e) => setChoice(e.target.value) },
-          history.map(({ id, title }) => h("option", { key: id, value: id }, title))
+          history.map(({ id, title: title2 }) => h("option", { key: id, value: id }, title2))
         ),
         btn("attach", "attach", !choice)
       ) : h("span", { className: "dp-note" }, t("chat.empty")))
     );
-    const label2 = busy ? "chat.opening" : here ? "chat.here" : link2?.id ? "chat.resume" : link2?.detached ? "chat.create" : "chat.open";
-    const hint = other ? "chat.other" : volatileLinks ? "chat.temporary" : link2?.needsSync ? "chat.pending" : link2?.keepHost ? "chat.restored" : here ? "chat.activeHint" : link2?.id ? "chat.resumeHint" : "chat.hint";
+    const gone = !!(row?.archived || row?.deleted);
+    const retry = link2?.id && (!row || row.unavailable);
+    const label2 = busy ? "chat.opening" : gone ? "chat.recreate" : retry ? "chat.tryAgain" : here ? "chat.here" : link2?.id ? "chat.resume" : link2?.detached ? "chat.create" : "chat.open";
+    const hint = gone || retry ? "chat.recoverHint" : other ? "chat.other" : volatileLinks ? "chat.temporary" : link2?.needsSync ? "chat.pending" : link2?.keepHost ? "chat.restored" : here ? "chat.activeHint" : link2?.id ? "chat.resumeHint" : "chat.hint";
+    const title = row?.title || row?.displayTitle;
+    const description = hint === "chat.resumeHint" && title ? t("chat.readyHint", { name: title }) : t(hint);
+    const state = gone ? "chat.gone" : retry ? "chat.retry" : here ? "chat.viewing" : link2?.id ? "chat.ready" : "chat.none";
     return h(
       "div",
       { className: "dp-chat-area" },
       h(
         "div",
         { className: "dp-chat" },
-        h("button", { type: "button", "data-action": "pet-chat", disabled: busy, "aria-current": !!here, onClick: () => enter(), title: t(hint) }, t(label2)),
+        h("button", { type: "button", "data-action": "pet-chat", disabled: busy, "aria-current": !!here, onClick: () => enter(), title: description }, t(label2)),
         row?.unavailable && !row.archived && !row.deleted && h("button", { type: "button", disabled: busy, "data-action": "chat-replace", onClick: () => enter("new") }, t("chat.newInstead")),
-        (!close || error || other || volatileLinks || link2?.needsSync) && h(
-          "span",
-          { className: "dp-note", role: "status" },
-          t(error || hint)
+        (!close || error || other || volatileLinks || link2?.needsSync || retry || gone) && h(
+          "div",
+          { className: "dp-chat-copy", role: "status" },
+          !close && h("span", { "data-action": "chat-status" }, t(state)),
+          h("span", { className: "dp-note" }, error ? t(error) : description)
         )
       ),
-      !close && h("div", { className: "dp-note", "data-action": "chat-status" }, t("chat.status") + " · " + t(!link2?.id ? "chat.none" : row?.archived || row?.deleted ? "chat.gone" : !row || row.unavailable ? "chat.retry" : here ? "chat.viewing" : "chat.ready")),
       !close && h(Persona, { key: "role-" + skin + "-" + resetVersion, skin, t, manage, link: link2 }),
       !close && h(PetModels, { key: JSON.stringify([skin, link2?.id, resetVersion]), skin, t, sessionId: link2?.id, serialized })
     );
@@ -3060,7 +3089,18 @@ var deskPet = (() => {
 .dpet-settings .dp-current .dp-chat-area .dp-persona {margin:0}
 .dpet-settings .dp-confirm label {display:flex;align-items:center;gap:4px}
 .dpet-settings .dp-confirm input {flex:none}
-.dpet-settings .dp-chat .dp-note {flex:1 1 160px}
+.dpet-settings .dp-chat-copy {flex:1 1 180px;min-width:0;font-size:12px;overflow-wrap:anywhere}
+.dpet-settings .dp-chat-copy .dp-note {margin:0}
+.dpet-settings .dp-chat-copy [data-action=chat-status] {font-weight:600}
+.dpet-settings .dp-current .dp-chat button[data-action=chat-replace]:not(:disabled) {background:var(--surface);color:inherit;border-color:var(--rule)}
+.dpet-settings .dp-feedback>span {flex:1 1 175px}
+.dpet-settings .dp-models .dp-model-caption{flex:1;min-width:0;text-align:right;margin:0}
+.dpet-settings .dp-edited{font-size:12px;color:var(--accent);background:var(--tint);border-radius:6px;padding:5px 8px;overflow-wrap:anywhere}
+.dpet-settings .dp-current .dp-actions{margin-top:0}
+.dpet-settings .dp-action-options {border-top:1px solid var(--rule);padding-top:8px}
+.dpet-settings .dp-action-options .dp-size {font-size:12px;gap:8px;flex-wrap:wrap}
+.dpet-settings .dp-action-options .dp-size input{min-width:70px}
+.dpet-settings .dp-action-options .dp-size span{min-width:40px;text-align:right;font-variant-numeric:tabular-nums}
 .dpet-settings .dp-chat button {color:var(--accent)}
 .dpet-settings .dp-current .dp-actions {padding-block:6px}
 .dpet-settings .dp-detail>.dp-lines {margin:0}
@@ -5468,6 +5508,7 @@ var deskPet = (() => {
 
   // src/client/preview.js
   function PosePreview({ skins, current, t, profile }) {
+    const [undo, setUndo] = React.useState(null);
     const [compare, setCompare] = React.useState(false);
     const [frame, setFrame] = React.useState(null);
     const [paused, setPaused] = React.useState(false);
@@ -5524,6 +5565,7 @@ var deskPet = (() => {
     const missing = !standard && saved[pose] && !selected;
     const custom = standard || skin.motion?.bindings || skin.motion?.pastimes || skin.motion?.sequences || Object.keys(saved).length;
     function assign(target) {
+      setUndo(null);
       const map = { ...saved };
       if (target) map[pose] = target;
       else delete map[pose];
@@ -5608,11 +5650,24 @@ var deskPet = (() => {
       );
     }
     function restoreActions() {
-      const overrides = { ...settings.poseOverrides }, standard2 = { ...settings.defaultActions };
+      setUndo({ saved, paused: standard });
+      const overrides = { ...settings.poseOverrides }, defaults = { ...settings.defaultActions };
       delete overrides[skin.id];
-      delete standard2[skin.id];
+      delete defaults[skin.id];
       selectPose(pose);
-      writeSettings({ poseOverrides: overrides, defaultActions: standard2 });
+      writeSettings({ poseOverrides: overrides, defaultActions: defaults });
+    }
+    function undoReset() {
+      const poseOverrides = { ...settings.poseOverrides, [skin.id]: undo.saved };
+      const defaultActions = { ...settings.defaultActions, [skin.id]: undo.paused };
+      setUndo(null);
+      selectPose(pose);
+      writeSettings({ poseOverrides, defaultActions });
+    }
+    function pauseActions(value) {
+      setUndo(null);
+      selectPose(pose);
+      writeSettings({ defaultActions: { ...settings.defaultActions, [skin.id]: value } });
     }
     return h(
       "details",
@@ -5647,7 +5702,7 @@ var deskPet = (() => {
                 style: { ...control, flex: 1 },
                 onChange: (event) => selectPose(event.target.value)
               },
-              poseKeys.map((key) => h("option", { key, value: key }, t("pose." + key)))
+              poseKeys.map((key) => h("option", { key, value: key }, t("pose." + key) + (saved[key] || fx[key] ? " · " + t("bind.edited") : "")))
             ),
             h("button", { type: "button", style: button2, "aria-label": t("preview.next"), onClick: () => move(1) }, "›")
           ),
@@ -5678,12 +5733,25 @@ var deskPet = (() => {
                   value: selected || "",
                   onChange: (e) => assign(e.target.value)
                 },
-                h("option", { value: "" }, t("bind.auto") + (actual && !selected && !sequence ? " · " + t("pose." + actual) : "")),
+                h("option", { value: "" }, t("bind.auto") + (sequence ? " · " + t("bind.sequence") : !selected && actual && pose !== actual ? " · " + t("pose." + actual) : "")),
                 poseKeys.filter(defined).map((k) => h("option", { key: k, value: k }, t("pose." + k)))
               )
             ),
-            h("span", { className: "dp-note" }, t(standard ? "bind.paused" : "bind.local")),
-            (standard || Object.keys(saved).length > 0) && h(
+            selected && h(
+              "div",
+              { className: "dp-edited", role: "status" },
+              t("bind.result", { event: t("pose." + pose), pose: t("pose." + selected) })
+            ),
+            selected && skin.motion?.sequences?.[pose] && settings.routines && h("span", { className: "dp-note" }, t("bind.manual")),
+            !selected && !undo && h("span", { className: "dp-note" }, t(standard ? "bind.paused" : "bind.autoSave")),
+            standard && h("button", { type: "button", onClick: () => pauseActions(false) }, t("bind.resume")),
+            undo && h(
+              "div",
+              { className: "dp-actions", role: "status" },
+              h("span", { className: "dp-note" }, t("bind.resetDone")),
+              h("button", { type: "button", "data-action": "undo-actions", onClick: undoReset }, t("bind.undo"))
+            ),
+            !!Object.keys(saved).length && h(
               "div",
               { className: "dp-actions" },
               !!saved[pose] && h("button", { type: "button", "data-action": "reset-one-action", onClick: () => assign("") }, t("bind.resetOne")),
@@ -5691,29 +5759,34 @@ var deskPet = (() => {
             )
           ),
           clip && h(
-            "label",
-            { className: "dp-size" },
-            h("span", null, frameIndex === null ? t("preview.strip", clip) : t("preview.frame") + " " + (frameIndex + 1) + "/" + clip.frames),
-            h("input", {
-              type: "range",
-              min: 1,
-              max: clip.frames,
-              step: 1,
-              value: (frameIndex ?? 0) + 1,
-              "data-action": "preview-frame",
-              "aria-label": t("preview.frame"),
-              onChange: (e) => scrub(Number(e.target.value) - 1),
-              // A click on the first tick does not fire change when already at 1.
-              onClick: (e) => scrub(Number(e.currentTarget.value) - 1),
-              onKeyDown: (e) => {
-                if (e.key === "Home") scrub(0);
-              }
-            })
+            "details",
+            { className: "dp-frames" },
+            h("summary", { className: "dp-note", style: { cursor: "pointer", display: "list-item" } }, t("bind.frame") + " · " + t("preview.strip", clip)),
+            h(
+              "label",
+              { className: "dp-size" },
+              h("span", null, frameIndex === null ? t("preview.strip", clip) : t("preview.frame") + " " + (frameIndex + 1) + "/" + clip.frames),
+              h("input", {
+                type: "range",
+                min: 1,
+                max: clip.frames,
+                step: 1,
+                value: (frameIndex ?? 0) + 1,
+                "data-action": "preview-frame",
+                "aria-label": t("preview.frame"),
+                onChange: (e) => scrub(Number(e.target.value) - 1),
+                // A click on the first tick does not fire change when already at 1.
+                onClick: (e) => scrub(Number(e.currentTarget.value) - 1),
+                onKeyDown: (e) => {
+                  if (e.key === "Home") scrub(0);
+                }
+              })
+            )
           ),
           h(
             "div",
             { style: { display: "flex", flexWrap: "wrap", gap: 5 } },
-            animated && h("button", { type: "button", "data-action": "preview-sequence", onClick: () => replay(false) }, t("preview.try")),
+            animated && h("button", { type: "button", "data-action": "preview-sequence", title: t("bind.testing"), onClick: () => replay(false) }, t("preview.try")),
             animated && pose === "petted" && sequence?.repeat?.length > 0 && h("button", { type: "button", "data-action": "preview-repeat", onClick: () => replay(true) }, t("preview.again")),
             (animated || frame) && !sample?.rest && h("button", {
               type: "button",
@@ -5736,7 +5809,7 @@ var deskPet = (() => {
           (layerSkin || !!custom) && h(
             "details",
             { className: "dp-action-options" },
-            h("summary", null, t("bind.advanced")),
+            h("summary", null, layerSkin ? t("bind.advancedTitle") : t("bind.advanced")),
             h(
               "div",
               { style: { display: "grid", gap: 8, paddingBlock: 8 } },
@@ -5764,15 +5837,12 @@ var deskPet = (() => {
                   role: "switch",
                   "data-action": "default-actions",
                   checked: standard,
-                  onChange: (e) => {
-                    selectPose(pose);
-                    writeSettings({ defaultActions: { ...settings.defaultActions, [skin.id]: e.target.checked } });
-                  }
+                  onChange: (e) => pauseActions(e.target.checked)
                 })
               )
             )
           ),
-          sample && h("span", { className: "dp-note" }, t("pose." + (sample.key || pose))),
+          sample && h("span", { className: "dp-note" }, t("pose." + (sample.rest ? "idle-calm" : sample.key || actual || pose))),
           layerSkin && !selected && !sequence && !defined(pose) && actual !== skin.motion?.bindings?.[pose] && h("span", null, t("preview.fallback") + " " + fallbackName(pose))
         ),
         compare && h(
@@ -6002,9 +6072,9 @@ var deskPet = (() => {
     }
     function run(promise, okKey, selectInstalled) {
       notice[1]("");
-      promise.then(function() {
+      promise.then(function(result) {
         if (selectInstalled) tab[1]("installed");
-        notice[1](t(okKey));
+        notice[1](okKey === "skin.imported" && result ? { imported: result } : t(okKey));
       }).catch(function(error) {
         var message = String(error.message || error);
         notice[1](message === "Cancelled" ? t("v.cancelled") : t("skin.error") + " · " + importError(message, t));
@@ -6028,6 +6098,24 @@ var deskPet = (() => {
         title: key === "reinstall" ? t("skin.redownloadHint") : void 0
       }, label2);
     }
+    function feedback() {
+      const result = notice[0];
+      if (!result) return null;
+      const id = result.imported;
+      if (!id) return h("div", { className: "dp-feedback", role: "status" }, result);
+      const item = byId.get(id);
+      if (!item) return null;
+      const name = skinText(item.name) || id;
+      return h(
+        "div",
+        { className: "dp-feedback dp-head", role: "status" },
+        h("span", null, t(props.current === id ? "skin.enabled" : "skin.justImported", { name })),
+        props.current !== id && action(t("skin.activate"), "activate-import", () => {
+          setRemoving(null);
+          writeSettings({ skin: normalizeSkin(id) });
+        }, id)
+      );
+    }
     function installedPanel() {
       const skin = byId.get(props.current);
       const update = updates.find((item) => item.id === props.current);
@@ -6035,6 +6123,7 @@ var deskPet = (() => {
       return h(
         "div",
         { style: STACK },
+        !notice[0] && h("span", { className: "dp-note" }, t("skin.activeHelp")),
         h("div", { className: "dp-cards" }, installed.map(function(skin2) {
           const active = skin2.id === props.current;
           const removable = active && skin2.builtin === false;
@@ -6151,7 +6240,7 @@ var deskPet = (() => {
             h(
               "div",
               { className: "dp-note", "data-action": "skin-overview" },
-              t("profile." + (settings.personalities[skin.id] || skinProfile(skin))) + " · " + (skin.kind === "slime" ? t("skin.slime") : t("pet.stats", {
+              t("profile." + (settings.personalities[skin.id] || skinProfile(skin))) + " · " + (skin.kind === "slime" ? t("skin.slime") : t(Object.keys(settings.poseOverrides[skin.id] || {}).length || Object.keys(settings.effectOverrides[skin.id] || {}).length ? "pet.stats" : "pet.baseStats", {
                 n: poseKeys.filter((key) => skin.poses?.[key]?.body).length,
                 total: poseKeys.length,
                 clips: Object.keys(skin.motion?.strips || {}).length,
@@ -6504,7 +6593,7 @@ var deskPet = (() => {
         resetStore("updates");
         show("store", false);
       }),
-      notice[0] && h("div", { className: "dp-feedback", role: "status" }, notice[0]),
+      feedback(),
       tab[0] === "preferences" ? null : tab[0] === "installed" ? installedPanel() : tab[0] === "store" ? storePanel() : tab[0] === "mine" ? h(Contributions, { t, catalog, installed, label: skinText, create: () => show("import", false) }) : importPanel(),
       tab[0] !== "preferences" && snapshot.error ? h("span", { style: SECONDARY }, t("skin.offline")) : null
     );
@@ -6753,6 +6842,30 @@ var deskPet = (() => {
   // src/client/locale.js
   var NS = "dsh-desk-pet";
   var EN = {
+    "pet.baseStats": "{n}/{total} poses · {clips} animations",
+    "skin.justImported": "Imported “{name}”. Your current pet is unchanged.",
+    "skin.activate": "Use this pet",
+    "skin.enabled": "Now using “{name}”.",
+    "skin.activeHelp": "Select a card to switch pets. Settings below apply to the selected pet.",
+    "chat.recreate": "Create replacement",
+    "chat.tryAgain": "Retry chat",
+    "chat.recoverHint": "We’ll look for the original chat first. A new chat opens only if it is gone.",
+    "chat.readyHint": "Continue “{name}” in the pet project.",
+    "model.changed": "Draft in this window only. Save before sending a message or reloading.",
+    "model.discard": "Discard changes",
+    "model.missing": "This model is unavailable. Choose another model or use DSH settings.",
+    "model.badEffort": "This reasoning effort is unavailable. Choose a supported level.",
+    "bind.autoSave": "Pose and effect changes apply immediately to this pet.",
+    "bind.edited": "Edited",
+    "bind.sequence": "Sequence",
+    "bind.result": "{event} → {pose} · This pet only",
+    "bind.resetDone": "Pose choices restored. Effects and movement are unchanged.",
+    "bind.undo": "Undo reset",
+    "bind.resume": "Resume custom actions",
+    "bind.advancedTitle": "Effects and movement",
+    "bind.testing": "Preview only. No messages or notifications will be sent.",
+    "bind.frame": "Frame inspection",
+    "bind.manual": "Original sequence paused for this event only.",
     "chat.viewing": "Viewing now",
     "model.preferred": "Configured",
     "chat.newInstead": "Start a new chat instead",
@@ -6763,10 +6876,10 @@ var deskPet = (() => {
     "fx.disabled": "Enable animation and decorations to preview effects.",
     "pet.stats": "{n}/{total} poses · {clips} animations · {custom} local changes",
     "chat.status": "Conversation",
-    "chat.gone": "Deleted or archived · reopen to create a chat",
-    "chat.retry": "Temporarily unavailable · retry",
+    "chat.gone": "Chat deleted or archived",
+    "chat.retry": "Temporarily unavailable",
     "chat.ready": "Linked",
-    "chat.none": "No linked chat",
+    "chat.none": "Start a conversation",
     "model.inactive": "Open the chat to check its active model.",
     "preview.reuseFrom": "Same image as {name}",
     "chat.modelUnavailable": "Chat opened, but your pet model is unavailable. Check the model before sending.",
@@ -7234,6 +7347,30 @@ var deskPet = (() => {
     "section.title": "Desk Pet"
   };
   var ZH = {
+    "pet.baseStats": "姿态 {n}/{total} · {clips} 组动画",
+    "skin.justImported": "已导入「{name}」，当前宠物未切换。",
+    "skin.activate": "立即使用",
+    "skin.enabled": "已启用「{name}」。",
+    "skin.activeHelp": "点击卡片切换宠物，下方只设置当前角色。",
+    "chat.recreate": "重新创建对话",
+    "chat.tryAgain": "重试打开",
+    "chat.recoverHint": "先查找原对话，确认已删除或归档后再新建。",
+    "chat.readyHint": "继续「宠物」项目中的「{name}」。",
+    "model.changed": "仅暂存于当前窗口。请在发消息或刷新页面前保存。",
+    "model.discard": "放弃修改",
+    "model.missing": "原模型不可用。请选择其他模型或跟随 DSH 设置。",
+    "model.badEffort": "当前模型不支持这个思考等级，请重新选择。",
+    "bind.autoSave": "选择后立即生效，只影响这只宠物。",
+    "bind.edited": "已修改",
+    "bind.sequence": "动作序列",
+    "bind.result": "{event} → {pose} · 仅此宠物",
+    "bind.resetDone": "已恢复动作选择，特效、支点和摆幅保持不变。",
+    "bind.undo": "撤销恢复",
+    "bind.resume": "恢复使用自定义动作",
+    "bind.advancedTitle": "特效与摆动设置",
+    "bind.testing": "只在这里预览，不发消息或通知。",
+    "bind.frame": "逐帧查看",
+    "bind.manual": "仅此场景改为指定动作，原动作序列已暂停。",
     "chat.viewing": "正在查看",
     "model.preferred": "已指定",
     "chat.newInstead": "另开新对话",
@@ -7244,10 +7381,10 @@ var deskPet = (() => {
     "fx.disabled": "开启角色动效和装饰特效后可预览。",
     "pet.stats": "姿态 {n}/{total} · {clips} 组动画 · {custom} 项动作与特效修改",
     "chat.status": "会话状态",
-    "chat.gone": "已删除或归档 · 再次打开会新建",
-    "chat.retry": "暂不可用 · 点击重试",
+    "chat.gone": "原对话已删除或归档",
+    "chat.retry": "暂时无法连接",
     "chat.ready": "已关联",
-    "chat.none": "尚未关联",
+    "chat.none": "首次对话",
     "model.inactive": "打开会话后可查看实际模型。",
     "preview.reuseFrom": "与「{name}」共用图片",
     "chat.modelUnavailable": "对话已打开，但指定模型不可用，请在发送前检查会话模型。",
@@ -7269,8 +7406,8 @@ var deskPet = (() => {
     "chat.registry": "DSH 项目列表暂不可用，请重新打开 DSH 后重试。",
     "chat.denied": "DSH 拒绝了项目请求，请检查访问权限。",
     "bind.advanced": "高级选项",
-    "bind.resetOne": "恢复此项",
-    "bind.resetAll": "恢复全部动作",
+    "bind.resetOne": "恢复本场景动作",
+    "bind.resetAll": "恢复所有场景的动作",
     "skin.redownloadHint": "重新获取当前版本，用于修复丢失、损坏的素材。保留个人设置。",
     "skin.refreshHint": "刷新已安装皮肤和商店目录，不自动下载安装。",
     "notify.focusHint": "关闭后，仅在窗口聚焦且正在查看该会话时静默。",
@@ -7363,7 +7500,7 @@ var deskPet = (() => {
     "chat.open": "打开专属对话",
     "chat.here": "打开当前对话",
     "chat.opening": "正在打开…",
-    "chat.hint": "首次在「宠物」项目中建立同名对话，再次打开即可续聊。",
+    "chat.hint": "将在「宠物」项目中创建同名对话，之后可继续聊。",
     "chat.unavailable": "当前 DSH 未提供创建或打开会话的接口。",
     "chat.loading": "DSH 会话列表加载中，请稍后再试。",
     "chat.failed": "未能打开该皮肤的专属对话，请重试。",

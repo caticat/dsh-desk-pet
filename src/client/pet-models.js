@@ -4,6 +4,11 @@ import { routeBase } from './skins.js'
 const idOf=value=>value ? JSON.stringify([value.provider,value.model]) : ''
 const label=value=>[value.provider,value.model,value.reasoningEffort].filter(Boolean).join(' / ')
 
+// A null draft means "follow DSH". Distinguish it from no draft.
+const drafts=new Map()
+const sameChoice=(a,b)=>idOf(a)===idOf(b) && a?.reasoningEffort===b?.reasoningEffort
+export function clearModelDraft(skin){ drafts.delete(skin) }
+
 export function PetModels({skin,sessionId,t,serialized}) {
   const [catalog,setCatalog]=React.useState(null)
   const [choice,setChoice]=React.useState(null)
@@ -25,25 +30,37 @@ export function PetModels({skin,sessionId,t,serialized}) {
     if(!res.ok) throw Error()
     return res.json()
   }
+  function editChoice(next){
+    if(sameChoice(next,catalog?.selected)) drafts.delete(skin)
+    else drafts.set(skin,next)
+    setChoice(next)
+  }
   async function change(next,op) {
     const token=++generation.current
     setStatus('model.loading')
-    setInfo(null)
+    if(!op)setInfo(null)
     try {
       if(op){
         const data=await (op==='save'?serialized(()=>request(op,next)):request(op))
         if(token!==generation.current) return
         if(!Array.isArray(data.models))throw Error()
         setCatalog(data)
-        next=data.selected || null
+        if(op==='save' && sameChoice(drafts.get(skin),next)) drafts.delete(skin)
+        next=drafts.has(skin)?drafts.get(skin):data.selected || null
+        if(sameChoice(next,data.selected))drafts.delete(skin)
       }
-      setChoice(next)
+      if(op && idOf(next)!==idOf(choice))setInfo(null)
+      if(op)setChoice(next)
+      else editChoice(next)
       const levels=next ? await request('efforts',next) : {}
       if(token!==generation.current)return
       setInfo(levels)
       setStatus(op==='save'?'model.saved':'')
     } catch {
-      if(token===generation.current)setStatus('model.failed')
+      if(token===generation.current){
+        if(op!=='save')setInfo(null)
+        setStatus('model.failed')
+      }
     }
   }
   const field=(key,value,onChange,options)=>h('label',{className:'dp-line'},
@@ -51,14 +68,17 @@ export function PetModels({skin,sessionId,t,serialized}) {
     h('select',{'data-action':'model-'+key,disabled:busy,value,onChange:e=>onChange(e.target.value)},options))
   const option=(id,text)=>h('option',{key:id,value:id},text)
   const missing=choice && !catalog?.models.some(item=>idOf(item)===idOf(choice))
+  const dirty=catalog ? !sameChoice(choice,catalog.selected) : drafts.has(skin)
+  const invalid=choice?.reasoningEffort && info && !info.efforts?.includes(choice.reasoningEffort)
+  const message=busy ? status : missing?'model.missing':invalid?'model.badEffort':status || (dirty?'model.changed':'')
   const live=(catalog||summary)?.current
   const selected=(catalog||summary)?.selected
   const caption=live ? label(live)+(live.reasoningEffort?'':' / '+t('model.auto')) :
     selected ? t('model.preferred')+' · '+label(selected) : ''
   return h('details',{className:'dp-lines dp-models',name:'dp-installed',onToggle:e=>{
-    if(e.currentTarget.open && !catalog && !busy)change(null,'list')
+    if(e.currentTarget.open && (!catalog || !dirty) && !busy)change(null,'list')
   }},
-    h('summary',null,t('model.title'),caption && h('span',{className:'dp-note',style:{overflowWrap:'anywhere'}},' · '+caption)),
+    h('summary',null,t('model.title'),(caption || dirty) && h('span',{className:'dp-note dp-model-caption'},dirty?t('role.dirty'):caption)),
     h('p',{className:'dp-note'},t('model.hint')),
     catalog && h('div',null,
       catalog.defaults && h('div',{className:'dp-note'},t('model.default')+' · '+label(catalog.defaults)),
@@ -66,12 +86,13 @@ export function PetModels({skin,sessionId,t,serialized}) {
       field('pick',idOf(choice),id=>change(catalog.models.find(item=>idOf(item)===id)||null),
         [option('',t('model.follow')),...(missing?[option(idOf(choice),label(choice))]:[]),
           ...catalog.models.map(item=>option(idOf(item),label(item)))]),
-      !!info?.efforts?.length && field('effort',choice.reasoningEffort||'',value=>{
-        setChoice({...choice,reasoningEffort:value||undefined}); setStatus('')
-      },[option('',[t('model.auto'),info.defaultEffort].filter(Boolean).join(' · ')),...info.efforts.map(id=>option(id,id))])),
+      (!!info?.efforts?.length || !!invalid) && field('effort',choice.reasoningEffort||'',value=>{
+        editChoice({...choice,reasoningEffort:value||undefined}); setStatus('')
+      },[option('',[t('model.auto'),info.defaultEffort].filter(Boolean).join(' · ')),...(invalid?[option(choice.reasoningEffort,choice.reasoningEffort+' ×')]:[]),...(info.efforts||[]).map(id=>option(id,id))])),
     h('div',{className:'dp-actions'},
-      catalog && h('button',{type:'button','data-action':'model-save',disabled:busy || !info || !!missing,
+      catalog && h('button',{type:'button','data-action':'model-save',disabled:busy || !info || !!missing || !!invalid || !dirty,
         onClick:()=>change(choice,'save')},t('model.save')),
+      dirty && catalog && h('button',{type:'button','data-action':'model-discard',disabled:busy,onClick:()=>change(catalog.selected||null)},t('model.discard')),
       h('button',{type:'button','data-action':'model-refresh',disabled:busy,onClick:()=>change(null,'list')},t('model.refresh')),
-      status && h('span',{className:'dp-note',role:'status'},t(status))))
+      message && h('span',{className:'dp-note',role:'status'},t(message))))
 }

@@ -168,7 +168,18 @@ export const settingsCSS = `
 .dpet-settings .dp-current .dp-chat-area .dp-persona {margin:0}
 .dpet-settings .dp-confirm label {display:flex;align-items:center;gap:4px}
 .dpet-settings .dp-confirm input {flex:none}
-.dpet-settings .dp-chat .dp-note {flex:1 1 160px}
+.dpet-settings .dp-chat-copy {flex:1 1 180px;min-width:0;font-size:12px;overflow-wrap:anywhere}
+.dpet-settings .dp-chat-copy .dp-note {margin:0}
+.dpet-settings .dp-chat-copy [data-action=chat-status] {font-weight:600}
+.dpet-settings .dp-current .dp-chat button[data-action=chat-replace]:not(:disabled) {background:var(--surface);color:inherit;border-color:var(--rule)}
+.dpet-settings .dp-feedback>span {flex:1 1 175px}
+.dpet-settings .dp-models .dp-model-caption{flex:1;min-width:0;text-align:right;margin:0}
+.dpet-settings .dp-edited{font-size:12px;color:var(--accent);background:var(--tint);border-radius:6px;padding:5px 8px;overflow-wrap:anywhere}
+.dpet-settings .dp-current .dp-actions{margin-top:0}
+.dpet-settings .dp-action-options {border-top:1px solid var(--rule);padding-top:8px}
+.dpet-settings .dp-action-options .dp-size {font-size:12px;gap:8px;flex-wrap:wrap}
+.dpet-settings .dp-action-options .dp-size input{min-width:70px}
+.dpet-settings .dp-action-options .dp-size span{min-width:40px;text-align:right;font-variant-numeric:tabular-nums}
 .dpet-settings .dp-chat button {color:var(--accent)}
 .dpet-settings .dp-current .dp-actions {padding-block:6px}
 .dpet-settings .dp-detail>.dp-lines {margin:0}

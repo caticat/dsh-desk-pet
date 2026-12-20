@@ -328,6 +328,7 @@ export async function importSkin(files, kind, replace) {
     if (!resp.ok || !result.skin) throw new Error(result.error || 'HTTP ' + resp.status)
     await loadSkins()
     if (skinState.error || !skinMeta(result.skin.id)) throw new Error(skinState.error || 'Missing skin')
+    return result.skin.id
   } finally {
     putSkins({ busy: null })
   }

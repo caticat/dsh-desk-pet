@@ -1,4 +1,4 @@
-import { PetModels } from './pet-models.js'
+import { PetModels, clearModelDraft } from './pet-models.js'
 import { routeBase, skinMeta } from './skins.js'
 import { React, h, services } from './runtime.js'
 import { store, useSnapshot, writeSettings } from './state.js'
@@ -45,6 +45,7 @@ export function deletePet(skin,clear,remove) {
   return serialized(async()=>{
     await remove(skin,clear)
     drafts.delete(skin)
+    clearModelDraft(skin)
     forgetChat(skin)
     if (clear) clearLocal(skin,true)
   })
@@ -53,6 +54,7 @@ export function deletePet(skin,clear,remove) {
 function clearLocal(skin,removeFavorite=false) {
   window.localStorage.removeItem(roleKey(skin))
   drafts.delete(skin)
+  clearModelDraft(skin)
   const settings=store.get().settings
   const patch={}
   if (removeFavorite) patch.favorites=settings.favorites.filter(id=>id!==skin)
@@ -409,17 +411,21 @@ export function PetChat({skin,t,close,resetVersion=0}) {
       h('select',{'aria-label':t('chat.list'),value:choice,onChange:e=>setChoice(e.target.value)},
         history.map(({id,title})=>h('option',{key:id,value:id},title))),
       btn('attach','attach',!choice)) : h('span',{className:'dp-note'},t('chat.empty'))))
-  const label=busy?'chat.opening':here?'chat.here':link?.id?'chat.resume':link?.detached?'chat.create':'chat.open'
-  const hint=other ? 'chat.other' : volatileLinks ? 'chat.temporary' : link?.needsSync ? 'chat.pending' :
+  const gone=!!(row?.archived || row?.deleted)
+  const retry=link?.id && (!row || row.unavailable)
+  const label=busy?'chat.opening':gone?'chat.recreate':retry?'chat.tryAgain':here?'chat.here':link?.id?'chat.resume':link?.detached?'chat.create':'chat.open'
+  const hint=gone || retry?'chat.recoverHint':other ? 'chat.other' : volatileLinks ? 'chat.temporary' : link?.needsSync ? 'chat.pending' :
     link?.keepHost ? 'chat.restored' : here ? 'chat.activeHint' : link?.id ? 'chat.resumeHint' : 'chat.hint'
+  const title=row?.title || row?.displayTitle
+  const description=hint==='chat.resumeHint' && title ? t('chat.readyHint',{name:title}) : t(hint)
+  const state=gone?'chat.gone':retry?'chat.retry':here?'chat.viewing':link?.id?'chat.ready':'chat.none'
   return h('div',{className:'dp-chat-area'},
     h('div', {className:'dp-chat'},
-      h('button',{type:'button','data-action':'pet-chat',disabled:busy,'aria-current':!!here,onClick:()=>enter(),title:t(hint)},t(label)),
+      h('button',{type:'button','data-action':'pet-chat',disabled:busy,'aria-current':!!here,onClick:()=>enter(),title:description},t(label)),
       row?.unavailable && !row.archived && !row.deleted && h('button',{type:'button',disabled:busy,'data-action':'chat-replace',onClick:()=>enter('new')},t('chat.newInstead')),
-      (!close || error || other || volatileLinks || link?.needsSync) && h('span',{className:'dp-note',role:'status'},
-        t(error || hint))),
-    !close && h('div',{className:'dp-note','data-action':'chat-status'},t('chat.status')+' · '+
-      t(!link?.id?'chat.none':row?.archived || row?.deleted?'chat.gone':!row || row.unavailable?'chat.retry':here?'chat.viewing':'chat.ready')),
+      (!close || error || other || volatileLinks || link?.needsSync || retry || gone) && h('div',{className:'dp-chat-copy',role:'status'},
+        !close && h('span',{'data-action':'chat-status'},t(state)),
+        h('span',{className:'dp-note'},error?t(error):description))),
     !close && h(Persona,{key:'role-'+skin+'-'+resetVersion,skin,t,manage,link}),
     !close && h(PetModels,{key:JSON.stringify([skin,link?.id,resetVersion]),skin,t,sessionId:link?.id,serialized}))
 }
