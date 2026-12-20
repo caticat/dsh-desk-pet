@@ -1,9 +1,10 @@
+import { framesFrom, fromInstalled } from './frames.js'
 import { WorkingFx } from './artwork.js'
 import { Timeline } from './sequence.js'
 import { draftStore } from './draft.js'
 import { LineEditor } from './line-editor.js'
 import { Submission } from './community.js'
-import { React, h } from './runtime.js'
+import { React, h, services } from './runtime.js'
 import { poseKeys, actions, normalizeSpeech, petEffects } from '../../actions.js'
 import { validNewSkinId, makeSkinPack } from '../../skin-pack.js'
 
@@ -27,7 +28,25 @@ function bounds(img) {
   return {height:bottom-top+1,center:(left+right)/2,bottom,edge:left===0||right===127||top===0||bottom===127}
 }
 
-export function SkinMaker({ t, busy, install, catalog=[], installed=[] }) {
+export function SkinMaker(props) {
+  const [slot,setSlot]=React.useState(()=>{
+    try{
+      const value=window.localStorage.getItem('dsh-desk-pet.slot')
+      return ['2','3','4','5'].includes(value)?value:'current'
+    }catch{return 'current'}
+  })
+  const changed=React.useRef(false)
+  return h(Editor,{...props,key:slot,slot,keepOpen:changed.current,switchSlot:next=>{
+    changed.current=true
+    try{window.localStorage.setItem('dsh-desk-pet.slot',next)}catch{}
+    setSlot(next)
+  }})
+}
+
+function Editor({ t, busy, install, catalog=[], installed=[],slot,switchSlot,keepOpen }) {
+  const [source,setSource]=React.useState('')
+  const [copying,setCopying]=React.useState(false)
+  const [fps,setFps]=React.useState(8)
   const [effectEvent,setEffectEvent]=React.useState('celebrating')
   const available = storageAvailable()
   const [storage,setStorage] = React.useState(available ? 'loading' : 'temporary')
@@ -61,15 +80,15 @@ export function SkinMaker({ t, busy, install, catalog=[], installed=[] }) {
       setStatus('draft.error')
     }
     const timeout = window.setTimeout(temporary, 8000)
-    draftStore().then(saved=>{
+    draftStore(undefined,slot).then(saved=>{
       if (!alive) return
       window.clearTimeout(timeout)
       if (saved) {
         const restored = {}
-        for (const [key,{file,size,box}] of Object.entries(saved.art)) {
-          const url = URL.createObjectURL(file)
+        for (const [key,item] of Object.entries(saved.art)) {
+          const url = URL.createObjectURL(item.still||item.file)
           urls.current.add(url)
-          restored[key] = {file,size,url,box}
+          restored[key] = {...item,url}
         }
         baseline.current = { meta:saved.meta, draft:saved.draft, art:restored }
         setMeta(saved.meta)
@@ -87,12 +106,12 @@ export function SkinMaker({ t, busy, install, catalog=[], installed=[] }) {
     const initial = baseline.current
     if (initial && initial.meta === meta && initial.art === art && initial.draft === draft) return
     baseline.current = null
-    const items = Object.fromEntries(Object.entries(art).map(([key,{file,size,box}])=>[key,{file,size,box}]))
+    const items = Object.fromEntries(Object.entries(art).map(([key,item])=>[key,{...item,url:undefined}]))
     const empty = !Object.keys(items).length && !meta.id && !meta.en && !meta.zh &&
       !Object.keys(draft).length && !meta.persona && !meta.bindings && !meta.sequences && !meta.effects && meta.personality==='playful'
     let active = true
     setStatus('draft.saving')
-    draftStore(empty ? null : {meta,draft,art:items}).then(()=>{
+    draftStore(empty ? null : {meta,draft,art:items},slot).then(()=>{
       if (active) setStatus(empty ? '' : 'draft.saved')
     }).catch(()=>{if(active)setStatus('draft.error')})
     return ()=>{active=false}
@@ -109,7 +128,7 @@ export function SkinMaker({ t, busy, install, catalog=[], installed=[] }) {
   const base = art['idle-calm']?.box
   const warnings = Object.entries(art).filter(([,item])=>{
     const b=item.box
-    return b && (b.edge || b.height<=0 || base && (Math.abs(b.center-base.center)>13 ||
+    return b && (b.shift || b.edge || b.height<=0 || base && (Math.abs(b.center-base.center)>13 ||
       Math.abs(b.bottom-base.bottom)>13 || Math.abs(b.height-base.height)>base.height*.2))
   })
   const locked = busy || working || !ready
@@ -118,6 +137,7 @@ export function SkinMaker({ t, busy, install, catalog=[], installed=[] }) {
     URL.revokeObjectURL(copy[key].url)
     urls.current.delete(copy[key].url)
     delete copy[key]
+    if(key==='idle-calm')setMeta(prev=>({...prev,preview:undefined}))
     if (Object.values(meta.bindings || {}).includes(key)) {
       const bindings = Object.fromEntries(Object.entries(meta.bindings).filter(([,target])=>target!==key))
       setMeta(prev=>({...prev,bindings}))
@@ -125,37 +145,51 @@ export function SkinMaker({ t, busy, install, catalog=[], installed=[] }) {
     setArt(copy)
     setError('')
   }
-  async function choose(key, file) {
-    if (!file || locked) return
-    if (!/\.(png|gif|webp)$/i.test(file.name) || file.size > 4 * 1048576) return setError('skin.limits')
-    const total = Object.entries(art).reduce((sum, [id, item]) => id === key ? sum : sum + item.file.size, file.size)
-    if (total > 32 * 1048576) return setError('skin.limits')
-    setWorking(true)
-    const url = URL.createObjectURL(file)
+  const broken=Object.entries(meta.sequences||{}).filter(([,seq])=>
+    Object.values(seq).some(list=>Array.isArray(list)&&list.some(k=>!art[k])))
+  function repair(){
+    const sequences={}
+    for(const [event,seq] of Object.entries(meta.sequences||{})){
+      sequences[event]=Object.fromEntries(Object.entries(seq).map(([phase,list])=>
+        [phase,Array.isArray(list)?list.filter(k=>art[k]):list]))
+    }
+    setMeta({...meta,sequences})
+    setError('')
+  }
+  function view(item){
+    const url=URL.createObjectURL(item.still||item.file)
     urls.current.add(url)
+    return {...item,url}
+  }
+  async function copyExisting(){
+    const skin=installed.find(s=>s.id===source)
+    if(!skin||locked)return
+    setWorking(true)
+    try{
+      const data=await fromInstalled(skin,bounds)
+      clearDraft()
+      setMeta(data.meta)
+      setDraft(data.draft)
+      setArt(Object.fromEntries(Object.entries(data.art).map(([key,item])=>[key,view(item)])))
+      setCopying(false)
+    }catch{setError('maker.error')}finally{setWorking(false)}
+  }
+  async function choose(key, files) {
+    if (!files.length || locked) return
+    setWorking(true)
     try {
-      const img = new Image()
-      img.src = url
-      await img.decode()
-      const size = img.naturalWidth
-      if (!size || size !== img.naturalHeight || Object.entries(art).some(([id, item]) => id !== key && item.size !== size))
-        throw Error('size')
-      const box=bounds(img)
-      if(box && box.height<=0)throw Error('empty')
+      const item=await framesFrom(files,bounds)
+      if(Object.entries(art).some(([id,old])=>id!==key && old.size!==item.size))throw Error('maker.canvas')
+      if(item.clip)item.clip.fps=fps
       if (art[key]) {
         URL.revokeObjectURL(art[key].url)
         urls.current.delete(art[key].url)
       }
-      if (meta.bindings?.[key]) setMeta(prev=>({...prev,bindings:{...prev.bindings,[key]:''}}))
-      setArt({ ...art, [key]: { file, url, size,box } })
+      setMeta(prev=>({...prev,preview:key==='idle-calm'?undefined:prev.preview,bindings:{...prev.bindings,[key]:''}}))
+      setArt({...art,[key]:view(item)})
       setError('')
-    } catch {
-      URL.revokeObjectURL(url)
-      urls.current.delete(url)
-      setError('maker.canvas')
-    } finally {
-      setWorking(false)
-    }
+    }catch(err){setError(err.message==='skin.limits'?err.message:'maker.canvas')}
+    finally{setWorking(false)}
   }
   async function build(save) {
     if(taken)return setError('maker.taken')
@@ -168,7 +202,7 @@ export function SkinMaker({ t, busy, install, catalog=[], installed=[] }) {
         }
       }
       const files = Object.fromEntries(Object.entries(art).map(([key, item]) => [key, item.file]))
-      const zip = await makeSkinPack({ ...meta, files, speech:draft })
+      const zip = await makeSkinPack({ ...meta, files, art, speech:draft })
       if (save === 'submit') return setSubmission(zip)
       if (!save) return install(zip)
       const link = document.createElement('a')
@@ -182,14 +216,22 @@ export function SkinMaker({ t, busy, install, catalog=[], installed=[] }) {
       setWorking(false)
     }
   }
-  return h('details', { name:'dp-import',className: 'dp-maker' },
-    h('summary', null, t('maker.title')),
+  return h('details', { name:'dp-import',className: 'dp-maker',open:keepOpen||undefined },
+    h('summary', null, t('maker.title')+' · '+t('hub.slot')+' '+(slot==='current'?1:slot)),
+    h('div',{className:'dp-actions dp-community'},
+      available && h('select',{'aria-label':t('hub.slot'),'data-action':'draft-slot',value:slot,disabled:locked || status==='draft.saving'||status==='draft.error',onChange:e=>switchSlot(e.target.value)},
+        ['current','2','3','4','5'].map((s,i)=>h('option',{key:s,value:s},t('hub.slot')+' '+(i+1)))),
+      h('select',{value:source,disabled:locked,'data-action':'draft-source','aria-label':t('hub.copy'),onChange:e=>{setSource(e.target.value);setCopying(false)}},
+        h('option',{value:''},t('hub.copy')),installed.filter(s=>s.poses && !s.needsRepair).map(s=>h('option',{key:s.id,value:s.id},s.name?.[services.language()]||s.name?.zh||s.name?.en||s.id))),
+      source && h('button',{type:'button',disabled:locked,'data-action':'draft-import',onClick:()=>copying?copyExisting():setCopying(true)},t(copying?'v.confirm':'hub.copy'))),
+    copying && h('p',{role:'alert',className:'dp-warning'},t('hub.overwrite')),
     h('p', { className: 'dp-note' }, t('maker.hint')),
     h('div',{className:'dp-head'},
       h('span',{className:'dp-note',role:'status'},status && t(status)),
       h('button',{type:'button',disabled:locked,'data-action':'clear-draft',onClick:()=>reset ? clearDraft() : setReset(true)},
         t(reset?'draft.sure':'draft.clear')),
       reset && h('button',{type:'button',onClick:()=>setReset(false)},t('sub.cancel'))),
+    h('h4',null,t('hub.basic')),
     (taken || invalidId) && h('span',{role:'alert',className:'dp-note dp-invalid'},t(taken?'maker.taken':'v.idFormat')),
     h('div', { className: 'dp-maker-meta' },
       ['id','zh','en'].map(key => h('label', { key }, key === 'id' ? 'ID' : t('maker.' + key),
@@ -198,6 +240,10 @@ export function SkinMaker({ t, busy, install, catalog=[], installed=[] }) {
       h('label', null, t('profile.title'), h('select', { value: meta.personality, disabled: locked,
         onChange: e => setMeta({ ...meta, personality: e.target.value }) },
         ['playful','focused','quiet'].map(value => h('option', { key: value, value }, t('profile.' + value)))))),
+    h('h4',null,t('hub.assets')),
+    h('p',{className:'dp-note'},t('hub.frames')),
+    h('label',{className:'dp-head'},t('hub.rate')+' · '+fps+' fps',
+      h('input',{type:'range',min:1,max:24,value:fps,onChange:e=>setFps(Number(e.target.value))})),
     h('div', { className: 'dp-maker-grid' }, poseKeys.map(key => {
       const title = t('pose.' + key)
       const source = [meta.bindings?.[key], key, actions[key].fallback, 'idle-calm'].find(k=>art[k])
@@ -211,14 +257,20 @@ export function SkinMaker({ t, busy, install, catalog=[], installed=[] }) {
             h('span', { style: { lineHeight: '60px', fontSize: 21 } }, '+'),
           title + (key === 'idle-calm' ? ' *' : ''),
           h('small',{className:'dp-note'},reuse || '\u00a0')),
-        h('input', { type: 'file', hidden: true, accept: '.png,.webp,.gif', onChange: e => {
-          choose(key, e.target.files?.[0])
+        h('input', { type: 'file', hidden: true, multiple:true, accept: '.png,.webp,.gif', onChange: e => {
+          choose(key, Array.from(e.target.files||[]).sort((a,b)=>a.name.localeCompare(b.name,'en',{numeric:true})))
           e.target.value = ''
         } }),
         art[key] && h('button', { type: 'button', disabled: locked, 'aria-label': t('maker.clear') + ' · ' + title,
           onClick: () => remove(key) }, '×'))
     })),
+    Object.entries(art).filter(([,item])=>item.clip).map(([key,item])=>h('label',{className:'dp-head',key},
+      t('pose.'+key)+' · '+item.clip.frames+' × '+item.clip.fps+' fps',
+      h('input',{type:'range',min:1,max:24,value:item.clip.fps,disabled:locked,onChange:e=>setArt({...art,[key]:{...item,clip:{...item.clip,fps:Number(e.target.value)}}})}))),
+    broken.length>0 && h('div',{className:'dp-warning'},t('maker.missingFrame')+' '+broken.map(([event])=>t('pose.'+event)).join(', '),
+      h('button',{type:'button','data-action':'repair-timeline',onClick:repair},t('hub.repair'))),
     warnings.length>0 && h('p',{role:'status'},t('v.warn')+' · '+warnings.map(([key])=>t('pose.'+key)).join(', ')),
+    h('h4',null,t('hub.actions')),
     h('details',{name:'dp-making',className:'dp-bindings'},h('summary',null,t('bind.title')),
       h('p',{className:'dp-note'},t('bind.hint')),
       h('div',{className:'dp-maker-meta'},poseKeys.map(key=>h('label',{key},t('pose.'+key),
@@ -247,11 +299,14 @@ export function SkinMaker({ t, busy, install, catalog=[], installed=[] }) {
           h('img',{width:104,height:104,alt:'',src:(art[meta.bindings?.[effectEvent]]||art[effectEvent]||art[actions[effectEvent]?.fallback]||art['idle-calm'])?.url}),
           h(WorkingFx,{effect,pose:effectEvent,level:actions[effectEvent].level})))),
     ready && h(Timeline,{meta,setMeta,art,t}),
+    h('h4',null,t('hub.voice')),
     h('details',{name:'dp-making',className:'dp-lines'},h('summary',null,t('role.public')),
       h('p',{className:'dp-note'},t('role.author')),
       h('textarea',{className:'dp-prompt','data-action':'maker-persona','aria-label':t('role.public'),rows:5,
         disabled:locked,value:meta.persona||'',onChange:e=>setMeta({...meta,persona:e.target.value})})),
     ready && h(LineEditor,{skin:{id:'',motion:{personality:meta.personality}},name:meta.zh || meta.en || meta.id || t('maker.title'),draft,onEdit:setDraft,t}),
+    h('h4',null,t('hub.finish')),
+    !art['idle-calm'] && h('p',{className:'dp-note'},t('maker.need')),
     h('div', { className: 'dp-actions' },
       h('button',{type:'button',disabled:locked || taken || invalidId,'data-action':'maker-submit',onClick:()=>build('submit')},t('sub.open')),
       h('span', null, t('maker.count',{count:Object.keys(art).length})),

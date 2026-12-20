@@ -52,7 +52,7 @@ export function limitLines(text) {
 
 // An explicit selection is a literal drawing, never another event or binding.
 export function localPose(settings, skin, event) {
-  if (!skin || settings.defaultActions[skin.id]) return null
+  if (!skin || (settings.defaultActions[skin.id] === true)) return null
   const pose = settings.poseOverrides[skin.id]?.[event]
   return pose && (skin.kind === 'slime' || skin.poses?.[pose]?.body) ? pose : null
 }

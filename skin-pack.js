@@ -51,30 +51,46 @@ export function validNewSkinId(id) {
     !/^(whale|whale-hoodie|slime|previews|catalog-previews|con|prn|aux|nul|com\d|lpt\d)$/.test(id)
 }
 
-export async function makeSkinPack({ id, zh, en, personality, files, speech, persona, bindings, sequences, effects }) {
+export async function makeSkinPack({ id, zh, en, personality, files, speech, persona, bindings, sequences, effects, art={}, motion={}, overhang, preview }) {
   if (!validNewSkinId(id)) throw Error('skin.badId')
   if (!files['idle-calm']) throw Error('maker.need')
   const poses = {}
   const entries = []
   let total = 0
-  for (const key of poseKeys) {
-    const file = files[key]
-    if (!file) continue
-    const ext = file.name.match(/\.(png|webp|gif)$/i)?.[1].toLowerCase()
-    total += file.size
-    if (!ext || file.size > 4 * 1048576 || total > 32 * 1048576) throw Error('skin.limits')
-    const path = key + '.' + ext
-    poses[key] = { body: path }
-    const bytes = new Uint8Array(await file.arrayBuffer())
-    if (!matchesArtwork(path, bytes)) throw Error('maker.format')
-    entries.push([path, bytes])
+  const strips={}
+  const paths=new Map()
+  async function add(file,stem) {
+    if(art && Object.keys(art).length && paths.has(file))return paths.get(file)
+    const ext=file.name.match(/\.(png|webp|gif)$/i)?.[1].toLowerCase()
+    total+=file.size
+    if(!ext || file.size>4*1048576 || total>32*1048576)throw Error('skin.limits')
+    const path=stem+'.'+ext
+    const bytes=new Uint8Array(await file.arrayBuffer())
+    if(!matchesArtwork(path,bytes))throw Error('maker.format')
+    paths.set(file,path)
+    entries.push([path,bytes])
+    return path
   }
-  for (const key of required) poses[key] ??= poses['idle-calm']
+  for(const key of poseKeys){
+    if(!files[key])continue
+    poses[key]={body:await add(files[key],key)}
+    const item=art[key]
+    if(item?.clip)strips[key]=item.clip
+    for(const [layer,file] of Object.entries(item?.layers||{})){
+      if(!/^[a-zA-Z0-9_-]+$/.test(layer)||layer==='body')throw Error('maker.format')
+      poses[key][layer]=await add(file,key+'-'+layer)
+    }
+  }
+  for(const key of required)if(!poses[key]){
+    poses[key]=poses['idle-calm']
+    if(strips['idle-calm'])strips[key]=strips['idle-calm']
+  }
+  const cover=preview || art['idle-calm']?.still
   const name = { zh: zh.trim() || en.trim() || id, en: en.trim() || zh.trim() || id }
-  const manifest = { id, name, version: '1.0.0', renderer: 'layers', preview: poses['idle-calm'].body,
-    minPluginVersion:normalizeMotion({effects}).effects?'2.1.0':normalizeMotion({sequences}).sequences?'2.0.0':'1.5.0',
+  const manifest = { id, name, version: '1.0.0', renderer: 'layers', overhang, preview: cover?await add(cover,'preview'):poses['idle-calm'].body,
+    minPluginVersion:Object.keys(strips).length?'2.1.0':normalizeMotion({effects}).effects?'2.1.0':normalizeMotion({sequences}).sequences?'2.0.0':'1.5.0',
     persona:publicPersona(persona),
-    motion: normalizeMotion({personality,sequences,effects,bindings:Object.fromEntries(Object.entries(bindings||{}).filter(([,target])=>Object.hasOwn(files,target) && !!files[target]))}), speech: normalizeSpeech(speech), poses }
+    motion: normalizeMotion({...motion,strips,personality,sequences,effects,bindings:Object.fromEntries(Object.entries(bindings||{}).filter(([,target])=>Object.hasOwn(files,target) && !!files[target]))}), speech: normalizeSpeech(speech), poses }
   const json = new TextEncoder().encode(JSON.stringify(manifest, null, 2))
   if (json.length>65536) throw Error('maker.manifestSize')
   entries.unshift(['manifest.json',json])

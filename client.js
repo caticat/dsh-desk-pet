@@ -369,7 +369,7 @@ var deskPet = (() => {
     return text.replace(/\r\n?/g, "\n").split("\n", 5).map((line) => line.replace(/[\p{Cc}\p{Cs}\p{Zl}\p{Zp}]/gu, "").slice(0, 32).replace(/[\uD800-\uDBFF]$/, "")).join("\n");
   }
   function localPose(settings, skin, event) {
-    if (!skin || settings.defaultActions[skin.id]) return null;
+    if (!skin || settings.defaultActions[skin.id] === true) return null;
     const pose = settings.poseOverrides[skin.id]?.[event];
     return pose && (skin.kind === "slime" || skin.poses?.[pose]?.body) ? pose : null;
   }
@@ -668,7 +668,7 @@ var deskPet = (() => {
     var meta = skinMeta(id);
     var poses = meta && meta.poses;
     if (!poses) return null;
-    return poses[resolvePose(meta, pose, literal || store.get().settings.defaultActions?.[id])] || null;
+    return poses[resolvePose(meta, pose, literal || store.get().settings.defaultActions?.[id] === true)] || null;
   }
   function mountPath(url) {
     if (typeof url !== "string" || !url.length) return url || null;
@@ -735,10 +735,14 @@ var deskPet = (() => {
     }).then(function(data) {
       if (request !== skinRequest) return;
       if (!data || !Array.isArray(data.skins)) throw new Error("malformed skin list");
+      const previous = new Map(skinState.list.map((item) => [item.id, item]));
       var list = [];
       for (var i = 0; i < data.skins.length; i++) {
         var normalized = normalizeSkinEntry(data.skins[i]);
-        if (normalized) list.push(normalized);
+        if (normalized) {
+          const old = previous.get(normalized.id);
+          list.push(old && JSON.stringify(old) === JSON.stringify(normalized) ? old : normalized);
+        }
       }
       if (!list.length) throw new Error("Empty skin list");
       putSkins({
@@ -763,6 +767,16 @@ var deskPet = (() => {
       putSkins({ refreshing: false, loaded: true, error: String(error && error.message || error) });
     });
   }
+  async function reconcileSkin(entry) {
+    const item = normalizeSkinEntry(entry);
+    if (item && item.poses) {
+      const old = skinMeta(item.id);
+      const list = skinState.list.filter((s) => s.id !== item.id);
+      if (old) item.backupVersion = entry.backupVersion || (old.version !== item.version ? old.version : old.backupVersion);
+      putSkins({ list: [...list, item], catalog: skinState.catalog.map((row) => row.id === item.id ? { ...row, installed: true, update: item.fromStore && row.version !== item.version, repair: false } : row) });
+    }
+    await loadSkins();
+  }
   function downloadSkin(id, activate) {
     var previous = store.get().settings.skin;
     if (typeof window.fetch !== "function") return Promise.reject(new Error("unsupported"));
@@ -786,12 +800,9 @@ var deskPet = (() => {
         if (!resp.ok) throw new Error(data && data.error || "HTTP " + resp.status);
         return data;
       });
-    }).then(function() {
-      return loadSkins();
-    }).then(function() {
+    }).then((data) => reconcileSkin(data.skin)).then(function() {
       putSkins({ busy: null });
-      if (skinState.error || !skinMeta(id)) throw new Error(skinState.error || "Missing skin");
-      if (activate && store.get().settings.skin === previous) writeSettings({ skin: id });
+      if (skinMeta(id) && activate && store.get().settings.skin === previous) writeSettings({ skin: id });
     }).catch(function(error) {
       putSkins({ busy: null, retry: error.message === "Cancelled" ? null : { id, activate, previous } });
       throw error;
@@ -811,8 +822,7 @@ var deskPet = (() => {
       });
       const data = await response.json();
       if (!response.ok) throw Error(data.error);
-      await loadSkins();
-      if (skinState.error || !skinMeta(data.skin.id)) throw Error("Missing skin");
+      await reconcileSkin(data.skin);
       if (action === "copy" && previous === store.get().settings.skin) writeSettings({ skin: data.skin.id });
     } finally {
       putSkins({ busy: null });
@@ -887,8 +897,7 @@ var deskPet = (() => {
       var resp = await window.fetch(routeBase() + "/skins/import" + (replace ? "?replace=" + encodeURIComponent(replace) : ""), { method: "POST", headers, body });
       var result = await resp.json();
       if (!resp.ok || !result.skin) throw new Error(result.error || "HTTP " + resp.status);
-      await loadSkins();
-      if (skinState.error || !skinMeta(result.skin.id)) throw new Error(skinState.error || "Missing skin");
+      await reconcileSkin(result.skin);
       return result.skin.id;
     } finally {
       putSkins({ busy: null });
@@ -1254,6 +1263,7 @@ var deskPet = (() => {
     const [choice, setChoice] = React.useState(null);
     const [info, setInfo] = React.useState(null);
     const [status2, setStatus] = React.useState("");
+    const [diagnosis, setDiagnosis] = React.useState("");
     const [summary, setSummary] = React.useState(null);
     React.useEffect(() => {
       let active = true;
@@ -1282,6 +1292,7 @@ var deskPet = (() => {
       setChoice(next);
     }
     async function change(next, op) {
+      setDiagnosis("");
       const token = ++generation.current;
       setStatus("model.loading");
       if (!op) setInfo(null);
@@ -1361,6 +1372,18 @@ var deskPet = (() => {
         }, t("model.save")),
         dirty && catalog && h("button", { type: "button", "data-action": "model-discard", disabled: busy, onClick: () => change(catalog.selected || null) }, t("model.discard")),
         h("button", { type: "button", "data-action": "model-refresh", disabled: busy, onClick: () => change(null, "list") }, t("model.refresh")),
+        h("button", { type: "button", "data-action": "check-effective", disabled: busy || diagnosis === "model.loading", onClick: async () => {
+          setDiagnosis("model.loading");
+          try {
+            const data = await request("status");
+            setSummary(data);
+            setCatalog((old) => old && { ...old, current: data.current, selected: data.selected });
+            setDiagnosis(!sessionId ? "model.inactive" : !data.linked ? "hub.unlinked" : !data.current ? "model.inactive" : data.selected && (idOf(data.current) !== idOf(data.selected) || data.selected.reasoningEffort && data.selected.reasoningEffort !== data.current.reasoningEffort) ? "hub.mismatch" : "hub.synced");
+          } catch {
+            setDiagnosis("model.failed");
+          }
+        } }, t("hub.check")),
+        diagnosis && h("span", { className: "dp-note", role: "status" }, t(diagnosis)),
         message && h("span", { className: "dp-note", role: "status" }, t(message))
       )
     );
@@ -1399,7 +1422,15 @@ var deskPet = (() => {
   function deletePet(skin, clear, remove) {
     pending.delete(skin);
     return serialized(async () => {
-      await remove(skin, clear);
+      const key = roleKey(skin);
+      const saved = clear && window.localStorage.getItem(key);
+      if (clear) window.localStorage.removeItem(key);
+      try {
+        await remove(skin, clear);
+      } catch (error) {
+        if (saved !== null && clear) window.localStorage.setItem(key, saved);
+        throw error;
+      }
       drafts2.delete(skin);
       clearModelDraft(skin);
       forgetChat(skin);
@@ -1407,7 +1438,7 @@ var deskPet = (() => {
     });
   }
   function clearLocal(skin, removeFavorite = false) {
-    window.localStorage.removeItem(roleKey(skin));
+    if (!removeFavorite) window.localStorage.removeItem(roleKey(skin));
     drafts2.delete(skin);
     clearModelDraft(skin);
     const settings = store.get().settings;
@@ -1533,6 +1564,59 @@ var deskPet = (() => {
       markSync(skin, chat.id, true);
       throw error;
     }
+  }
+  async function modelPreference(skin, op, choice) {
+    const response = await window.fetch(routeBase() + "/pet-models", {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-dsh-desk-pet": "models" },
+      body: JSON.stringify({ op, skin, choice, sessionId: readLinks().get(skin)?.id })
+    });
+    if (!response.ok) throw Error(skin);
+    return response.json();
+  }
+  async function checkCompanion(id) {
+    const link2 = readLinks().get(id);
+    const row = services.sessions?.list?.getSnapshot?.()?.byId?.[link2?.id];
+    const { selected, current, linked } = await modelPreference(id, "status");
+    const model = current || selected;
+    return {
+      chat: !link2?.id ? "chat.none" : !linked || row?.archived || row?.deleted ? "hub.unlinked" : row?.unavailable ? "chat.retry" : link2.needsSync ? "chat.pending" : "chat.ready",
+      model: model && [model.provider, model.model, model.reasoningEffort].filter(Boolean).join(" / "),
+      mismatch: !!selected && linked && (selected.model !== current?.model || selected.provider !== current?.provider || selected.reasoningEffort && selected.reasoningEffort !== current?.reasoningEffort)
+    };
+  }
+  function exportPrivate(list) {
+    return serialized(async () => {
+      const entries = [];
+      for (const { id } of list) {
+        const role = JSON.parse(window.localStorage.getItem(roleKey(id)) || "null");
+        const { selected } = await modelPreference(id, "status");
+        if (role || selected) entries.push({ id, role: role && { name: role.name, address: role.address, prompt: role.prompt }, model: selected || null });
+      }
+      return entries;
+    });
+  }
+  function importPrivate(entries) {
+    return serialized(async () => {
+      const failed = [];
+      for (const { id, role, model } of entries) {
+        try {
+          if (role) {
+            window.localStorage.setItem(roleKey(id), JSON.stringify(role));
+            drafts2.delete(id);
+            const chat = readLinks().get(id);
+            if (chat?.id) await syncLinked(id, chat, role);
+          }
+          if (model) {
+            await modelPreference(id, "save", model);
+            clearModelDraft(id);
+          }
+        } catch {
+          failed.push(id);
+        }
+      }
+      return failed;
+    });
   }
   function Persona({ skin, t, manage, link: link2 }) {
     const [draft, setDraft] = React.useState(() => drafts2.get(skin) || readRole(skin, t));
@@ -1931,7 +2015,7 @@ var deskPet = (() => {
     const previous = React.useRef(null);
     const dayCycle = store.get().settings.dayCycle;
     const profile = personality(skin);
-    const standard = store.get().settings.defaultActions?.[skin?.id];
+    const standard = store.get().settings.defaultActions?.[skin?.id] === true;
     React.useEffect(() => {
       setActivity(null);
       if (!enabled || !skin || !window.setTimeout) return;
@@ -2615,7 +2699,7 @@ var deskPet = (() => {
     const { settings, sessionId } = snapshot;
     const pat = pose === "petted" ? snapshot.reaction : null;
     const selected = localPose(settings, skin, pose);
-    const active = !selected && enabled && settings.routines && !settings.defaultActions[skin?.id];
+    const active = !selected && enabled && settings.routines && settings.defaultActions[skin?.id] !== true;
     React.useEffect(() => {
       const old = prior.current;
       prior.current = null;
@@ -2787,35 +2871,52 @@ var deskPet = (() => {
   function validNewSkinId(id) {
     return typeof id === "string" && /^[a-z0-9][a-z0-9_-]{0,47}$/.test(id) && !/^(whale|whale-hoodie|slime|previews|catalog-previews|con|prn|aux|nul|com\d|lpt\d)$/.test(id);
   }
-  async function makeSkinPack({ id, zh, en, personality: personality2, files, speech, persona, bindings, sequences, effects }) {
+  async function makeSkinPack({ id, zh, en, personality: personality2, files, speech, persona, bindings, sequences, effects, art = {}, motion = {}, overhang, preview }) {
     if (!validNewSkinId(id)) throw Error("skin.badId");
     if (!files["idle-calm"]) throw Error("maker.need");
     const poses = {};
     const entries = [];
     let total = 0;
-    for (const key of poseKeys) {
-      const file = files[key];
-      if (!file) continue;
+    const strips = {};
+    const paths = /* @__PURE__ */ new Map();
+    async function add(file, stem) {
+      if (art && Object.keys(art).length && paths.has(file)) return paths.get(file);
       const ext = file.name.match(/\.(png|webp|gif)$/i)?.[1].toLowerCase();
       total += file.size;
       if (!ext || file.size > 4 * 1048576 || total > 32 * 1048576) throw Error("skin.limits");
-      const path = key + "." + ext;
-      poses[key] = { body: path };
+      const path = stem + "." + ext;
       const bytes = new Uint8Array(await file.arrayBuffer());
       if (!matchesArtwork(path, bytes)) throw Error("maker.format");
+      paths.set(file, path);
       entries.push([path, bytes]);
+      return path;
     }
-    for (const key of required) poses[key] ?? (poses[key] = poses["idle-calm"]);
+    for (const key of poseKeys) {
+      if (!files[key]) continue;
+      poses[key] = { body: await add(files[key], key) };
+      const item = art[key];
+      if (item?.clip) strips[key] = item.clip;
+      for (const [layer, file] of Object.entries(item?.layers || {})) {
+        if (!/^[a-zA-Z0-9_-]+$/.test(layer) || layer === "body") throw Error("maker.format");
+        poses[key][layer] = await add(file, key + "-" + layer);
+      }
+    }
+    for (const key of required) if (!poses[key]) {
+      poses[key] = poses["idle-calm"];
+      if (strips["idle-calm"]) strips[key] = strips["idle-calm"];
+    }
+    const cover = preview || art["idle-calm"]?.still;
     const name = { zh: zh.trim() || en.trim() || id, en: en.trim() || zh.trim() || id };
     const manifest = {
       id,
       name,
       version: "1.0.0",
       renderer: "layers",
-      preview: poses["idle-calm"].body,
-      minPluginVersion: normalizeMotion({ effects }).effects ? "2.1.0" : normalizeMotion({ sequences }).sequences ? "2.0.0" : "1.5.0",
+      overhang,
+      preview: cover ? await add(cover, "preview") : poses["idle-calm"].body,
+      minPluginVersion: Object.keys(strips).length ? "2.1.0" : normalizeMotion({ effects }).effects ? "2.1.0" : normalizeMotion({ sequences }).sequences ? "2.0.0" : "1.5.0",
       persona: publicPersona(persona),
-      motion: normalizeMotion({ personality: personality2, sequences, effects, bindings: Object.fromEntries(Object.entries(bindings || {}).filter(([, target]) => Object.hasOwn(files, target) && !!files[target])) }),
+      motion: normalizeMotion({ ...motion, strips, personality: personality2, sequences, effects, bindings: Object.fromEntries(Object.entries(bindings || {}).filter(([, target]) => Object.hasOwn(files, target) && !!files[target])) }),
       speech: normalizeSpeech(speech),
       poses
     };
@@ -2888,32 +2989,84 @@ var deskPet = (() => {
       )
     );
   }
-  function Maintenance({ t, skinText: skinText2 }) {
+  function Maintenance({ t, skinText: skinText2, openInstalled }) {
     const snap = useSnapshot(), skins = useSkins();
     const readVersion = React.useRef(0);
     const [restore, setRestore] = React.useState(null);
     const [msg, setMsg] = React.useState("");
     const skin = skinMeta(snap.settings.skin);
-    function save2() {
-      const a = document.createElement("a");
-      a.href = URL.createObjectURL(new Blob([JSON.stringify({ plugin: "dsh-desk-pet", schema: 2, settings: snap.settings }, null, 2)], { type: "application/json" }));
-      a.download = "desk-pet-settings.json";
-      a.click();
-      window.setTimeout(() => URL.revokeObjectURL(a.href), 3e4);
+    const [health, setHealth] = React.useState(null);
+    const report = health?.id === snap.settings.skin ? health : null;
+    async function inspect() {
+      const id = snap.settings.skin;
+      setHealth({ id, chat: "model.loading" });
+      try {
+        setHealth({ id, ...await checkCompanion(id) });
+      } catch {
+        setHealth({ id, chat: "model.failed" });
+      }
+    }
+    const [privateData, setPrivate] = React.useState([]);
+    const [include, setInclude] = React.useState(false);
+    const [working, setWorking] = React.useState(false);
+    async function save2(full = false) {
+      setWorking(true);
+      setMsg("");
+      try {
+        const personal = full ? await exportPrivate(skins.list) : void 0;
+        const a = document.createElement("a");
+        const blob = new Blob([JSON.stringify({ plugin: "dsh-desk-pet", schema: 2, settings: snap.settings, personal }, null, 2)], { type: "application/json" });
+        if (blob.size > 32 * 1048576) throw Error();
+        a.href = URL.createObjectURL(blob);
+        a.download = full ? "companion-private.json" : "desk-pet-settings.json";
+        a.click();
+        window.setTimeout(() => URL.revokeObjectURL(a.href), 3e4);
+      } catch {
+        setMsg("hub.backupFailed");
+      } finally {
+        setWorking(false);
+      }
+    }
+    function applyBackup() {
+      const finish = (failed) => {
+        const ok = writeSettings({ ...restore, skin: target });
+        setRestore(null);
+        setMsg(failed.length ? { failed } : ok ? "v.done" : "");
+        setWorking(false);
+      };
+      if (!include) return finish([]);
+      setWorking(true);
+      return importPrivate(privateData).then(finish, () => {
+        setWorking(false);
+        setMsg("hub.backupFailed");
+      });
     }
     async function load(e) {
       const request = ++readVersion.current;
       const file = e.target.files[0];
       e.target.value = "";
       setRestore(null);
+      setInclude(false);
+      setPrivate([]);
       setMsg("");
       if (!file) return;
       try {
-        if (file.size > 4 * 1048576) throw Error();
+        if (file.size > 32 * 1048576) throw Error();
         const data = JSON.parse(await file.text());
         if (data.plugin !== "dsh-desk-pet" || ![1, 2].includes(data.schema) || typeof data.settings?.skin !== "string" || !/^[a-z0-9][a-z0-9_-]{0,47}$/.test(data.settings.skin) || !Number.isFinite(data.settings.size)) throw Error();
         const settings = readSettings(JSON.stringify(data.settings));
-        if (request === readVersion.current) setRestore(settings);
+        const rows = data.personal ?? [];
+        if (!Array.isArray(rows) || new Set(rows.map((row) => row.id)).size !== rows.length) throw Error();
+        const entries = rows.map(({ id, role, model }) => {
+          if (typeof id !== "string" || !/^[a-z0-9][a-z0-9_-]{0,47}$/.test(id)) throw Error();
+          if (role && (!["name", "address", "prompt"].every((key) => typeof role[key] === "string") || !role.name.trim())) throw Error();
+          if (model && (!["provider", "model"].every((key) => typeof model[key] === "string") || model.reasoningEffort != null && typeof model.reasoningEffort !== "string")) throw Error();
+          return { id, role: role && { name: role.name, address: role.address, prompt: role.prompt }, model: model && { provider: model.provider, model: model.model, reasoningEffort: model.reasoningEffort } };
+        });
+        if (request === readVersion.current) {
+          setPrivate(entries);
+          setRestore(settings);
+        }
       } catch {
         if (request === readVersion.current) setMsg("v.badBackup");
       }
@@ -2928,32 +3081,51 @@ var deskPet = (() => {
       h(
         "div",
         { className: "dp-actions" },
-        button(t("v.backup"), save2),
-        h("input", { type: "file", hidden: true, accept: ".json", "data-action": "settings-file", onChange: load }),
-        button(t("v.restore"), (e) => e.currentTarget.previousElementSibling.click(), { "data-action": "choose-backup" })
+        button(t("v.backup"), () => save2(), { disabled: working }),
+        button(t("hub.private"), () => save2(true), { disabled: working || !skins.loaded || !!skins.error || !!skins.busy || skins.refreshing, "data-action": "private-export" }),
+        h("input", { type: "file", hidden: true, accept: ".json", disabled: working, "data-action": "settings-file", onChange: load }),
+        button(t("v.restore"), (e) => e.currentTarget.previousElementSibling.click(), { disabled: working, "data-action": "choose-backup" })
       ),
+      h("span", { className: "dp-note" }, t("hub.privateHint")),
       restore && h(
         "div",
         { className: "dp-actions dp-restore" },
         missing && h("span", { role: "alert", "data-action": "missing-backup-companion" }, t("prefs.backupMissing", { id: restore.skin })),
         h("div", { className: "dp-note" }, t("prefs.backupPreview", { name: skinText2(skinMeta(target)?.name) || target, size: restore.size })),
-        button(t("prefs.backupConfirm"), () => {
-          const ok = writeSettings({ ...restore, skin: target });
-          setRestore(null);
-          setMsg(ok ? "v.done" : "");
-        }, { "data-action": "restore-settings" }),
-        button(t("skin.cancel"), () => setRestore(null))
+        privateData.length > 0 && h(
+          "details",
+          { style: { width: "100%" } },
+          h("summary", null, t("hub.review")),
+          privateData.map(({ id, role, model }) => h("pre", { key: id, className: "dp-prompt" }, [id, role?.name, role?.address, role?.prompt, model?.provider, model?.model, model?.reasoningEffort].filter(Boolean).join("\n"))),
+          h("label", { className: "dp-toggle" }, t("hub.trust"), h("input", { type: "checkbox", role: "switch", checked: include, disabled: working, "data-action": "include-private", onChange: (e) => setInclude(e.target.checked) }))
+        ),
+        button(t(include ? "hub.apply" : "prefs.backupConfirm"), applyBackup, { disabled: working, "data-action": "restore-settings" }),
+        button(t("skin.cancel"), () => setRestore(null), { disabled: working })
       ),
-      msg && h("p", { role: "status" }, t(msg)),
+      msg && h("p", { role: "status" }, msg.failed ? t("hub.partial") + " " + msg.failed.join(", ") : t(msg)),
       h("h4", null, t("v.diagnostics")),
-      h("div", { className: "dp-note" }, t("meta.title") + " 2.1.0 · " + t("prefs.diagnostic", {
+      h("div", { className: "dp-note" }, t("meta.title") + " 2.5.0 · " + t("prefs.diagnostic", {
         name: skinText2(skin?.name) || snap.settings.skin,
         version: skin?.version || "—",
         count: skin?.kind === "slime" ? "SVG" : t("preview.coverage", { n: Object.keys(skin?.poses || {}).length, total: poseKeys.length }),
         state: t("pose." + activityPose(snap.level || "calm", snap.activity || "idle", snap.running))
       })),
       h("div", { className: "dp-note" }, t("skin.store") + " · " + (skins.offline || skins.error ? t("skin.cached") : t("prefs.catalogCount", { n: skins.catalog.length })) + " · " + t("notify.label") + " · " + (!snap.settings.notifyOnComplete ? t("prefs.notifyOff") : snap.notifyError || t(snap.notifyOffline ? "notify.offline" : permission.label))),
-      skin?.needsRepair && h("p", null, t("skin.damaged"))
+      skin?.needsRepair && h("p", { className: "dp-warning" }, t("skin.damaged")),
+      report && h(
+        "div",
+        { className: "dp-note", role: "status" },
+        t(report.chat),
+        report.model && " · " + report.model,
+        report.mismatch && h("p", null, t("hub.mismatch"))
+      ),
+      h(
+        "div",
+        { className: "dp-actions" },
+        button(t("hub.check"), inspect, { "data-action": "diagnose", disabled: report?.chat === "model.loading" }),
+        (skins.offline || skins.error) && button(t("skin.refresh"), () => loadSkins("?refresh=1"), { disabled: skins.refreshing || !!skins.busy }),
+        (report || skin?.needsRepair) && button(t("hub.manage"), openInstalled)
+      )
     );
   }
   function useVisibility(snapshot) {
@@ -3062,6 +3234,16 @@ var deskPet = (() => {
   width:100%; max-width:680px; container-type:inline-size; padding:2px 2px 24px;
   display:grid; grid-template-columns:minmax(0,1fr); gap:18px;
 }
+.dpet-settings .dp-maker {min-width:0;overflow-wrap:anywhere}
+.dpet-settings .dp-maker :is(input,select,textarea) {max-width:100%;min-width:0}
+.dpet-settings .dp-maker .dp-maker-meta label {min-width:0}
+.dpet-settings .dp-maker h4 {margin:18px 0 9px;padding-top:12px;border-top:1px solid var(--rule);font-size:13px;color:var(--accent)}
+.dpet-settings .dp-maker .dp-community select {max-width:100%;min-width:0}
+.dpet-settings .dp-compact .dp-card img,.dpet-settings .dp-compact .dp-card>svg {height:50px!important;max-width:100%}
+.dpet-settings .dp-compact .dp-card {padding-block:6px}
+.dpet-settings .dp-search input[type=search] {background:var(--surface);color:inherit;border:1px solid var(--rule);border-radius:8px;min-width:0;padding:6px 9px;flex:1 1 140px}
+.dpet-settings .dp-search select {font:inherit;font-size:12px;background:var(--surface);color:inherit;border:1px solid var(--rule);border-radius:8px}
+.dpet-settings .dp-search [aria-pressed=true] {background:var(--tint);color:var(--accent);border-color:var(--accent)}
 .dpet-settings .dp-maker {padding:12px;border:1px solid var(--rule);border-radius:12px;font-size:13px}
 .dpet-settings .dp-thresholds summary,.dpet-settings .dp-maker summary {cursor:pointer;color:var(--accent);font-weight:600}
 .dpet-settings .dp-maker-meta,.dpet-settings .dp-maker-grid {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
@@ -5197,6 +5379,94 @@ var deskPet = (() => {
     );
   }
 
+  // src/client/frames.js
+  function png(canvas) {
+    return new Promise((resolve, reject) => canvas.toBlob((blob) => blob ? resolve(new File([blob], "frames.png", { type: "image/png" })) : reject(Error("maker.canvas")), "image/png"));
+  }
+  async function framesFrom(files, bounds2) {
+    if (!files.length || files.length > 32) throw Error("maker.canvas");
+    const canvas = document.createElement("canvas");
+    let size, count, first, still, shift = false;
+    for (const [i, file2] of files.entries()) {
+      if (!/\.(png|gif|webp)$/i.test(file2.name) || file2.size > 4194304) throw Error("skin.limits");
+      const url = URL.createObjectURL(file2);
+      try {
+        const img = new Image();
+        img.src = url;
+        await img.decode();
+        const n = img.naturalWidth / img.naturalHeight;
+        if (!Number.isInteger(n) || n < 1 || n > 32 || files.length > 1 && n !== 1 || i && img.naturalHeight !== size) throw Error("maker.canvas");
+        size = img.naturalHeight;
+        count = Math.max(n, files.length);
+        if (count === 1) {
+          const box = bounds2(img);
+          if (box?.height <= 0) throw Error("maker.canvas");
+          return { file: file2, size, box };
+        }
+        if (count * size > 32767 || count * size * size > 32e6) throw Error("skin.limits");
+        if (!i) {
+          canvas.width = size * count;
+          canvas.height = size;
+        }
+        const frame = document.createElement("canvas");
+        frame.width = frame.height = size;
+        for (let j = 0; j < n; j++) {
+          const ctx = frame.getContext("2d");
+          ctx.clearRect(0, 0, size, size);
+          ctx.drawImage(img, j * size, 0, size, size, 0, 0, size, size);
+          const box = bounds2(frame);
+          if (!box || box.height <= 0) throw Error("maker.canvas");
+          if (!first) {
+            first = box;
+            still = await png(frame);
+          }
+          if (box.edge || Math.abs(box.bottom - first.bottom) > 13 || Math.abs(box.center - first.center) > 13 || Math.abs(box.height - first.height) > first.height * 0.2) shift = true;
+          canvas.getContext("2d").drawImage(frame, (i + j) * size, 0);
+        }
+      } finally {
+        URL.revokeObjectURL(url);
+      }
+    }
+    const file = await png(canvas);
+    if (file.size > 4194304) throw Error("skin.limits");
+    return { file, size, still, box: { ...first, shift }, clip: { layer: "body", frames: count, fps: 8 } };
+  }
+  async function fromInstalled(skin, bounds2) {
+    const art = {}, cache = /* @__PURE__ */ new Map(), decoded = /* @__PURE__ */ new Map();
+    async function load(src) {
+      if (!cache.has(src)) {
+        const res = await window.fetch(src);
+        if (!res.ok) throw Error();
+        cache.set(src, new File([await res.blob()], src.split("?")[0].split("/").pop()));
+      }
+      return cache.get(src);
+    }
+    for (const [key, { body, ...rest }] of Object.entries(skin.poses)) {
+      const file = await load(body);
+      if (!decoded.has(file)) decoded.set(file, await framesFrom([file], bounds2));
+      const item = { ...decoded.get(file) };
+      item.file = file;
+      item.clip = skin.motion?.strips?.[key];
+      item.layers = {};
+      for (const [layer, src] of Object.entries(rest)) item.layers[layer] = await load(src);
+      art[key] = item;
+    }
+    const motion = skin.motion || {};
+    return { art, draft: skin.speech || {}, meta: {
+      id: "",
+      zh: skin.name?.zh || "",
+      en: skin.name?.en || "",
+      personality: motion.personality || "playful",
+      effects: motion.effects,
+      sequences: motion.sequences,
+      bindings: motion.bindings,
+      persona: skin.persona,
+      overhang: skin.overhang,
+      motion,
+      preview: skin.thumbUrl ? await load(skin.thumbUrl) : void 0
+    } };
+  }
+
   // src/client/draft.js
   var connection;
   function open() {
@@ -5226,12 +5496,12 @@ var deskPet = (() => {
     });
     return connection;
   }
-  async function draftStore(value) {
+  async function draftStore(value, key = "current") {
     const db = await open();
     return new Promise((resolve, reject) => {
       const tx = db.transaction("draft", value === void 0 ? "readonly" : "readwrite");
       const store2 = tx.objectStore("draft");
-      const request = value === void 0 ? store2.get("current") : value === null ? store2.delete("current") : store2.put(value, "current");
+      const request = value === void 0 ? store2.get(key) : value === null ? store2.delete(key) : store2.put(value, key);
       tx.oncomplete = () => resolve(request.result);
       tx.onabort = tx.onerror = () => reject(Error("storage"));
     });
@@ -5262,7 +5532,29 @@ var deskPet = (() => {
     }
     return { height: bottom - top + 1, center: (left + right) / 2, bottom, edge: left === 0 || right === 127 || top === 0 || bottom === 127 };
   }
-  function SkinMaker({ t, busy, install, catalog = [], installed = [] }) {
+  function SkinMaker(props) {
+    const [slot, setSlot] = React.useState(() => {
+      try {
+        const value = window.localStorage.getItem("dsh-desk-pet.slot");
+        return ["2", "3", "4", "5"].includes(value) ? value : "current";
+      } catch {
+        return "current";
+      }
+    });
+    const changed = React.useRef(false);
+    return h(Editor, { ...props, key: slot, slot, keepOpen: changed.current, switchSlot: (next) => {
+      changed.current = true;
+      try {
+        window.localStorage.setItem("dsh-desk-pet.slot", next);
+      } catch {
+      }
+      setSlot(next);
+    } });
+  }
+  function Editor({ t, busy, install, catalog = [], installed = [], slot, switchSlot, keepOpen }) {
+    const [source, setSource] = React.useState("");
+    const [copying, setCopying] = React.useState(false);
+    const [fps, setFps] = React.useState(8);
     const [effectEvent, setEffectEvent] = React.useState("celebrating");
     const available = storageAvailable();
     const [storage, setStorage] = React.useState(available ? "loading" : "temporary");
@@ -5295,15 +5587,15 @@ var deskPet = (() => {
         setStatus("draft.error");
       }
       const timeout = window.setTimeout(temporary, 8e3);
-      draftStore().then((saved) => {
+      draftStore(void 0, slot).then((saved) => {
         if (!alive) return;
         window.clearTimeout(timeout);
         if (saved) {
           const restored = {};
-          for (const [key, { file, size, box }] of Object.entries(saved.art)) {
-            const url = URL.createObjectURL(file);
+          for (const [key, item] of Object.entries(saved.art)) {
+            const url = URL.createObjectURL(item.still || item.file);
             urls.current.add(url);
-            restored[key] = { file, size, url, box };
+            restored[key] = { ...item, url };
           }
           baseline.current = { meta: saved.meta, draft: saved.draft, art: restored };
           setMeta(saved.meta);
@@ -5326,11 +5618,11 @@ var deskPet = (() => {
       const initial = baseline.current;
       if (initial && initial.meta === meta && initial.art === art && initial.draft === draft) return;
       baseline.current = null;
-      const items = Object.fromEntries(Object.entries(art).map(([key, { file, size, box }]) => [key, { file, size, box }]));
+      const items = Object.fromEntries(Object.entries(art).map(([key, item]) => [key, { ...item, url: void 0 }]));
       const empty = !Object.keys(items).length && !meta.id && !meta.en && !meta.zh && !Object.keys(draft).length && !meta.persona && !meta.bindings && !meta.sequences && !meta.effects && meta.personality === "playful";
       let active = true;
       setStatus("draft.saving");
-      draftStore(empty ? null : { meta, draft, art: items }).then(() => {
+      draftStore(empty ? null : { meta, draft, art: items }, slot).then(() => {
         if (active) setStatus(empty ? "" : "draft.saved");
       }).catch(() => {
         if (active) setStatus("draft.error");
@@ -5351,7 +5643,7 @@ var deskPet = (() => {
     const base = art["idle-calm"]?.box;
     const warnings = Object.entries(art).filter(([, item]) => {
       const b = item.box;
-      return b && (b.edge || b.height <= 0 || base && (Math.abs(b.center - base.center) > 13 || Math.abs(b.bottom - base.bottom) > 13 || Math.abs(b.height - base.height) > base.height * 0.2));
+      return b && (b.shift || b.edge || b.height <= 0 || base && (Math.abs(b.center - base.center) > 13 || Math.abs(b.bottom - base.bottom) > 13 || Math.abs(b.height - base.height) > base.height * 0.2));
     });
     const locked = busy || working || !ready;
     function remove(key) {
@@ -5359,6 +5651,7 @@ var deskPet = (() => {
       URL.revokeObjectURL(copy[key].url);
       urls.current.delete(copy[key].url);
       delete copy[key];
+      if (key === "idle-calm") setMeta((prev) => ({ ...prev, preview: void 0 }));
       if (Object.values(meta.bindings || {}).includes(key)) {
         const bindings = Object.fromEntries(Object.entries(meta.bindings).filter(([, target]) => target !== key));
         setMeta((prev) => ({ ...prev, bindings }));
@@ -5366,34 +5659,53 @@ var deskPet = (() => {
       setArt(copy);
       setError("");
     }
-    async function choose(key, file) {
-      if (!file || locked) return;
-      if (!/\.(png|gif|webp)$/i.test(file.name) || file.size > 4 * 1048576) return setError("skin.limits");
-      const total = Object.entries(art).reduce((sum, [id, item]) => id === key ? sum : sum + item.file.size, file.size);
-      if (total > 32 * 1048576) return setError("skin.limits");
-      setWorking(true);
-      const url = URL.createObjectURL(file);
+    const broken = Object.entries(meta.sequences || {}).filter(([, seq]) => Object.values(seq).some((list) => Array.isArray(list) && list.some((k) => !art[k])));
+    function repair() {
+      const sequences = {};
+      for (const [event, seq] of Object.entries(meta.sequences || {})) {
+        sequences[event] = Object.fromEntries(Object.entries(seq).map(([phase, list]) => [phase, Array.isArray(list) ? list.filter((k) => art[k]) : list]));
+      }
+      setMeta({ ...meta, sequences });
+      setError("");
+    }
+    function view(item) {
+      const url = URL.createObjectURL(item.still || item.file);
       urls.current.add(url);
+      return { ...item, url };
+    }
+    async function copyExisting() {
+      const skin = installed.find((s) => s.id === source);
+      if (!skin || locked) return;
+      setWorking(true);
       try {
-        const img = new Image();
-        img.src = url;
-        await img.decode();
-        const size = img.naturalWidth;
-        if (!size || size !== img.naturalHeight || Object.entries(art).some(([id, item]) => id !== key && item.size !== size))
-          throw Error("size");
-        const box = bounds(img);
-        if (box && box.height <= 0) throw Error("empty");
+        const data = await fromInstalled(skin, bounds);
+        clearDraft();
+        setMeta(data.meta);
+        setDraft(data.draft);
+        setArt(Object.fromEntries(Object.entries(data.art).map(([key, item]) => [key, view(item)])));
+        setCopying(false);
+      } catch {
+        setError("maker.error");
+      } finally {
+        setWorking(false);
+      }
+    }
+    async function choose(key, files) {
+      if (!files.length || locked) return;
+      setWorking(true);
+      try {
+        const item = await framesFrom(files, bounds);
+        if (Object.entries(art).some(([id, old]) => id !== key && old.size !== item.size)) throw Error("maker.canvas");
+        if (item.clip) item.clip.fps = fps;
         if (art[key]) {
           URL.revokeObjectURL(art[key].url);
           urls.current.delete(art[key].url);
         }
-        if (meta.bindings?.[key]) setMeta((prev) => ({ ...prev, bindings: { ...prev.bindings, [key]: "" } }));
-        setArt({ ...art, [key]: { file, url, size, box } });
+        setMeta((prev) => ({ ...prev, preview: key === "idle-calm" ? void 0 : prev.preview, bindings: { ...prev.bindings, [key]: "" } }));
+        setArt({ ...art, [key]: view(item) });
         setError("");
-      } catch {
-        URL.revokeObjectURL(url);
-        urls.current.delete(url);
-        setError("maker.canvas");
+      } catch (err) {
+        setError(err.message === "skin.limits" ? err.message : "maker.canvas");
       } finally {
         setWorking(false);
       }
@@ -5409,7 +5721,7 @@ var deskPet = (() => {
           }
         }
         const files = Object.fromEntries(Object.entries(art).map(([key, item]) => [key, item.file]));
-        const zip2 = await makeSkinPack({ ...meta, files, speech: draft });
+        const zip2 = await makeSkinPack({ ...meta, files, art, speech: draft });
         if (save2 === "submit") return setSubmission(zip2);
         if (!save2) return install(zip2);
         const link2 = document.createElement("a");
@@ -5425,8 +5737,28 @@ var deskPet = (() => {
     }
     return h(
       "details",
-      { name: "dp-import", className: "dp-maker" },
-      h("summary", null, t("maker.title")),
+      { name: "dp-import", className: "dp-maker", open: keepOpen || void 0 },
+      h("summary", null, t("maker.title") + " · " + t("hub.slot") + " " + (slot === "current" ? 1 : slot)),
+      h(
+        "div",
+        { className: "dp-actions dp-community" },
+        available && h(
+          "select",
+          { "aria-label": t("hub.slot"), "data-action": "draft-slot", value: slot, disabled: locked || status2 === "draft.saving" || status2 === "draft.error", onChange: (e) => switchSlot(e.target.value) },
+          ["current", "2", "3", "4", "5"].map((s, i) => h("option", { key: s, value: s }, t("hub.slot") + " " + (i + 1)))
+        ),
+        h(
+          "select",
+          { value: source, disabled: locked, "data-action": "draft-source", "aria-label": t("hub.copy"), onChange: (e) => {
+            setSource(e.target.value);
+            setCopying(false);
+          } },
+          h("option", { value: "" }, t("hub.copy")),
+          installed.filter((s) => s.poses && !s.needsRepair).map((s) => h("option", { key: s.id, value: s.id }, s.name?.[services.language()] || s.name?.zh || s.name?.en || s.id))
+        ),
+        source && h("button", { type: "button", disabled: locked, "data-action": "draft-import", onClick: () => copying ? copyExisting() : setCopying(true) }, t(copying ? "v.confirm" : "hub.copy"))
+      ),
+      copying && h("p", { role: "alert", className: "dp-warning" }, t("hub.overwrite")),
       h("p", { className: "dp-note" }, t("maker.hint")),
       h(
         "div",
@@ -5439,6 +5771,7 @@ var deskPet = (() => {
         ),
         reset && h("button", { type: "button", onClick: () => setReset(false) }, t("sub.cancel"))
       ),
+      h("h4", null, t("hub.basic")),
       (taken || invalidId) && h("span", { role: "alert", className: "dp-note dp-invalid" }, t(taken ? "maker.taken" : "v.idFormat")),
       h(
         "div",
@@ -5467,11 +5800,19 @@ var deskPet = (() => {
           ["playful", "focused", "quiet"].map((value) => h("option", { key: value, value }, t("profile." + value)))
         ))
       ),
+      h("h4", null, t("hub.assets")),
+      h("p", { className: "dp-note" }, t("hub.frames")),
+      h(
+        "label",
+        { className: "dp-head" },
+        t("hub.rate") + " · " + fps + " fps",
+        h("input", { type: "range", min: 1, max: 24, value: fps, onChange: (e) => setFps(Number(e.target.value)) })
+      ),
       h("div", { className: "dp-maker-grid" }, poseKeys.map((key) => {
         const title = t("pose." + key);
-        const source = [meta.bindings?.[key], key, actions[key].fallback, "idle-calm"].find((k) => art[k]);
-        const image = art[source];
-        const reuse = source && source !== key ? t("maker.reuse") + " · " + t("pose." + source) : "";
+        const source2 = [meta.bindings?.[key], key, actions[key].fallback, "idle-calm"].find((k) => art[k]);
+        const image = art[source2];
+        const reuse = source2 && source2 !== key ? t("maker.reuse") + " · " + t("pose." + source2) : "";
         return h(
           "div",
           { key },
@@ -5488,8 +5829,8 @@ var deskPet = (() => {
             title + (key === "idle-calm" ? " *" : ""),
             h("small", { className: "dp-note" }, reuse || " ")
           ),
-          h("input", { type: "file", hidden: true, accept: ".png,.webp,.gif", onChange: (e) => {
-            choose(key, e.target.files?.[0]);
+          h("input", { type: "file", hidden: true, multiple: true, accept: ".png,.webp,.gif", onChange: (e) => {
+            choose(key, Array.from(e.target.files || []).sort((a, b) => a.name.localeCompare(b.name, "en", { numeric: true })));
             e.target.value = "";
           } }),
           art[key] && h("button", {
@@ -5500,7 +5841,20 @@ var deskPet = (() => {
           }, "×")
         );
       })),
+      Object.entries(art).filter(([, item]) => item.clip).map(([key, item]) => h(
+        "label",
+        { className: "dp-head", key },
+        t("pose." + key) + " · " + item.clip.frames + " × " + item.clip.fps + " fps",
+        h("input", { type: "range", min: 1, max: 24, value: item.clip.fps, disabled: locked, onChange: (e) => setArt({ ...art, [key]: { ...item, clip: { ...item.clip, fps: Number(e.target.value) } } }) })
+      )),
+      broken.length > 0 && h(
+        "div",
+        { className: "dp-warning" },
+        t("maker.missingFrame") + " " + broken.map(([event]) => t("pose." + event)).join(", "),
+        h("button", { type: "button", "data-action": "repair-timeline", onClick: repair }, t("hub.repair"))
+      ),
       warnings.length > 0 && h("p", { role: "status" }, t("v.warn") + " · " + warnings.map(([key]) => t("pose." + key)).join(", ")),
+      h("h4", null, t("hub.actions")),
       h(
         "details",
         { name: "dp-making", className: "dp-bindings" },
@@ -5556,6 +5910,7 @@ var deskPet = (() => {
         )
       ),
       ready && h(Timeline, { meta, setMeta, art, t }),
+      h("h4", null, t("hub.voice")),
       h(
         "details",
         { name: "dp-making", className: "dp-lines" },
@@ -5572,6 +5927,8 @@ var deskPet = (() => {
         })
       ),
       ready && h(LineEditor, { skin: { id: "", motion: { personality: meta.personality } }, name: meta.zh || meta.en || meta.id || t("maker.title"), draft, onEdit: setDraft, t }),
+      h("h4", null, t("hub.finish")),
+      !art["idle-calm"] && h("p", { className: "dp-note" }, t("maker.need")),
       h(
         "div",
         { className: "dp-actions" },
@@ -5602,13 +5959,36 @@ var deskPet = (() => {
     const skin = skins.find((item) => item.id === current);
     const [step, setStep] = React.useState(-1);
     const settings = store.get().settings;
-    const standard = !!settings.defaultActions[skin?.id];
+    const standard = settings.defaultActions[skin?.id] === true;
     const selected = localPose(settings, skin, pose);
     const sequence = !standard && !selected && settings.routines && skin?.motion?.sequences?.[pose];
     const animated = behavior(settings, "animations") && !prefersReducedMotion();
     const [timeline, setTimeline] = React.useState([]);
     const [run, setRun] = React.useState(0);
     const last = React.useRef({});
+    function tour() {
+      const frames = [];
+      for (const event of ["idle-calm", "thinking", "reading", "executing", "celebrating", "idle-full", "petted"]) {
+        const custom2 = localPose(settings, skin, event);
+        const seq = !standard && !custom2 && settings.routines && skin.motion?.sequences?.[event];
+        const { intro, loop, pick } = sequenceParts(skin, seq, false);
+        const ms = 1e3 / (seq?.fps || 4);
+        const length = skin.motion?.durations?.[event] || (event === "celebrating" ? 2e3 : 1350);
+        for (let i = 0; i * ms < length; i++) {
+          const key = intro[i] || (loop.length ? loop[(i - intro.length) % loop.length] : pick) || custom2;
+          const span = Math.min(ms, length - i * ms);
+          const prev = frames.at(-1);
+          if (prev?.event === event && prev.key === key) prev.ms += span;
+          else frames.push({ event, key, ms: span });
+        }
+      }
+      frames.push({ rest: true, key: "idle-calm" });
+      setFrame(null);
+      setPaused(false);
+      setTimeline(frames);
+      setRun((n) => n + 1);
+      setStep(0);
+    }
     function replay(repeat) {
       const { intro, loop, pick, end } = sequenceParts(skin, sequence, repeat, last.current[pose]);
       if (pick) last.current[pose] = pick;
@@ -5669,6 +6049,7 @@ var deskPet = (() => {
     }
     function picture(key, size) {
       const playing = size === 128 && sample;
+      if (playing?.event) key = playing.event;
       if (playing?.rest) key = "idle-calm";
       const literal = playing?.key || localPose(settings, skin, key);
       const level = actions[key].level || "calm";
@@ -5843,6 +6224,18 @@ var deskPet = (() => {
               h("button", { type: "button", "data-action": "reset-actions", onClick: restoreActions }, t("bind.resetAll"))
             )
           ),
+          layerSkin && h(
+            "label",
+            { className: "dp-head" },
+            t("fx.title") + " · " + t("pose." + pose),
+            h(
+              "select",
+              { style: control, "data-action": "pose-effect", value: fx[pose] || "", onChange: (e) => setFx(e.target.value) },
+              ["", ...petEffects].map((k) => h("option", { key: k, value: k }, k ? t("fx." + k) : t("bind.auto") + " · " + t("fx." + (skin.motion?.effects?.[pose] || "auto"))))
+            )
+          ),
+          !!fx[pose] && h("button", { type: "button", "data-action": "reset-effect", onClick: () => setFx("") }, t("fx.reset")),
+          layerSkin && (!animated || !settings.decorations) && h("span", { className: "dp-note" }, t("fx.disabled")),
           clip && h(
             "details",
             { className: "dp-frames" },
@@ -5872,6 +6265,7 @@ var deskPet = (() => {
             "div",
             { style: { display: "flex", flexWrap: "wrap", gap: 5 } },
             animated && h("button", { type: "button", "data-action": "preview-sequence", title: t("bind.testing"), onClick: () => replay(false) }, t("preview.try")),
+            animated && h("button", { type: "button", "data-action": "preview-tour", onClick: tour }, t("hub.tour")),
             animated && pose === "petted" && sequence?.repeat?.length > 0 && h("button", { type: "button", "data-action": "preview-repeat", onClick: () => replay(true) }, t("preview.again")),
             (animated || frame) && !sample?.rest && h("button", {
               type: "button",
@@ -5898,18 +6292,6 @@ var deskPet = (() => {
             h(
               "div",
               { style: { display: "grid", gap: 8, paddingBlock: 8 } },
-              layerSkin && h(
-                "label",
-                { className: "dp-head" },
-                t("fx.title") + " · " + t("pose." + pose),
-                h(
-                  "select",
-                  { style: control, "data-action": "pose-effect", value: fx[pose] || "", onChange: (e) => setFx(e.target.value) },
-                  ["", ...petEffects].map((k) => h("option", { key: k, value: k }, k ? t("fx." + k) : t("bind.auto") + " · " + t("fx." + (skin.motion?.effects?.[pose] || "auto"))))
-                )
-              ),
-              !!fx[pose] && h("button", { type: "button", "data-action": "reset-effect", onClick: () => setFx("") }, t("fx.reset")),
-              layerSkin && (!animated || !settings.decorations) && h("span", { className: "dp-note" }, t("fx.disabled")),
               layerSkin && slider("seat", 50, 100, 1, 1),
               layerSkin && slider("sway", 0, 2, 0.05, 100),
               settings.movement[skin.id] && h("button", { type: "button", onClick: () => setMovement() }, t("motion.reset")),
@@ -5927,7 +6309,7 @@ var deskPet = (() => {
               )
             )
           ),
-          sample && h("span", { className: "dp-note" }, t("pose." + (sample.rest ? "idle-calm" : sample.key || actual || pose))),
+          sample && h("span", { className: "dp-note" }, t("pose." + (sample.rest ? "idle-calm" : sample.event || sample.key || actual || pose))),
           layerSkin && !selected && !sequence && !defined(pose) && actual !== skin.motion?.bindings?.[pose] && h("span", null, t("preview.fallback") + " " + fallbackName(pose))
         ),
         compare && h(
@@ -6113,6 +6495,9 @@ var deskPet = (() => {
     const [sheetError, setSheetError] = React.useState(false);
     const [tag, setTag] = React.useState("");
     const [order, setOrder] = React.useState("featured");
+    const [search, setSearch] = React.useState("");
+    const [compact, setCompact] = React.useState(false);
+    const [sort, setSort] = React.useState("default");
     const tags = [...new Set(catalog.flatMap((item) => item.tags || []))];
     React.useEffect(() => {
       if (tag && !catalog.some((item) => item.tags?.includes(tag))) setTag("");
@@ -6145,6 +6530,7 @@ var deskPet = (() => {
       setRoll(false);
     }
     function show(section, force) {
+      if (section === "installed" && !force) setSearch("");
       if (!force && section === tab[0]) return;
       if (section === "preferences") lastSection.current = tab[0];
       setSheet("");
@@ -6160,7 +6546,10 @@ var deskPet = (() => {
     function run(promise, okKey, selectInstalled) {
       notice[1]("");
       promise.then(function(result) {
-        if (selectInstalled) tab[1]("installed");
+        if (selectInstalled) {
+          setSearch("");
+          tab[1]("installed");
+        }
         notice[1](okKey === "skin.imported" && result ? { imported: result } : t(okKey));
       }).catch(function(error) {
         var message = String(error.message || error);
@@ -6203,6 +6592,9 @@ var deskPet = (() => {
         }, id)
       );
     }
+    React.useEffect(() => {
+      setSearch("");
+    }, [props.current]);
     const removeTrigger = React.useRef(null);
     React.useEffect(() => {
       if (removing && removing !== byId.get(props.current)) setRemoving(null);
@@ -6256,12 +6648,27 @@ var deskPet = (() => {
     function installedPanel() {
       const skin = byId.get(props.current);
       const update = updates.find((item) => item.id === props.current);
+      const many = installed.length > 4;
+      const shown = many ? installed.filter((item) => [item.id, item.name?.zh, item.name?.en, skinText(item.name)].join(" ").toLowerCase().includes(search.trim().toLowerCase())) : installed;
+      if (many && sort === "name") shown.sort((a, b) => skinText(a.name).localeCompare(skinText(b.name)));
+      if (many && sort === "active") shown.sort((a, b) => Number(b.id === props.current) - Number(a.id === props.current));
       const local = skin?.builtin === false && !skin.fromStore && !skin.needsRepair;
       return h(
         "div",
         { style: STACK },
         !notice[0] && h("span", { className: "dp-note" }, t("skin.activeHelp")),
-        h("div", { className: "dp-cards" }, installed.map(function(skin2) {
+        many && h(
+          "div",
+          { className: "dp-search" },
+          h("input", { type: "search", value: search, "aria-label": t("hub.search"), placeholder: t("hub.search"), onChange: (e) => {
+            setSearch(e.target.value);
+            setRemoving(null);
+          } }),
+          selector(t("skin.order"), ["default", "active", "name"], sort, setSort, (key) => t("hub." + key), "local-order"),
+          h("button", { type: "button", "aria-pressed": compact, onClick: () => setCompact(!compact) }, t("hub.compact"))
+        ),
+        !shown.length && h("span", { className: "dp-note" }, t("skin.empty")),
+        h("div", { className: "dp-cards" + (many && compact ? " dp-compact" : "") }, shown.map(function(skin2) {
           const active = skin2.id === props.current;
           const removable = active && skin2.builtin === false;
           const name = skinText(skin2.name) || skin2.id;
@@ -6344,11 +6751,11 @@ var deskPet = (() => {
               }),
               skin.github && link("https://github.com/" + skin.github, t("skin.author", { author: skin.author || skin.github }))
             ),
-            h("span", { className: "dp-note" }, skinText(skin.description)),
+            skin.description && h("span", { className: "dp-note" }, skinText(skin.description)),
             h(
               "div",
               { className: "dp-note", "data-action": "skin-overview" },
-              t("profile." + (settings.personalities[skin.id] || skinProfile(skin))) + " · " + (skin.kind === "slime" ? t("skin.slime") : t(Object.keys(settings.poseOverrides[skin.id] || {}).length || Object.keys(settings.effectOverrides[skin.id] || {}).length ? "pet.stats" : "pet.baseStats", {
+              t("profile." + (Object.hasOwn(settings.personalities, skin.id) ? settings.personalities[skin.id] : skinProfile(skin))) + " · " + (skin.kind === "slime" ? t("skin.slime") : t(Object.keys(settings.poseOverrides[skin.id] || {}).length || Object.keys(settings.effectOverrides[skin.id] || {}).length ? "pet.stats" : "pet.baseStats", {
                 n: poseKeys.filter((key) => skin.poses?.[key]?.body).length,
                 total: poseKeys.length,
                 clips: Object.keys(skin.motion?.strips || {}).length,
@@ -6459,6 +6866,8 @@ var deskPet = (() => {
           "details",
           { className: "dp-store-info", name: "dp-catalog" },
           h("summary", null, t("skin.more")),
+          item.changelog && h("p", { className: "dp-note" }, item.changelog),
+          updating && h("p", { className: "dp-note" }, t("hub.diff", { before: Object.keys(existing.poses || {}).length, after: item.poseCount ?? "?", old: Object.keys(existing.motion?.strips || {}).length, next: item.stripCount ?? "?" })),
           item.minPluginVersion && h("span", { className: "dp-note" }, t("meta.title") + " ≥ v" + item.minPluginVersion),
           !!item.poseCount && h("span", { className: "dp-note" }, t("skin.count", item)),
           !!Object.keys(item.fallbacks || {}).length && h(
@@ -7029,7 +7438,7 @@ var deskPet = (() => {
               [...new Set(notices)].map((text, i) => text && h("span", { className: "dp-note", key: i }, text))
             )
           ),
-          group("tools", null, h(Maintenance, { t, skinText }))
+          group("tools", null, h(Maintenance, { t, skinText, openInstalled: () => tab[1]("installed") }))
         )
       );
     };
@@ -7038,6 +7447,36 @@ var deskPet = (() => {
   // src/client/locale.js
   var NS = "dsh-desk-pet";
   var EN = {
+    "hub.manage": "Manage companion",
+    "hub.search": "Search installed",
+    "hub.compact": "Compact",
+    "hub.default": "Default order",
+    "hub.active": "Active first",
+    "hub.name": "By name",
+    "hub.diff": "Poses {before} → {after} · Strips {old} → {next}",
+    "hub.slot": "Draft",
+    "hub.copy": "Copy installed companion",
+    "hub.overwrite": "Replace this draft and choose a new ID. The original stays intact. Replacing a pose removes its extra layers.",
+    "hub.basic": "1　Basics",
+    "hub.assets": "2　Artwork and animation",
+    "hub.actions": "3　Actions and effects",
+    "hub.voice": "4　Persona and phrases",
+    "hub.finish": "5　Review and export",
+    "hub.frames": "Choose one image, a horizontal strip or 2–32 matching square frames per pose. Files are sorted numerically by name. The first frame is the cover.",
+    "hub.rate": "New clip speed",
+    "hub.repair": "Remove missing frames",
+    "hub.tour": "Play routine",
+    "hub.check": "Check live settings",
+    "hub.unlinked": "Link unavailable. Reopen the companion chat.",
+    "hub.synced": "Session linked. The active model matches the saved preference.",
+    "hub.mismatch": "Model mismatch. Check availability and reopen the companion chat.",
+    "hub.private": "Export private backup",
+    "hub.privateHint": "Private backups also include installed companions’ locally saved personas, forms of address and host model preferences. Do not share this plain-text file.",
+    "hub.review": "Review personas and models",
+    "hub.trust": "Trust these entries and apply them to linked chats",
+    "hub.apply": "Restore preferences and profiles",
+    "hub.backupFailed": "Private backup failed. Check host, storage and size (32 MiB maximum).",
+    "hub.partial": "Preferences applied. Check persona and model sync for these companions.",
     "prefs.noNotify": "Unavailable",
     "prefs.diagnostic": "{name} · v{version} · {count} · {state}",
     "prefs.catalogCount": "{n} companions",
@@ -7087,7 +7526,7 @@ var deskPet = (() => {
     "bind.edited": "Edited",
     "bind.sequence": "Sequence",
     "bind.result": "{event} → {pose} · This companion only",
-    "bind.resetDone": "Pose choices restored. Effects and movement are unchanged.",
+    "bind.resetDone": "Pose choices restored. Advanced motion settings are unchanged.",
     "bind.undo": "Undo reset",
     "bind.resume": "Resume custom actions",
     "bind.advancedTitle": "Effects and movement",
@@ -7275,7 +7714,7 @@ var deskPet = (() => {
     "v.confirm": "Confirm",
     "v.done": "Saved",
     "v.show": "Show companion now",
-    "v.private": "Keep this backup private. It includes phrases and preferences, excluding images, drafts, personas, models and chats. Restoring replaces preferences.",
+    "v.private": "Keep backups private. Standard exports include phrases and preferences, excluding images, drafts, personas, models and chats. Restoring replaces preferences.",
     "v.backup": "Export settings",
     "v.restore": "Restore settings",
     "v.badBackup": "Invalid or unsupported backup",
@@ -7408,7 +7847,7 @@ var deskPet = (() => {
     "sub.categoryLabel": "Category",
     "maker.format": "The image format does not match its extension. Save it as PNG, WebP or GIF.",
     "maker.title": "Create a companion",
-    "maker.hint": "One Calm image covers every event. Upload individual poses or reuse artwork below. Use square images of the same size.",
+    "maker.hint": "One Calm image covers every event. Upload individual poses or reuse artwork below. Use the same square frame size.",
     "maker.need": "Add a Calm image first.",
     "maker.canvas": "Choose a valid square image matching the other poses.",
     "maker.export": "Export ZIP",
@@ -7578,6 +8017,36 @@ var deskPet = (() => {
     "section.title": "Companion"
   };
   var ZH = {
+    "hub.manage": "管理当前伙伴",
+    "hub.search": "搜索已安装伙伴",
+    "hub.compact": "紧凑",
+    "hub.default": "默认顺序",
+    "hub.active": "当前优先",
+    "hub.name": "按名称",
+    "hub.diff": "姿态 {before} → {after} · 动画条 {old} → {next}",
+    "hub.slot": "草稿",
+    "hub.copy": "从已安装伙伴复制",
+    "hub.overwrite": "将替换当前草稿。原伙伴不变，需填写新 ID。替换某个姿态会移除其附属图层。",
+    "hub.basic": "1　基础信息",
+    "hub.assets": "2　素材与动画",
+    "hub.actions": "3　动作与特效",
+    "hub.voice": "4　人设与台词",
+    "hub.finish": "5　检查与导出",
+    "hub.frames": "每格可选单图、横向精灵图或 2–32 张同尺寸方图。多选按文件名数字顺序合成，首帧用作封面。",
+    "hub.rate": "新动画帧率",
+    "hub.repair": "清理失效帧",
+    "hub.tour": "连续演示",
+    "hub.check": "检查实际配置",
+    "hub.unlinked": "会话关联已失效，请重新打开专属对话。",
+    "hub.synced": "会话关联正常，当前模型与已保存的选择一致。",
+    "hub.mismatch": "会话模型与偏好不同，请检查模型可用性并重新打开专属对话。",
+    "hub.private": "导出个人备份",
+    "hub.privateHint": "个人备份另含已安装伙伴在此浏览器保存的人设、称呼及主机模型偏好。明文文件，请勿分享。",
+    "hub.review": "查看备份中的人设与模型",
+    "hub.trust": "信任以上内容，覆盖列出的设定并同步到关联会话",
+    "hub.apply": "恢复偏好与个人设定",
+    "hub.backupFailed": "个人备份操作失败，请检查主机、存储和文件大小（最大 32 MiB）。",
+    "hub.partial": "偏好已应用，以下伙伴的个人设定未完全同步，请检查人设和模型。",
     "prefs.noNotify": "系统不支持",
     "prefs.diagnostic": "{name} · v{version} · {count} · {state}",
     "prefs.catalogCount": "{n} 位伙伴",
@@ -7630,7 +8099,7 @@ var deskPet = (() => {
     "bind.resetDone": "已恢复动作选择，特效、支点和摆幅保持不变。",
     "bind.undo": "撤销恢复",
     "bind.resume": "恢复使用自定义动作",
-    "bind.advancedTitle": "特效与摆动设置",
+    "bind.advancedTitle": "高级动作设置",
     "bind.testing": "只在这里预览，不发消息或通知。",
     "bind.frame": "逐帧查看",
     "bind.manual": "仅此场景改为指定动作，原动作序列已暂停。",
@@ -7815,7 +8284,7 @@ var deskPet = (() => {
     "v.confirm": "确认操作",
     "v.done": "已保存",
     "v.show": "立即显示伙伴",
-    "v.private": "备份包含个人台词和偏好，请妥善保存。图片、草稿、人设、模型和对话记录不包含在内。恢复会替换现有偏好。",
+    "v.private": "常规备份包含个人台词和偏好，请妥善保存。图片、草稿、人设、模型和对话记录不包含在内。恢复会替换现有偏好。",
     "v.backup": "导出设置",
     "v.restore": "恢复设置",
     "v.badBackup": "备份无效或版本不支持",
@@ -7948,7 +8417,7 @@ var deskPet = (() => {
     "sub.categoryLabel": "分类",
     "maker.format": "图片实际格式与扩展名不符，请重新保存为 PNG、WebP 或 GIF。",
     "maker.title": "制作伙伴",
-    "maker.hint": "只需一张「悠闲」图即可覆盖全部场景。点击其他格子上传独立动作，或在下方指定复用哪张图。图片需为同尺寸正方形。",
+    "maker.hint": "只需一张「悠闲」图即可覆盖全部场景。点击其他格子上传独立动作，或在下方指定复用哪张图。各帧需为同尺寸正方形。",
     "maker.need": "请先添加悠闲图片。",
     "maker.canvas": "请选择有效的正方形图片，尺寸需与其他姿态相同。",
     "maker.export": "导出 ZIP",

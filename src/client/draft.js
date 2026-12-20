@@ -22,13 +22,13 @@ function open() {
   })
   return connection
 }
-export async function draftStore(value) {
+export async function draftStore(value,key="current") {
   const db = await open()
   return new Promise((resolve,reject)=>{
     const tx = db.transaction('draft',value === undefined ? 'readonly' : 'readwrite')
     const store = tx.objectStore('draft')
-    const request = value === undefined ? store.get('current') :
-      value === null ? store.delete('current') : store.put(value,'current')
+    const request = value === undefined ? store.get(key) :
+      value === null ? store.delete(key) : store.put(value,key)
     tx.oncomplete = () => resolve(request.result)
     tx.onabort = tx.onerror = () => reject(Error('storage'))
   })

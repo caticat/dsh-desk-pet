@@ -45,7 +45,7 @@ export function usePastime(skin, enabled, session, ref, accent, animated) {
   const previous = React.useRef(null)
   const dayCycle=store.get().settings.dayCycle
   const profile = personality(skin)
-  const standard = store.get().settings.defaultActions?.[skin?.id]
+  const standard = store.get().settings.defaultActions?.[skin?.id]===true
   React.useEffect(() => {
     setActivity(null)
     if (!enabled || !skin || !window.setTimeout) return

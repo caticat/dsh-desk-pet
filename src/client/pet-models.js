@@ -14,6 +14,7 @@ export function PetModels({skin,sessionId,t,serialized}) {
   const [choice,setChoice]=React.useState(null)
   const [info,setInfo]=React.useState(null)
   const [status,setStatus]=React.useState('')
+  const [diagnosis,setDiagnosis]=React.useState('')
   const [summary,setSummary]=React.useState(null)
   React.useEffect(()=>{
     let active=true
@@ -36,6 +37,7 @@ export function PetModels({skin,sessionId,t,serialized}) {
     setChoice(next)
   }
   async function change(next,op) {
+    setDiagnosis('')
     const token=++generation.current
     setStatus('model.loading')
     if(!op)setInfo(null)
@@ -94,5 +96,17 @@ export function PetModels({skin,sessionId,t,serialized}) {
         onClick:()=>change(choice,'save')},t('model.save')),
       dirty && catalog && h('button',{type:'button','data-action':'model-discard',disabled:busy,onClick:()=>change(catalog.selected||null)},t('model.discard')),
       h('button',{type:'button','data-action':'model-refresh',disabled:busy,onClick:()=>change(null,'list')},t('model.refresh')),
+      h('button',{type:'button','data-action':'check-effective',disabled:busy||diagnosis==='model.loading',onClick:async()=>{
+        setDiagnosis('model.loading')
+        try {
+          const data=await request('status')
+          setSummary(data)
+          setCatalog(old=>old && {...old,current:data.current,selected:data.selected})
+          setDiagnosis(!sessionId?'model.inactive':!data.linked?'hub.unlinked':
+            !data.current?'model.inactive':data.selected && (idOf(data.current)!==idOf(data.selected) ||
+            data.selected.reasoningEffort && data.selected.reasoningEffort!==data.current.reasoningEffort)?'hub.mismatch':'hub.synced')
+        }catch{setDiagnosis('model.failed')}
+      }},t('hub.check')),
+      diagnosis && h('span',{className:'dp-note',role:'status'},t(diagnosis)),
       message && h('span',{className:'dp-note',role:'status'},t(message))))
 }

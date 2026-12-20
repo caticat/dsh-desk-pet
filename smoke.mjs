@@ -1759,6 +1759,10 @@ console.log('optional skin download')
       if (offline) throw Error('offline')
       installed = options.method === 'POST' && JSON.parse(options.body).id === item.id
     }
+    if (url.endsWith('/skins/download') && installed) {
+      failList=true
+      return {ok:true,json:async()=>({skin:{...item,source:'user',fromStore:true,poses:{'idle-calm':{body:'ok.png'}}}})}
+    }
     if (options.method === 'DELETE') installed = false
     const skins = [{ id: 'whale', source: 'bundled', builtin: false,
       poses: { petted:{body:'pat.png'}, reading: { body: 'book.png', fxL: 'page.png' } },
@@ -1791,6 +1795,17 @@ console.log('optional skin download')
   async function restore(settings,schema) {
     await action('settings-file').props.onChange({target:{files:[new File([JSON.stringify({plugin:'dsh-desk-pet',schema,settings})],'backup.json')]}})
   }
+  async function loadPrivate(id){
+    const data={plugin:'dsh-desk-pet',schema:2,settings:{skin:'whale',size:128},
+      personal:[{id,role:{name:'Archive',address:'Dear',prompt:'Only after confirmation'}}]}
+    await action('settings-file').props.onChange({target:{files:[new File([JSON.stringify(data)],'private.json')]}})
+  }
+  await loadPrivate('invalid:id')
+  check('private backup rejects malformed ids',!action('restore-settings'))
+  await loadPrivate('whale')
+  check('private profiles require explicit opt-in',!action('include-private').props.checked)
+  action('restore-settings').props.onClick()
+  check('preference restore does not apply private instructions',!local.storage.get('dsh-desk-pet.role.whale'))
   await restore({skin:'whale',size:140},9)
   check('future backup schemas cannot replace preferences',!action('restore-settings'))
   let finishOldRead
@@ -1871,6 +1886,8 @@ console.log('optional skin download')
   action('motion-seat').props.onChange({target:{value:'81'}})
   action('motion-sway').props.onChange({target:{value:'0'}})
   check('per-skin pivot and zero sway survive rerender',action('motion-seat').props.value===81 && action('motion-sway').props.value===0)
+  action('preview-tour').props.onClick()
+  check('routine playback leaves live companion and mapping alone',current()==='whale' && action('pose-override').props.value==='reading')
   check('restored pose also appears in the editor',action('pose-override').props.value==='reading' && !!action('preview-frame'))
   action('pose-override').props.onChange({target:{value:''}})
   action('preview-pose').props.onChange({target:{value:'celebrating'}})
@@ -1995,6 +2012,10 @@ console.log('optional skin download')
   offline = false
   check('dedicated retry remains available after a failed download',!!action('retry-download'))
   action('retry-download').props.onClick()
+  await tick()
+  check('committed download survives offline refresh without retry',current()==='sakiko' && !!action('remove-skin') && !action('retry-download'))
+  failList=false
+  action('refresh-skins').props.onClick()
   await tick()
   check('successful download activates and persists Sakiko', installed && current() === 'sakiko' && JSON.parse(local.storage.get('dsh-desk-pet.settings')).skin === 'sakiko')
   const selected = findAll(render(), n => n.props?.['data-skin'] === 'sakiko' && !n.props['data-action'])

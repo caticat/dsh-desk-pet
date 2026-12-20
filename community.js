@@ -30,6 +30,7 @@ export function metadata(m) {
   }
   if (typeof m.minPluginVersion === 'string' && semver.valid(m.minPluginVersion)) result.minPluginVersion=m.minPluginVersion
   if (m.animatedPreview===true)result.animatedPreview=true
+  if(safe(m.changelog,600))result.changelog=m.changelog
   result.updated = Number.isSafeInteger(m.updated) ? m.updated : 0
   return result
 }

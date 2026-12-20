@@ -201,6 +201,22 @@ try {
   }
   await resetPersona({'sec-fetch-site':'cross-site'},403)
   assert.match((await assemble('whale-chat')).text,/New address/)
+  const rename=fs.promises.rename
+  let interrupted=false
+  try {
+    fs.promises.rename=async(a,b)=>{
+      if(!interrupted && String(b).endsWith(Buffer.from('whale-chat').toString('hex')+'.json')){
+        interrupted=true
+        throw Error('simulated write failure')
+      }
+      return rename(a,b)
+    }
+    await resetPersona({},400)
+  } finally {fs.promises.rename=rename}
+  assert(interrupted)
+  assert.match((await assemble('older-chat')).text,/New address/)
+  assert.deepEqual(choices.get('older-chat'),low)
+  assert.equal((await model('status')).linked,true)
   await resetPersona()
   assert.deepEqual(choices.get('older-chat'),selection)
   for(const id of ['whale-chat','older-chat']) {
@@ -230,6 +246,19 @@ try {
   await assert.rejects(makeSkinPack({ ...draft, id: 'whale' }), /skin.badId/)
   await assert.rejects(makeSkinPack({ ...draft, files: { 'idle-calm': new File([image], 'wrong.gif') } }), /maker.format/)
   petProject.sessionIds=['ordinary','whale-chat']
+  assert.match((await assemble('ordinary')).text,/Pat/)
+  const unlink=fs.promises.unlink
+  let blocked=false
+  try {
+    fs.promises.unlink=async file=>{
+      if(String(file).endsWith('persona-my-creation.json')){blocked=true;throw Error('simulated failure')}
+      return unlink(file)
+    }
+    await handleDeskPetRequest({url:'/dsh-desk-pet/skins/my-creation',method:'DELETE',headers:{'x-dsh-desk-pet':'clear-settings'}},
+      {writeHead(n){assert.equal(n,500)},end(){}},ctx)
+  } finally {fs.promises.unlink=unlink}
+  assert(blocked)
+  assert((await call('')).skins.some(s=>s.id==='my-creation'))
   assert.match((await assemble('ordinary')).text,/Pat/)
   await handleDeskPetRequest({url:'/dsh-desk-pet/skins/my-creation',method:'DELETE',headers:{'x-dsh-desk-pet':'clear-settings'}},
     {writeHead(n){assert.equal(n,200)},end(){}},ctx)
@@ -279,6 +308,13 @@ try {
   assert.deepEqual(custom.skin.motion, { tempo:.85, sleepAfterMs: 20000, durations: { petted: 2250 } })
   const layered = { ...poses, reading: { body: 'art/body.png', fxL: 'page.png' } }
   const strip = fs.readFileSync(new URL('../assets/skins/whale/page-strip.png', import.meta.url))
+  const animatedBody=new File([strip],'body.png')
+  const clip={layer:'body',frames:16,fps:10}
+  const zip=await makeSkinPack({...draft,id:'maker-strip',files:{'idle-calm':animatedBody},art:{'idle-calm':{clip,still:file}}})
+  const unpacked=(await call('/import',Buffer.from(await zip.arrayBuffer()),'application/zip')).skin
+  assert.deepEqual(unpacked.motion.strips.waiting,clip)
+  assert.notEqual(unpacked.preview.split('?')[0],unpacked.poses.waiting.body.split('?')[0])
+  console.log('Interrupted reset and multi-frame maker ZIP round trip passed')
   for (const frames of [15, 16]) {
     const form = new FormData()
     const motion = { personality: 'quiet', pastimes: ['peek', 'reading'], strips: { reading: { layer: 'fxL', frames, fps: 8 } } }

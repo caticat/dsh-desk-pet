@@ -546,7 +546,7 @@ const jobs = new Map()
 const backupDir = id => path.join(USER_SKINS_DIR,'.backup-'+id)
 function compatible(m) {
   return m.minPluginVersion === undefined || (typeof m.minPluginVersion==='string' &&
-    !!semver.valid(m.minPluginVersion) && semver.lte(m.minPluginVersion,'2.1.0'))
+    !!semver.valid(m.minPluginVersion) && semver.lte(m.minPluginVersion,'2.5.0'))
 }
 async function diskSource(dir,id) {
   if (!(await fsp.lstat(dir)).isDirectory()) throw Error('Invalid skin directory')
@@ -604,7 +604,7 @@ async function installSkin(manifest, read, origin, revision, options={}) {
       }
       if (!rollback && !replace && !upgradeAllowed(old.version, manifest.version)) throw new Error('Refusing skin downgrade')
     }
-    const saved = { ...manifest, installSource: origin, revision:revision || Date.now().toString(36) }
+    const saved = { ...manifest, installSource: origin, revision:revision || randomUUID() }
     await fsp.mkdir(USER_SKINS_DIR, { recursive: true })
     const tmp = await fsp.mkdtemp(path.join(USER_SKINS_DIR, '.tmp-'))
     try {
@@ -644,7 +644,9 @@ async function installSkin(manifest, read, origin, revision, options={}) {
       await fsp.rm(tmp, { recursive: true, force: true }).catch(() => {})
       throw err
     }
-    return normalizeSkinManifest(saved, 'user', id)
+    const installed=normalizeSkinManifest(saved, 'user', id)
+    if(installed && keep)installed.backupVersion=(await readJsonFile(path.join(backupDir(id),'manifest.json')))?.version || '—'
+    return installed
   } finally {
     changing.delete(id)
   }
@@ -721,16 +723,31 @@ async function roleHistory(ctx, directory, skin) {
 async function clearRoles(ctx,skin,defaults) {
   if (!isValidSkinId(skin)) throw Error()
   if (defaults!==undefined && !['name','address','prompt'].every(k=>typeof defaults?.[k]==='string')) throw Error()
-  await setPetSelection(ctx,skin,null)
-  await fsp.rm(profileFile(skin),{force:true})
   const files = await fsp.readdir(ROLE_DIR).catch(err=>{if(err.code==='ENOENT')return [];throw err})
+  const saved = new Map()
   for (const name of files) {
-    if (!/^[a-f0-9]+[.]json$/.test(name)) continue
     const file=path.join(ROLE_DIR,name)
+    if (!/^[a-f0-9]+[.]json$/.test(name) && file!==profileFile(skin)) continue
     const existing=await readJsonFile(file)
-    if (existing?.skin!==skin) continue
-    if (!defaults) await fsp.unlink(file)
-    else await writeRoleFile(file,{skin,workspaceId:existing.workspaceId,savedAt:existing.savedAt},defaults)
+    if (existing?.skin===skin) saved.set(file,existing)
+  }
+  const linked=[]
+  for(const file of saved.keys()){
+    if(file===profileFile(skin))continue
+    const id=Buffer.from(path.basename(file,'.json'),'hex').toString()
+    if(await linkedSession(ctx,skin,id))linked.push(id)
+  }
+  const touched=[]
+  try {
+    for (const [file,existing] of saved) {
+      if (!defaults || file===profileFile(skin)) await fsp.unlink(file)
+      else await writeRoleFile(file,{skin,workspaceId:existing.workspaceId,savedAt:existing.savedAt},defaults)
+      touched.push(file)
+    }
+    await setPetSelection(ctx,skin,null,linked)
+  } catch(error) {
+    await Promise.all(touched.map(file=>atomicPetFile(file,saved.get(file))))
+    throw error
   }
 }
 
@@ -784,13 +801,13 @@ async function linkedSession(ctx,skin,id) {
   return !!project?.sessionIds.includes(id) && !ctx.get('workspaceRegistry').archivedSessionIds?.includes(id) && project.path===await fsp.realpath(PET_PROJECT)
 }
 
-async function setPetSelection(ctx,skin,choice) {
+async function setPetSelection(ctx,skin,choice,linked) {
   const file=modelFile(skin)
   if (!choice && !await readJsonFile(file)) return
   const selected=choice ? await validateChoice(ctx,choice) : null
   await fsp.mkdir(ROLE_DIR,{recursive:true,mode:0o700})
-  const ids=[]
-  for (const name of await fsp.readdir(ROLE_DIR)) {
+  const ids=linked || []
+  if(!linked)for (const name of await fsp.readdir(ROLE_DIR)) {
     if (!/^[0-9a-f]+[.]json$/.test(name)) continue
     const id=Buffer.from(name.slice(0,-5),'hex').toString()
     if (await linkedSession(ctx,skin,id)) ids.push(id)
@@ -867,7 +884,7 @@ export async function handleDeskPetRequest(req, res, ctx) {
       if (!isValidSkinId(skin)) throw Error()
       if (op==='status') {
         const linked=sessionId && await linkedSession(ctx,skin,sessionId)
-        sendJson(res,200,{current:linked ? currentModel(ctx,sessionId) : null,selected:await readJsonFile(modelFile(skin))})
+        sendJson(res,200,{linked:!!linked,current:linked ? currentModel(ctx,sessionId) : null,selected:await readJsonFile(modelFile(skin))})
         return
       }
       if (op==='owner') {
@@ -1072,9 +1089,25 @@ export async function handleDeskPetRequest(req, res, ctx) {
     }
     changing.add(id)
     try {
-      if (req.headers?.['x-dsh-desk-pet']==='clear-settings' && req.headers?.['sec-fetch-site']!=='cross-site') await clearRoles(ctx,id)
-      await fsp.rm(target, { recursive: true, force: true })
-      await fsp.rm(backupDir(id), {recursive:true,force:true})
+      const staging=await fsp.mkdtemp(path.join(USER_SKINS_DIR,'.removing-'))
+      const moved=[]
+      try {
+        for(const file of [target,backupDir(id)]) {
+          if(file!==target && !fs.existsSync(file)) continue
+          const dest=path.join(staging,path.basename(file))
+          await fsp.rename(file,dest)
+          moved.push([dest,file])
+        }
+        if (req.headers?.['x-dsh-desk-pet']==='clear-settings' && req.headers?.['sec-fetch-site']!=='cross-site') await clearRoles(ctx,id)
+      } catch(error) {
+        await Promise.all(moved.map(([dest,file])=>fsp.rename(dest,file)))
+        await fsp.rmdir(staging)
+        throw error
+      }
+      await fsp.rm(staging,{recursive:true,force:true}).catch(()=>{})
+    } catch {
+      sendJson(res,500,{error:'Removal failed. Refresh and retry.'})
+      return
     } finally { changing.delete(id) }
     sendJson(res, 200, { ok: true, id })
     return

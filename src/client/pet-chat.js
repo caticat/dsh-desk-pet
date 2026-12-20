@@ -43,7 +43,14 @@ function save(links) {
 export function deletePet(skin,clear,remove) {
   pending.delete(skin)
   return serialized(async()=>{
-    await remove(skin,clear)
+    const key=roleKey(skin)
+    const saved=clear && window.localStorage.getItem(key)
+    if(clear)window.localStorage.removeItem(key)
+    try { await remove(skin,clear) }
+    catch(error){
+      if(saved!==null && clear)window.localStorage.setItem(key,saved)
+      throw error
+    }
     drafts.delete(skin)
     clearModelDraft(skin)
     forgetChat(skin)
@@ -52,7 +59,7 @@ export function deletePet(skin,clear,remove) {
 }
 
 function clearLocal(skin,removeFavorite=false) {
-  window.localStorage.removeItem(roleKey(skin))
+  if(!removeFavorite)window.localStorage.removeItem(roleKey(skin))
   drafts.delete(skin)
   clearModelDraft(skin)
   const settings=store.get().settings
@@ -179,6 +186,62 @@ async function syncLinked(skin,chat,role,open=false) {
     markSync(skin,chat.id,true)
     throw error
   }
+}
+
+async function modelPreference(skin,op,choice) {
+  const response=await window.fetch(routeBase()+'/pet-models',{
+    method:'POST',headers:{'content-type':'application/json','x-dsh-desk-pet':'models'},
+    body:JSON.stringify({op,skin,choice,sessionId:readLinks().get(skin)?.id})
+  })
+  if(!response.ok)throw Error(skin)
+  return response.json()
+}
+
+export async function checkCompanion(id){
+  const link=readLinks().get(id)
+  const row=services.sessions?.list?.getSnapshot?.()?.byId?.[link?.id]
+  const {selected,current,linked}=await modelPreference(id,'status')
+  const model=current || selected
+  return {
+    chat:!link?.id?'chat.none':!linked || row?.archived || row?.deleted?'hub.unlinked':
+      row?.unavailable?'chat.retry':link.needsSync?'chat.pending':'chat.ready',
+    model:model && [model.provider,model.model,model.reasoningEffort].filter(Boolean).join(' / '),
+    mismatch:!!selected && linked && (selected.model!==current?.model || selected.provider!==current?.provider ||
+      selected.reasoningEffort && selected.reasoningEffort!==current?.reasoningEffort)
+  }
+}
+
+export function exportPrivate(list) {
+  return serialized(async()=>{
+    const entries=[]
+    for(const {id} of list){
+      const role=JSON.parse(window.localStorage.getItem(roleKey(id))||'null')
+      const {selected}=await modelPreference(id,'status')
+      if(role || selected)entries.push({id,role:role && {name:role.name,address:role.address,prompt:role.prompt},model:selected||null})
+    }
+    return entries
+  })
+}
+
+export function importPrivate(entries) {
+  return serialized(async()=>{
+    const failed=[]
+    for(const {id,role,model} of entries) {
+      try {
+        if(role) {
+          window.localStorage.setItem(roleKey(id),JSON.stringify(role))
+          drafts.delete(id)
+          const chat=readLinks().get(id)
+          if(chat?.id)await syncLinked(id,chat,role)
+        }
+        if(model) {
+          await modelPreference(id,'save',model)
+          clearModelDraft(id)
+        }
+      } catch { failed.push(id) }
+    }
+    return failed
+  })
 }
 
 function Persona({skin,t,manage,link}) {

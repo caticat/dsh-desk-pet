@@ -104,7 +104,7 @@ export function layersOf(id, pose, literal) {
   var meta = skinMeta(id)
   var poses = meta && meta.poses
   if (!poses) return null
-  return poses[resolvePose(meta,pose,literal || store.get().settings.defaultActions?.[id])] || null
+  return poses[resolvePose(meta,pose,literal || store.get().settings.defaultActions?.[id]===true)] || null
 }
 
 // The Host reports asset paths rooted at the bare route segment, because the
@@ -175,10 +175,14 @@ export function loadSkins(query) {
     .then(function (data) {
       if (request !== skinRequest) return
       if (!data || !Array.isArray(data.skins)) throw new Error('malformed skin list')
+      const previous = new Map(skinState.list.map(item=>[item.id,item]))
       var list = []
       for (var i = 0; i < data.skins.length; i++) {
         var normalized = normalizeSkinEntry(data.skins[i])
-        if (normalized) list.push(normalized)
+        if (normalized) {
+          const old=previous.get(normalized.id)
+          list.push(old && JSON.stringify(old)===JSON.stringify(normalized) ? old : normalized)
+        }
       }
       // A valid Host always has bundled skins. A transient empty response must
       // not erase a user's choice or cached artwork.
@@ -210,6 +214,19 @@ export function loadSkins(query) {
     })
 }
 
+// A successful mutation is final. A failed GET must never replay a write.
+async function reconcileSkin(entry) {
+  const item=normalizeSkinEntry(entry)
+  if(item && item.poses) {
+    const old=skinMeta(item.id)
+    const list=skinState.list.filter(s=>s.id!==item.id)
+    if(old)item.backupVersion=entry.backupVersion || (old.version!==item.version?old.version:old.backupVersion)
+    putSkins({list:[...list,item],catalog:skinState.catalog.map(row=>row.id===item.id ?
+      {...row,installed:true,update:item.fromStore && row.version!==item.version,repair:false}:row)})
+  }
+  await loadSkins()
+}
+
 export function downloadSkin(id, activate) {
   var previous = store.get().settings.skin
   if (typeof window.fetch !== 'function') return Promise.reject(new Error('unsupported'))
@@ -235,13 +252,10 @@ export function downloadSkin(id, activate) {
         return data
       })
     })
-    .then(function () {
-      return loadSkins()
-    })
+    .then(data=>reconcileSkin(data.skin))
     .then(function () {
       putSkins({ busy: null })
-      if (skinState.error || !skinMeta(id)) throw new Error(skinState.error || 'Missing skin')
-      if (activate && store.get().settings.skin === previous) writeSettings({ skin: id })
+      if (skinMeta(id) && activate && store.get().settings.skin === previous) writeSettings({ skin: id })
     })
     .catch(function (error) {
       putSkins({ busy: null, retry:error.message==='Cancelled'?null:{id,activate,previous} })
@@ -257,8 +271,7 @@ export async function manageSkin(action,id,copyId) {
       headers:{'content-type':'application/json'},body:JSON.stringify({action,id,copyId})})
     const data = await response.json()
     if (!response.ok) throw Error(data.error)
-    await loadSkins()
-    if (skinState.error || !skinMeta(data.skin.id)) throw Error('Missing skin')
+    await reconcileSkin(data.skin)
     if (action==='copy' && previous === store.get().settings.skin) writeSettings({skin:data.skin.id})
   } finally {putSkins({busy:null})}
 }
@@ -326,8 +339,7 @@ export async function importSkin(files, kind, replace) {
     var resp = await window.fetch(routeBase() + '/skins/import'+(replace?'?replace='+encodeURIComponent(replace):''), { method: 'POST', headers: headers, body: body })
     var result = await resp.json()
     if (!resp.ok || !result.skin) throw new Error(result.error || 'HTTP ' + resp.status)
-    await loadSkins()
-    if (skinState.error || !skinMeta(result.skin.id)) throw new Error(skinState.error || 'Missing skin')
+    await reconcileSkin(result.skin)
     return result.skin.id
   } finally {
     putSkins({ busy: null })

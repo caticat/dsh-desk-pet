@@ -28,7 +28,7 @@ export function useSequence(skin,pose,snapshot,enabled) {
   const {settings,sessionId}=snapshot
   const pat=pose==='petted'?snapshot.reaction:null
   const selected = localPose(settings, skin, pose)
-  const active=!selected && enabled && settings.routines && !settings.defaultActions[skin?.id]
+  const active=!selected && enabled && settings.routines && settings.defaultActions[skin?.id] !== true
   React.useEffect(()=>{
     const old=prior.current
     prior.current=null

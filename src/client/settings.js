@@ -128,6 +128,9 @@ function SkinPicker(props) {
   const [sheetError,setSheetError] = React.useState(false)
   const [tag,setTag] = React.useState('')
   const [order,setOrder] = React.useState('featured')
+  const [search,setSearch]=React.useState('')
+  const [compact,setCompact]=React.useState(false)
+  const [sort,setSort]=React.useState('default')
   const tags = [...new Set(catalog.flatMap(item=>item.tags || []))]
   React.useEffect(() => {
     if (tag && !catalog.some(item => item.tags?.includes(tag))) setTag('')
@@ -164,6 +167,7 @@ function SkinPicker(props) {
   }
 
   function show(section, force) {
+    if(section==='installed' && !force)setSearch('')
     if (!force && section === tab[0]) return
     if (section === 'preferences') lastSection.current = tab[0]
     setSheet('')
@@ -180,7 +184,7 @@ function SkinPicker(props) {
   function run(promise, okKey, selectInstalled) {
     notice[1]('')
     promise.then(function (result) {
-      if (selectInstalled) tab[1]('installed')
+      if (selectInstalled) {setSearch('');tab[1]('installed')}
       notice[1](okKey==='skin.imported' && result ? {imported:result} : t(okKey))
     }).catch(function (error) {
       var message = String(error.message || error)
@@ -218,6 +222,7 @@ function SkinPicker(props) {
       },id))
   }
 
+  React.useEffect(()=>{setSearch('')},[props.current])
   const removeTrigger = React.useRef(null)
   React.useEffect(() => {
     if (removing && removing !== byId.get(props.current)) setRemoving(null)
@@ -254,10 +259,19 @@ function SkinPicker(props) {
   function installedPanel() {
     const skin = byId.get(props.current)
     const update = updates.find(item => item.id === props.current)
+    const many=installed.length>4
+    const shown=many ? installed.filter(item=>[item.id,item.name?.zh,item.name?.en,skinText(item.name)].join(' ').toLowerCase().includes(search.trim().toLowerCase())) : installed
+    if(many && sort==='name')shown.sort((a,b)=>skinText(a.name).localeCompare(skinText(b.name)))
+    if(many && sort==='active')shown.sort((a,b)=>Number(b.id===props.current)-Number(a.id===props.current))
     const local = skin?.builtin === false && !skin.fromStore && !skin.needsRepair
     return h('div', { style: STACK },
       !notice[0] && h('span',{className:'dp-note'},t('skin.activeHelp')),
-      h('div', { className: 'dp-cards' }, installed.map(function (skin) {
+      many && h('div',{className:'dp-search'},
+        h('input',{type:'search',value:search,'aria-label':t('hub.search'),placeholder:t('hub.search'),onChange:e=>{setSearch(e.target.value);setRemoving(null)}}),
+        selector(t('skin.order'),['default','active','name'],sort,setSort,key=>t('hub.'+key),'local-order'),
+        h('button',{type:'button','aria-pressed':compact,onClick:()=>setCompact(!compact)},t('hub.compact'))),
+      !shown.length && h('span',{className:'dp-note'},t('skin.empty')),
+      h('div', { className: 'dp-cards'+(many && compact?' dp-compact':'') }, shown.map(function (skin) {
         const active = skin.id === props.current
         const removable = active && skin.builtin === false
         const name = skinText(skin.name) || skin.id
@@ -298,9 +312,9 @@ function SkinPicker(props) {
           show('store',false)
         }),
         skin.github && link('https://github.com/'+skin.github,t('skin.author',{author:skin.author||skin.github}))),
-      h('span',{className:'dp-note'},skinText(skin.description)),
+      skin.description && h('span',{className:'dp-note'},skinText(skin.description)),
       h('div',{className:'dp-note','data-action':'skin-overview'},
-        t('profile.'+(settings.personalities[skin.id]||skinProfile(skin)))+' · '+
+        t('profile.'+(Object.hasOwn(settings.personalities,skin.id)?settings.personalities[skin.id]:skinProfile(skin)))+' · '+
         (skin.kind==='slime'?t('skin.slime'):t(Object.keys(settings.poseOverrides[skin.id]||{}).length || Object.keys(settings.effectOverrides[skin.id]||{}).length ? 'pet.stats':'pet.baseStats',{
           n:poseKeys.filter(key=>skin.poses?.[key]?.body).length,total:poseKeys.length,
           clips:Object.keys(skin.motion?.strips||{}).length,
@@ -365,6 +379,8 @@ function SkinPicker(props) {
           action(t(downloadLabel),'download-skin',()=>run(downloadSkin(id,!existing),'skin.downloaded',!existing),id)),
       h('details',{className:'dp-store-info',name:'dp-catalog'},
         h('summary',null,t('skin.more')),
+        item.changelog && h('p',{className:'dp-note'},item.changelog),
+        updating && h('p',{className:'dp-note'},t('hub.diff',{before:Object.keys(existing.poses||{}).length,after:item.poseCount??'?',old:Object.keys(existing.motion?.strips||{}).length,next:item.stripCount??'?'})),
         item.minPluginVersion && h('span',{className:'dp-note'},t('meta.title')+' ≥ v'+item.minPluginVersion),
         !!item.poseCount && h('span',{className:'dp-note'},t('skin.count',item)),
         !!Object.keys(item.fallbacks||{}).length && h('span',{className:'dp-note'},
@@ -669,6 +685,6 @@ export function makeSettingsSection(t, subscribeLocale) {
             h('div', { className: 'dp-item', role: 'status' },
               [...new Set(notices)].map((text, i) =>
                 text && h('span', { className: 'dp-note', key: i }, text)))),
-        group('tools',null,h(Maintenance,{t,skinText}))))
+        group('tools',null,h(Maintenance,{t,skinText,openInstalled:()=>tab[1]('installed')}))))
   }
 }

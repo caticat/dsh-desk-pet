@@ -16,13 +16,32 @@ export function PosePreview({ skins, current, t, profile }) {
   const skin = skins.find(item => item.id === current)
   const [step,setStep]=React.useState(-1)
   const settings = store.get().settings
-  const standard = !!settings.defaultActions[skin?.id]
+  const standard = settings.defaultActions[skin?.id] === true
   const selected = localPose(settings, skin, pose)
   const sequence = !standard && !selected && settings.routines && skin?.motion?.sequences?.[pose]
   const animated = behavior(settings,'animations') && !prefersReducedMotion()
   const [timeline,setTimeline]=React.useState([])
   const [run,setRun]=React.useState(0)
   const last = React.useRef({})
+  function tour(){
+    const frames=[]
+    for(const event of ['idle-calm','thinking','reading','executing','celebrating','idle-full','petted']){
+      const custom=localPose(settings,skin,event)
+      const seq=!standard && !custom && settings.routines && skin.motion?.sequences?.[event]
+      const {intro,loop,pick}=sequenceParts(skin,seq,false)
+      const ms=1000/(seq?.fps||4)
+      const length=skin.motion?.durations?.[event] || (event==='celebrating'?2000:1350)
+      for(let i=0;i*ms<length;i++){
+        const key=intro[i] || (loop.length?loop[(i-intro.length)%loop.length]:pick) || custom
+        const span=Math.min(ms,length-i*ms)
+        const prev=frames.at(-1)
+        if(prev?.event===event && prev.key===key)prev.ms+=span
+        else frames.push({event,key,ms:span})
+      }
+    }
+    frames.push({rest:true,key:'idle-calm'})
+    setFrame(null);setPaused(false);setTimeline(frames);setRun(n=>n+1);setStep(0)
+  }
   function replay(repeat) {
     const {intro,loop,pick,end} = sequenceParts(skin,sequence,repeat,last.current[pose])
     if (pick) last.current[pose]=pick
@@ -84,6 +103,7 @@ export function PosePreview({ skins, current, t, profile }) {
   }
   function picture(key, size) {
     const playing = size === 128 && sample
+    if (playing?.event) key=playing.event
     if (playing?.rest) key='idle-calm'
     const literal = playing?.key || localPose(settings, skin, key)
     const level = actions[key].level || 'calm'
@@ -185,6 +205,11 @@ export function PosePreview({ skins, current, t, profile }) {
             !!Object.keys(saved).length && h('div',{className:'dp-actions'},
               !!saved[pose] && h('button',{type:'button','data-action':'reset-one-action',onClick:()=>assign('')},t('bind.resetOne')),
               h('button',{type:'button','data-action':'reset-actions',onClick:restoreActions},t('bind.resetAll')))),
+            layerSkin && h('label',{className:'dp-head'},t('fx.title')+' · '+t('pose.'+pose),
+              h('select',{style:control,'data-action':'pose-effect',value:fx[pose]||'',onChange:e=>setFx(e.target.value)},
+                ['',...petEffects].map(k=>h('option',{key:k,value:k},k?t('fx.'+k):t('bind.auto')+' · '+t('fx.'+(skin.motion?.effects?.[pose]||'auto')))))),
+            !!fx[pose] && h('button',{type:'button','data-action':'reset-effect',onClick:()=>setFx('')},t('fx.reset')),
+            layerSkin && (!animated || !settings.decorations) && h('span',{className:'dp-note'},t('fx.disabled')),
         clip && h('details',{className:'dp-frames'},
           h('summary',{className:'dp-note',style:{cursor:'pointer',display:'list-item'}},t('bind.frame')+' · '+t('preview.strip',clip)),
           h('label', { className: 'dp-size' },
@@ -198,6 +223,7 @@ export function PosePreview({ skins, current, t, profile }) {
             onKeyDown: e => { if (e.key === 'Home') scrub(0) } }))),
         h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 5 } },
           animated && h('button',{type:'button','data-action':'preview-sequence',title:t('bind.testing'),onClick:()=>replay(false)},t('preview.try')),
+          animated && h('button',{type:'button','data-action':'preview-tour',onClick:tour},t('hub.tour')),
           animated && pose==='petted' && sequence?.repeat?.length>0 && h('button',{type:'button','data-action':'preview-repeat',onClick:()=>replay(true)},t('preview.again')),
           (animated || frame) && !sample?.rest && h('button', { type: 'button', style: button, 'data-action': 'preview-pause', 'aria-pressed': paused,
             onClick: () => { setFrame(null); setPaused(!paused) } }, t(paused ? 'preview.play' : 'preview.pause')),
@@ -206,18 +232,13 @@ export function PosePreview({ skins, current, t, profile }) {
         (layerSkin || !!custom) && h('details',{className:'dp-action-options'},
           h('summary',null,layerSkin?t('bind.advancedTitle'):t('bind.advanced')),
           h('div',{style:{display:'grid',gap:8,paddingBlock:8}},
-            layerSkin && h('label',{className:'dp-head'},t('fx.title')+' · '+t('pose.'+pose),
-              h('select',{style:control,'data-action':'pose-effect',value:fx[pose]||'',onChange:e=>setFx(e.target.value)},
-                ['',...petEffects].map(k=>h('option',{key:k,value:k},k?t('fx.'+k):t('bind.auto')+' · '+t('fx.'+(skin.motion?.effects?.[pose]||'auto')))))),
-            !!fx[pose] && h('button',{type:'button','data-action':'reset-effect',onClick:()=>setFx('')},t('fx.reset')),
-            layerSkin && (!animated || !settings.decorations) && h('span',{className:'dp-note'},t('fx.disabled')),
             layerSkin && slider('seat',50,100,1,1),
             layerSkin && slider('sway',0,2,.05,100),
             settings.movement[skin.id] && h('button',{type:'button',onClick:()=>setMovement()},t('motion.reset')),
             !!custom && h('label',{className:'dp-toggle'},t('bind.useDefault'),
               h('input',{type:'checkbox',role:'switch','data-action':'default-actions',checked:standard,
                 onChange:e=>pauseActions(e.target.checked)})))),
-        sample && h('span',{className:'dp-note'},t('pose.'+(sample.rest?'idle-calm':sample.key || actual || pose))),
+        sample && h('span',{className:'dp-note'},t('pose.'+(sample.rest?'idle-calm':sample.event || sample.key || actual || pose))),
         layerSkin && !selected && !sequence && !defined(pose) && actual !== skin.motion?.bindings?.[pose] && h('span', null, t('preview.fallback') + ' ' +
           fallbackName(pose))),
       compare && h('div', { style: { flexBasis: '100%' } },

@@ -13,6 +13,16 @@ export const settingsCSS = `
   width:100%; max-width:680px; container-type:inline-size; padding:2px 2px 24px;
   display:grid; grid-template-columns:minmax(0,1fr); gap:18px;
 }
+.dpet-settings .dp-maker {min-width:0;overflow-wrap:anywhere}
+.dpet-settings .dp-maker :is(input,select,textarea) {max-width:100%;min-width:0}
+.dpet-settings .dp-maker .dp-maker-meta label {min-width:0}
+.dpet-settings .dp-maker h4 {margin:18px 0 9px;padding-top:12px;border-top:1px solid var(--rule);font-size:13px;color:var(--accent)}
+.dpet-settings .dp-maker .dp-community select {max-width:100%;min-width:0}
+.dpet-settings .dp-compact .dp-card img,.dpet-settings .dp-compact .dp-card>svg {height:50px!important;max-width:100%}
+.dpet-settings .dp-compact .dp-card {padding-block:6px}
+.dpet-settings .dp-search input[type=search] {background:var(--surface);color:inherit;border:1px solid var(--rule);border-radius:8px;min-width:0;padding:6px 9px;flex:1 1 140px}
+.dpet-settings .dp-search select {font:inherit;font-size:12px;background:var(--surface);color:inherit;border:1px solid var(--rule);border-radius:8px}
+.dpet-settings .dp-search [aria-pressed=true] {background:var(--tint);color:var(--accent);border-color:var(--accent)}
 .dpet-settings .dp-maker {padding:12px;border:1px solid var(--rule);border-radius:12px;font-size:13px}
 .dpet-settings .dp-thresholds summary,.dpet-settings .dp-maker summary {cursor:pointer;color:var(--accent);font-weight:600}
 .dpet-settings .dp-maker-meta,.dpet-settings .dp-maker-grid {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}

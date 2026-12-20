@@ -1,11 +1,11 @@
 import { validNewSkinId } from '../../skin-pack.js'
 import { notificationAccess } from './notifications.js'
 import { activityPose } from './policy.js'
-import { PetChat } from './pet-chat.js'
+import { PetChat, checkCompanion, exportPrivate, importPrivate } from './pet-chat.js'
 import { poseKeys } from '../../actions.js'
 import { React,h,services } from './runtime.js'
 import { store,writeSettings,readSettings,clampSize,useSnapshot } from './state.js'
-import { useSkins,skinMeta,manageSkin,importSkin } from './skins.js'
+import { useSkins,skinMeta,manageSkin,importSkin,loadSkins } from './skins.js'
 
 const button=(title,onClick,props={})=>h('button',{type:'button',onClick,...props},title)
 
@@ -42,33 +42,72 @@ export function Manager({skin,t,busy,run,catalog=[]}) {
       button(t('v.confirm'),accept,{disabled:busy}),button(t('skin.cancel'),()=>setConfirm(''))))
 }
 
-export function Maintenance({t,skinText}) {
+export function Maintenance({t,skinText,openInstalled}) {
   const snap=useSnapshot(), skins=useSkins()
   const readVersion=React.useRef(0)
   const [restore,setRestore]=React.useState(null)
   const [msg,setMsg]=React.useState('')
   const skin=skinMeta(snap.settings.skin)
-  function save() {
-    const a=document.createElement('a')
-    a.href=URL.createObjectURL(new Blob([JSON.stringify({plugin:'dsh-desk-pet',schema:2,settings:snap.settings},null,2)],{type:'application/json'}))
-    a.download='desk-pet-settings.json'
-    a.click()
-    window.setTimeout(()=>URL.revokeObjectURL(a.href),30000)
+  const [health,setHealth]=React.useState(null)
+  const report=health?.id===snap.settings.skin?health:null
+  async function inspect(){
+    const id=snap.settings.skin
+    setHealth({id,chat:'model.loading'})
+    try{setHealth({id,...await checkCompanion(id)})}
+    catch{setHealth({id,chat:'model.failed'})}
+  }
+  const [privateData,setPrivate]=React.useState([])
+  const [include,setInclude]=React.useState(false)
+  const [working,setWorking]=React.useState(false)
+  async function save(full=false) {
+    setWorking(true)
+    setMsg('')
+    try {
+      const personal=full ? await exportPrivate(skins.list) : undefined
+      const a=document.createElement('a')
+      const blob=new Blob([JSON.stringify({plugin:'dsh-desk-pet',schema:2,settings:snap.settings,personal},null,2)],{type:'application/json'})
+      if(blob.size>32*1048576)throw Error()
+      a.href=URL.createObjectURL(blob)
+      a.download=full?'companion-private.json':'desk-pet-settings.json'
+      a.click()
+      window.setTimeout(()=>URL.revokeObjectURL(a.href),30000)
+    } catch { setMsg('hub.backupFailed') } finally { setWorking(false) }
+  }
+  function applyBackup(){
+    const finish=failed=>{
+      const ok=writeSettings({...restore,skin:target})
+      setRestore(null)
+      setMsg(failed.length?{failed}:ok?'v.done':'')
+      setWorking(false)
+    }
+    if(!include)return finish([])
+    setWorking(true)
+    return importPrivate(privateData).then(finish,()=>{setWorking(false);setMsg('hub.backupFailed')})
   }
   async function load(e) {
     const request=++readVersion.current
     const file=e.target.files[0]
     e.target.value=''
     setRestore(null)
+    setInclude(false)
+    setPrivate([])
     setMsg('')
     if (!file) return
     try {
-      if (file.size>4*1048576) throw Error()
+      if (file.size>32*1048576) throw Error()
       const data=JSON.parse(await file.text())
       if(data.plugin!=='dsh-desk-pet'||![1,2].includes(data.schema)||typeof data.settings?.skin!=='string'||
         !/^[a-z0-9][a-z0-9_-]{0,47}$/.test(data.settings.skin)||!Number.isFinite(data.settings.size))throw Error()
       const settings=readSettings(JSON.stringify(data.settings))
-      if(request===readVersion.current)setRestore(settings)
+      const rows=data.personal??[]
+      if(!Array.isArray(rows) || new Set(rows.map(row=>row.id)).size!==rows.length)throw Error()
+      const entries=rows.map(({id,role,model})=>{
+        if(typeof id!=='string'||!/^[a-z0-9][a-z0-9_-]{0,47}$/.test(id))throw Error()
+        if(role && (!['name','address','prompt'].every(key=>typeof role[key]==='string')||!role.name.trim()))throw Error()
+        if(model && (!['provider','model'].every(key=>typeof model[key]==='string') || model.reasoningEffort!=null && typeof model.reasoningEffort!=='string'))throw Error()
+        return {id,role:role && {name:role.name,address:role.address,prompt:role.prompt},model:model && {provider:model.provider,model:model.model,reasoningEffort:model.reasoningEffort}}
+      })
+      if(request===readVersion.current){setPrivate(entries);setRestore(settings)}
     } catch {if(request===readVersion.current)setMsg('v.badBackup')}
   }
   const missing=restore && !skinMeta(restore.skin)
@@ -76,24 +115,36 @@ export function Maintenance({t,skinText}) {
   const permission=notificationAccess()
   return h('div',{className:'dp-item'},
     h('p',{className:'dp-note'},t('v.private')),
-    h('div',{className:'dp-actions'},button(t('v.backup'),save),
-      h('input',{type:'file',hidden:true,accept:'.json','data-action':'settings-file',onChange:load}),
-      button(t('v.restore'),e=>e.currentTarget.previousElementSibling.click(),{'data-action':'choose-backup'})),
+    h('div',{className:'dp-actions'},button(t('v.backup'),()=>save(),{disabled:working}),
+      button(t('hub.private'),()=>save(true),{disabled:working||!skins.loaded||!!skins.error||!!skins.busy||skins.refreshing,'data-action':'private-export'}),
+      h('input',{type:'file',hidden:true,accept:'.json',disabled:working,'data-action':'settings-file',onChange:load}),
+      button(t('v.restore'),e=>e.currentTarget.previousElementSibling.click(),{disabled:working,'data-action':'choose-backup'})),
+    h('span',{className:'dp-note'},t('hub.privateHint')),
     restore && h('div',{className:'dp-actions dp-restore'},
       missing && h('span',{role:'alert','data-action':'missing-backup-companion'},t('prefs.backupMissing',{id:restore.skin})),
       h('div',{className:'dp-note'},t('prefs.backupPreview',{name:skinText(skinMeta(target)?.name)||target,size:restore.size})),
-      button(t('prefs.backupConfirm'),()=>{const ok=writeSettings({...restore,skin:target});setRestore(null);setMsg(ok?'v.done':'')},{'data-action':'restore-settings'}),
-      button(t('skin.cancel'),()=>setRestore(null))),
-    msg && h('p',{role:'status'},t(msg)),
+      privateData.length>0 && h('details',{style:{width:'100%'}},
+        h('summary',null,t('hub.review')),
+        privateData.map(({id,role,model})=>h('pre',{key:id,className:'dp-prompt'},[id,role?.name,role?.address,role?.prompt,model?.provider,model?.model,model?.reasoningEffort].filter(Boolean).join('\n'))),
+        h('label',{className:'dp-toggle'},t('hub.trust'),h('input',{type:'checkbox',role:'switch',checked:include,disabled:working,'data-action':'include-private',onChange:e=>setInclude(e.target.checked)}))),
+      button(t(include?'hub.apply':'prefs.backupConfirm'),applyBackup,{disabled:working,'data-action':'restore-settings'}),
+      button(t('skin.cancel'),()=>setRestore(null),{disabled:working})),
+    msg && h('p',{role:'status'},msg.failed?t('hub.partial')+' '+msg.failed.join(', '):t(msg)),
     h('h4',null,t('v.diagnostics')),
-    h('div',{className:'dp-note'},t('meta.title')+' 2.1.0 · '+t('prefs.diagnostic',{
+    h('div',{className:'dp-note'},t('meta.title')+' 2.5.0 · '+t('prefs.diagnostic',{
       name:skinText(skin?.name)||snap.settings.skin,version:skin?.version||'—',
       count:skin?.kind==='slime'?'SVG':t('preview.coverage',{n:Object.keys(skin?.poses||{}).length,total:poseKeys.length}),
       state:t('pose.'+activityPose(snap.level||'calm',snap.activity||'idle',snap.running))
     })),
     h('div',{className:'dp-note'},t('skin.store')+' · '+ (skins.offline||skins.error?t('skin.cached'):t('prefs.catalogCount',{n:skins.catalog.length}))+' · '+
       t('notify.label')+' · '+(!snap.settings.notifyOnComplete?t('prefs.notifyOff'):snap.notifyError || t(snap.notifyOffline?'notify.offline':permission.label))),
-    skin?.needsRepair && h('p',null,t('skin.damaged')))
+    skin?.needsRepair && h('p',{className:'dp-warning'},t('skin.damaged')),
+    report && h('div',{className:'dp-note',role:'status'},t(report.chat),
+      report.model && ' · '+report.model,report.mismatch && h('p',null,t('hub.mismatch'))),
+    h('div',{className:'dp-actions'},
+      button(t('hub.check'),inspect,{'data-action':'diagnose',disabled:report?.chat==='model.loading'}),
+      (skins.offline||skins.error) && button(t('skin.refresh'),()=>loadSkins('?refresh=1'),{disabled:skins.refreshing||!!skins.busy}),
+      (report || skin?.needsRepair) && button(t('hub.manage'),openInstalled)))
 }
 
 export function useVisibility(snapshot) {

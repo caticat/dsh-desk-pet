@@ -1,10 +1,18 @@
-# Companion for DSH 2.1.0
+# Companion for DSH 2.5.0
 
 [中文说明](./README.md) · [Acceptance checks](#acceptance-checks)
 
 Companion sits above the composer and follows the selected conversation. Pixel Whale Maid is the default. Hoodie Whale and Gel Slime are bundled. Open **Plugins** in DSH, add the plugin directory or install the package through the plugin manager, then enable **Companion**. Requires Node.js 20 or later and DSH matching `^0.3.0-rc.2`.
 
 The sidebar project is named 伙伴. Upgrades rename the old default title 宠物 in place, keeping the project path, chats and preferences. Custom titles and name conflicts are left alone. The plugin ID remains `dsh-desk-pet`.
+
+## New in 2.5.0
+
+- With five or more companions, search and sort the installed list or use compact cards. In the action editor, choose effects directly or play a routine without sending messages.
+- In the maker, choose one of five IndexedDB drafts. Copying a layered companion replaces the current draft after confirmation. Use a fresh ID. Replacing a pose replaces its layers. Publish only artwork you have permission to share.
+- Choose one horizontal strip or 2–32 equal square frames sorted by numeric filename. Set 1–24 fps per clip. Check alignment warnings and remove missing timeline frames before export. Each assembled image must fit 4 MiB and the ZIP must fit 32 MiB.
+- Diagnostics checks the linked chat and model. The optional **private backup** contains installed companions’ locally saved personas, names, forms of address and host model preferences in plain text. Keep it private. Review the entries and opt in before applying them to linked chats. Unlisted choices are preserved. Artwork, drafts, credentials and conversations stay out of backups.
+- Store details show version, pose and strip counts when available, plus release notes supplied by the catalog. If installation succeeds but the catalog fails to reload, refresh the list.
 
 ## Customize a companion
 
@@ -41,7 +49,7 @@ Check the installed companion summary for pose coverage, animations and local ed
 
 When bubbles are enabled, the active companion chat shows a short excerpt from the latest assistant reply on completion. Work chats keep preset lines. By default, notifications are muted only while viewing the completed session in the focused window. Refresh checks the catalog without installing anything. Download again repairs installed assets.
 
-Persona preferences are stored in the browser and under `~/.dsh/desk-pet-chats/` on the host. They are sent to the selected model in companion chats and excluded from settings backups and companion submissions. Keep secrets out of these fields. Removing a companion retains its old conversation and persona.
+Persona preferences are stored in the browser and under `~/.dsh/desk-pet-chats/` on the host. They are sent to the selected model in companion chats and excluded from standard backups and companion submissions. The optional private export includes saved local personas and model preferences. Keep secrets out of these fields. Removing a companion retains its old conversation and persona.
 
 Custom prompts support multiline Markdown and replace the preset in full. There is no fixed character count. Browser storage, request size and model context still apply. Review an author’s prompt under **Review companion prompt** before choosing **Use this prompt**. This saves the displayed text in place of the personal prompt. Changed presets require fresh approval. **Restore defaults** resets the name and address, then restores the reviewed version if it still matches, or the plugin default otherwise.
 
