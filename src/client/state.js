@@ -68,7 +68,7 @@ export function behavior(settings, key) {
 export function readSettings(backup) {
   var next = {
     ...behaviorDefaults,
-    schema:2, motionStyle:"gentle", decorations:true, physicsMotion:true, focusMode:false, routines:true, dayCycle:false, quickMenu:true, updateAlerts:false,
+    schema:2, motionStyle:"gentle", decorations:true, physicsMotion:true, focusMode:false, routines:true, dayCycle:false, quickMenu:true, companionStats:false, updateAlerts:false,
     passThrough: false,
     lines: {},
     personalities: {},
@@ -91,6 +91,7 @@ export function readSettings(backup) {
     if (!raw) return next
     var parsed = JSON.parse(raw)
     if (!parsed || typeof parsed !== 'object') return next
+    if (!backup && parsed.companionStats===true) next.companionStats=true
     if (parsed.motionStyle === 'lively') next.motionStyle = 'lively'
     for (const key of ['decorations','physicsMotion','focusMode','routines','dayCycle','quickMenu','updateAlerts']) if(typeof parsed[key]==='boolean')next[key]=parsed[key]
     if (Array.isArray(parsed.favorites)) next.favorites = parsed.favorites.filter(id => typeof id === 'string' && SKIN_ID_RE.test(id))

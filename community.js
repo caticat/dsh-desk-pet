@@ -64,8 +64,8 @@ export async function prepareSubmission(input, source) {
     info.category === input.category && input.rightsConfirmed === true &&
     ['zh','en'].every(lang => safe(name?.[lang],48) && safe(description?.[lang],160)))
   const motion = normalizeMotion(raw.motion)
-  const minimum = raw.minPluginVersion ?? (motion.sequences?'2.0.0':'1.5.0')
-  requireValue(typeof minimum==='string' && /^\d+\.\d+\.\d+$/.test(minimum) && semver.valid(minimum) && (!motion.sequences || semver.gte(minimum,'2.0.0')))
+  const minimum = raw.minPluginVersion ?? (motion.reactions?'2.6.0':motion.sequences?'2.0.0':'1.5.0')
+  requireValue(typeof minimum==='string' && /^\d+\.\d+\.\d+$/.test(minimum) && semver.valid(minimum) && (!motion.reactions || semver.gte(minimum,'2.6.0')) && (!motion.sequences || semver.gte(minimum,'2.0.0')))
   const { files, strips } = skinPlan(raw)
   const paths = new Map()
   const entries = []

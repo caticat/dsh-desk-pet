@@ -16,6 +16,12 @@ export const settingsCSS = `
 .dpet-settings .dp-maker {min-width:0;overflow-wrap:anywhere}
 .dpet-settings .dp-maker :is(input,select,textarea) {max-width:100%;min-width:0}
 .dpet-settings .dp-maker .dp-maker-meta label {min-width:0}
+.dpet-settings .dp-reactions {padding-block:8px}
+.dpet-settings .dp-reactions .dp-actions {gap:6px;margin-block:10px}
+.dpet-settings .dp-reactions .dp-actions label {display:inline-flex;align-items:center;gap:5px;min-width:0;max-width:100%}
+.dpet-settings .dp-reactions input[type=checkbox] {accent-color:var(--blue)}
+.dpet-settings .dp-reactions .dp-actions>span {font-weight:600;min-width:42px}
+.dpet-settings button[data-reaction][aria-pressed=true] {background:var(--tint);color:var(--accent);border-color:var(--accent)}
 .dpet-settings .dp-maker h4 {margin:18px 0 9px;padding-top:12px;border-top:1px solid var(--rule);font-size:13px;color:var(--accent)}
 .dpet-settings .dp-maker .dp-community select {max-width:100%;min-width:0}
 .dpet-settings .dp-compact .dp-card img,.dpet-settings .dp-compact .dp-card>svg {height:50px!important;max-width:100%}

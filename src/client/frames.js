@@ -67,6 +67,6 @@ export async function fromInstalled(skin,bounds) {
   }
   const motion=skin.motion||{}
   return {art,draft:skin.speech||{},meta:{id:'',zh:skin.name?.zh||'',en:skin.name?.en||'',
-    personality:motion.personality||'playful',effects:motion.effects,sequences:motion.sequences,bindings:motion.bindings,
+    reactions:motion.reactions,pastimes:motion.pastimes,personality:motion.personality||'playful',effects:motion.effects,sequences:motion.sequences,bindings:motion.bindings,
     persona:skin.persona,overhang:skin.overhang,motion,preview:skin.thumbUrl?await load(skin.thumbUrl):undefined}}
 }

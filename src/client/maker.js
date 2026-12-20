@@ -1,3 +1,4 @@
+import {ReactionEditor} from './reactions.js'
 import { framesFrom, fromInstalled } from './frames.js'
 import { WorkingFx } from './artwork.js'
 import { Timeline } from './sequence.js'
@@ -108,7 +109,7 @@ function Editor({ t, busy, install, catalog=[], installed=[],slot,switchSlot,kee
     baseline.current = null
     const items = Object.fromEntries(Object.entries(art).map(([key,item])=>[key,{...item,url:undefined}]))
     const empty = !Object.keys(items).length && !meta.id && !meta.en && !meta.zh &&
-      !Object.keys(draft).length && !meta.persona && !meta.bindings && !meta.sequences && !meta.effects && meta.personality==='playful'
+      !Object.keys(draft).length && !meta.persona && !meta.bindings && !meta.sequences && !meta.effects && !meta.reactions && !meta.pastimes && meta.personality==='playful'
     let active = true
     setStatus('draft.saving')
     draftStore(empty ? null : {meta,draft,art:items},slot).then(()=>{
@@ -145,7 +146,8 @@ function Editor({ t, busy, install, catalog=[], installed=[],slot,switchSlot,kee
     setArt(copy)
     setError('')
   }
-  const broken=Object.entries(meta.sequences||{}).filter(([,seq])=>
+  const allSequences=[...Object.entries(meta.sequences||{}),...Object.entries(meta.reactions||{}).flatMap(([key,items])=>items.map(item=>[key,item]))]
+  const broken=allSequences.filter(([,seq])=>
     Object.values(seq).some(list=>Array.isArray(list)&&list.some(k=>!art[k])))
   function repair(){
     const sequences={}
@@ -153,7 +155,12 @@ function Editor({ t, busy, install, catalog=[], installed=[],slot,switchSlot,kee
       sequences[event]=Object.fromEntries(Object.entries(seq).map(([phase,list])=>
         [phase,Array.isArray(list)?list.filter(k=>art[k]):list]))
     }
-    setMeta({...meta,sequences})
+    const reactions={}
+    for(const [key,items] of Object.entries(meta.reactions||{})){
+      reactions[key]=items.map(item=>({...item,...Object.fromEntries(['start','loop','end'].map(phase=>
+        [phase,(item[phase]||[]).filter(k=>art[k])]))})).filter(item=>item.loop.length)
+    }
+    setMeta({...meta,sequences,reactions})
     setError('')
   }
   function view(item){
@@ -196,7 +203,7 @@ function Editor({ t, busy, install, catalog=[], installed=[],slot,switchSlot,kee
     setWorking(true)
     setError('')
     try {
-      for (const seq of Object.values(meta.sequences||{})) {
+      for (const [,seq] of allSequences) {
         for (const list of Object.values(seq)) {
           if (Array.isArray(list) && list.some(key=>!art[key])) throw Error('maker.missingFrame')
         }
@@ -298,6 +305,7 @@ function Editor({ t, busy, install, catalog=[], installed=[],slot,switchSlot,kee
         h('div',{style:{position:'relative',width:104,height:104}},
           h('img',{width:104,height:104,alt:'',src:(art[meta.bindings?.[effectEvent]]||art[effectEvent]||art[actions[effectEvent]?.fallback]||art['idle-calm'])?.url}),
           h(WorkingFx,{effect,pose:effectEvent,level:actions[effectEvent].level})))),
+    ready && h(ReactionEditor,{meta,setMeta,art,t,locked}),
     ready && h(Timeline,{meta,setMeta,art,t}),
     h('h4',null,t('hub.voice')),
     h('details',{name:'dp-making',className:'dp-lines'},h('summary',null,t('role.public')),

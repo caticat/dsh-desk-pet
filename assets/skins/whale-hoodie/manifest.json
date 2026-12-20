@@ -114,7 +114,7 @@
     "zh": "米白卫衣与 Claude 工牌，19 种姿态，支持读书、敲电脑、打盹和摸头。",
     "en": "Cream hoodie and Claude badge · 19 poses including reading, typing, naps and head pats."
   },
-  "version": "2.1.0",
+  "version": "2.6.0",
   "builtin": true,
   "renderer": "layers",
   "overhang": 0.18,
@@ -282,6 +282,43 @@
           "compacting"
         ]
       }
+    },
+    "reactions": {
+      "working-calm": [
+        {
+          "fps": 2,
+          "weight": 1,
+          "start": [
+            "thinking"
+          ],
+          "loop": [
+            "working-calm",
+            "working-calm",
+            "working-calm",
+            "thinking"
+          ],
+          "effect": "none",
+          "zh": "练一小段盲打。",
+          "en": "Touch typing practice."
+        }
+      ],
+      "reading": [
+        {
+          "fps": 2,
+          "weight": 1,
+          "start": [
+            "thinking"
+          ],
+          "loop": [
+            "reading"
+          ],
+          "end": [
+            "thinking"
+          ],
+          "zh": "今天读到哪一页了？",
+          "en": "Where did I leave off?"
+        }
+      ]
     }
   }
 }

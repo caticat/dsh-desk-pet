@@ -1,3 +1,4 @@
+import { clearStats } from './stats.js'
 import { PetModels, clearModelDraft } from './pet-models.js'
 import { routeBase, skinMeta } from './skins.js'
 import { React, h, services } from './runtime.js'
@@ -54,7 +55,7 @@ export function deletePet(skin,clear,remove) {
     drafts.delete(skin)
     clearModelDraft(skin)
     forgetChat(skin)
-    if (clear) clearLocal(skin,true)
+    if (clear) { clearLocal(skin,true); clearStats(skin) }
   })
 }
 

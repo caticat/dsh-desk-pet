@@ -144,3 +144,24 @@ Set effects per event and mark decorative layers per pose. Omit effects for auto
 可选的 motion.seat 指定从顶部算起的支点百分比（50–100，默认 76）。motion.sway 控制待机摆幅（0–2，默认 1）。本机调整优先于伙伴默认值。
 
 Optional motion.seat sets the pivot percentage from the top (50–100, default 76). motion.sway multiplies idle rotation (0–2, default 1). Local overrides take priority.
+
+## 2.6.0 · 成套反应 / Reaction sets
+
+在 manifest.json 中设置下列字段。开场和收尾可省略，循环必须引用当前伙伴有图的姿态。每阶段最多 24 帧，fps 范围 1–12，权重 1–10，中英文短句各最多 32 个 UTF-16 单元。恢复空闲时播放收尾，更高优先级任务可直接打断。
+
+Each event accepts up to six sets. Use petted, waiting, celebrating or error for direct events. The reading, working-calm and idle-full sets are used only during idle activities. Explicit personal pose choices bypass sets. Rapid pats prefer the repeat timeline. A valid loop is required. Start and end are optional. Use 1–12 fps, weights 1–10 and up to 24 frames per phase.
+
+~~~json
+{
+  "minPluginVersion": "2.6.0",
+  "motion": {
+    "pastimes": ["peek", "reading"],
+    "reactions": {
+      "petted": [
+        {"fps": 3, "weight": 2, "start": ["idle-calm"], "loop": ["petted"], "effect": "heart", "zh": "再摸一下！", "en": "One more pat!"},
+        {"fps": 4, "weight": 1, "loop": ["celebrating", "petted"], "end": ["idle-calm"], "effect": "stars", "zh": "闪闪发光！", "en": "Sparkles!"}
+      ]
+    }
+  }
+}
+~~~

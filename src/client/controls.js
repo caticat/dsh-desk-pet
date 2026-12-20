@@ -75,7 +75,7 @@ export function Maintenance({t,skinText,openInstalled}) {
   }
   function applyBackup(){
     const finish=failed=>{
-      const ok=writeSettings({...restore,skin:target})
+      const ok=writeSettings({...restore,skin:target,companionStats:store.get().settings.companionStats})
       setRestore(null)
       setMsg(failed.length?{failed}:ok?'v.done':'')
       setWorking(false)
@@ -131,7 +131,7 @@ export function Maintenance({t,skinText,openInstalled}) {
       button(t('skin.cancel'),()=>setRestore(null),{disabled:working})),
     msg && h('p',{role:'status'},msg.failed?t('hub.partial')+' '+msg.failed.join(', '):t(msg)),
     h('h4',null,t('v.diagnostics')),
-    h('div',{className:'dp-note'},t('meta.title')+' 2.5.0 · '+t('prefs.diagnostic',{
+    h('div',{className:'dp-note'},t('meta.title')+' 2.6.0 · '+t('prefs.diagnostic',{
       name:skinText(skin?.name)||snap.settings.skin,version:skin?.version||'—',
       count:skin?.kind==='slime'?'SVG':t('preview.coverage',{n:Object.keys(skin?.poses||{}).length,total:poseKeys.length}),
       state:t('pose.'+activityPose(snap.level||'calm',snap.activity||'idle',snap.running))
@@ -148,7 +148,7 @@ export function Maintenance({t,skinText,openInstalled}) {
 }
 
 export function useVisibility(snapshot) {
-  const [inactive,setInactive]=React.useState(!!document.hidden)
+  const [inactive,setInactive]=React.useState(!!document.hidden || document.hasFocus?.()===false)
   const hide=snapshot.hide
   React.useEffect(()=>{
     const change=e=>setInactive(e.type==='blur'||document.hidden || (e.type!=='focus' && document.hasFocus?.()===false))

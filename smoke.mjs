@@ -1489,7 +1489,7 @@ const resetPosition = findAll(settingsTree, (n) => n.props && n.props['data-acti
 check('size slider is present and bounded up to 256', !!slider && slider.props.min === 32 && slider.props.max === 256,
   slider && JSON.stringify(slider.props))
 check('three custom threshold inputs are present', thresholdInputs.length === 3, String(thresholdInputs.length))
-check('all fifteen global preferences are labelled keyboard switches', toggles.length === 15 &&
+check('all sixteen global preferences are labelled keyboard switches', toggles.length === 16 &&
   toggles.every(n => n.props.role === 'switch' && n.props['aria-label'] && !n.props.disabled))
 check('six preference groups include animation and diagnostics',
   findAll(settingsTree, n => n.props?.className === 'dp-group').length === 6)
@@ -1755,7 +1755,7 @@ console.log('bundled whale pat alternatives')
     action('preview-sequence').props.onClick()
     frames.push(findAll(render(),n=>n.props?.['data-pet-pose']==='petted')[0]?.props['data-pet-frame'])
   }
-  check('six separate pats alternate hearts and confetti while retaining the pat event',
+  check('six separate pats alternate hearts and stars while retaining the pat event',
     frames.every((key,i)=>['petted','celebrating'].includes(key) && key!==frames[i-1]),frames)
   action('pose-override').props.onChange({target:{value:'reading'}})
   check('fixed pat hides alternatives and repeat controls',!action('preview-choices')&&!action('preview-repeat'))
@@ -2220,7 +2220,7 @@ console.log('extended pet actions')
   }
   local.window.fetch = async url => url.endsWith('/pet-models') ? {ok:true,json:async()=>({owner:'whale'})} : ({ ok: true, json: async () => ({ skins: [
     { id: 'slime', kind:'slime' },
-    { id: 'whale', motion: { sequences:{petted:{start:['thinking'],loop:['idle-full'],repeat:['idle-calm'],fps:4}}, pastimes: ['idle-full'], strips: { thinking: { layer: 'fxL', frames: 16, fps: 8 } },
+    { id: 'whale', motion: { sequences:{petted:{start:['thinking'],loop:['idle-full'],repeat:['idle-calm'],fps:4}}, pastimes: ['idle-full'], reactions:{'idle-full':[{loop:['idle-full'],effect:'steam',en:'Tea break!',zh:'喝茶！'}]}, strips: { thinking: { layer: 'fxL', frames: 16, fps: 8 } },
       durations: { petted: 2100, reading: -10 } }, poses: { 'idle-full': { body: 'snack.png' }, 'idle-calm': { body: 'calm.png' }, thinking: { body: 'think.png', tail: 'tail.png', earL: 'l.png', earR: 'r.png', fxL: 'spark.png', fxR: 'drop.png' } } },
   ] }) })
   const app = applyPlugin(loadPlugin(local, { passThrough: false }), local, sessions)
@@ -2300,11 +2300,12 @@ console.log('extended pet actions')
   advance(40000)
   expect('idle-full', 'autonomy resumes after inactivity')
   const idleLine = speech()
-  check('idle action has its own phrase', !!idleLine && idleLine !== greeting)
+  check('idle action pairs its own phrase and effect', ['Tea break!','喝茶！'].includes(idleLine) && findAll(expand(render()),n=>n.props?.['data-explicit']==='steam').length===1,idleLine)
   row.running = true
   send('turn/start')
   expect('thinking', 'new turn starts thinking')
   const art = expand(render())
+  check('starting work immediately stops the idle bundle', !findAll(art,n=>n.props?.['data-explicit']==='steam').length && !speech())
   check('sprite strip is isolated on the specified layer',
     findAll(art, n => n.props?.src === 'spark.png')[0]?.props.style.animation === 'dsh-strip 2s steps(16,end) infinite' &&
     !findAll(art, n => n.props?.src === 'think.png')[0]?.props.style.animation)
@@ -2449,15 +2450,52 @@ console.log('extended pet actions')
     render()
     return render().props['data-pet-frame']
   }
+  const statsKey='dsh-desk-pet.stats.whale'
+  check('statistics are off by default',!local.storage.get(statsKey))
+  chooseTab(preferences,'preferences')
+  let flushStats
+  local.window.setInterval=fn=>{flushStats=fn;return 1}
+  local.window.clearInterval=()=>{flushStats=null}
+  toggleOption('companionStats',true)
   const one=tapWhale()
+  const verifyBundle=key=>{
+    const item=whale.motion.reactions.petted.find(item=>item.start[0]===key)
+    const fx=findAll(expand(render()),n=>n.props?.['data-explicit']===item?.effect)
+    const text=speech()
+    check('matching effect and phrase for '+key,!!item && fx.length>0 && [item.zh,item.en].includes(text),[fx.length,text])
+  }
+  verifyBundle(one)
   advance(2050)
   render()
   advance(400)
   const two=tapWhale()
+  verifyBundle(two)
   check('live bundled pat alternates after settling',[one,two].sort().join()==='celebrating,petted',[one,two])
   tapWhale()
   advance(350)
   check('live rapid pat uses confetti in the middle of the loop',render().props['data-pet-frame']==='celebrating')
+  check('stats count pats per companion',JSON.parse(local.storage.get(statsKey)||'{}').pats===3)
+  flushStats?.()
+  check('foreground time counts elapsed milliseconds',JSON.parse(local.storage.get(statsKey)||'{}').ms>=2800)
+  local.fire('window','blur',{type:'blur'})
+  render()
+  const pausedTime=JSON.parse(local.storage.get(statsKey)).ms
+  advance(5000)
+  local.fire('window','focus',{type:'focus'})
+  render()
+  flushStats?.()
+  check('blurred window time is excluded',JSON.parse(local.storage.get(statsKey)).ms===pausedTime)
+  const moving=render()
+  moving.props.onPointerDown(pointer)
+  moving.props.onPointerMove({...pointer,clientX:80})
+  moving.props.onPointerUp({...pointer,clientX:80})
+  check('a drag counts once without triggering another pat',JSON.parse(local.storage.get(statsKey)).drags===1 && JSON.parse(local.storage.get(statsKey)).pats===3)
+  toggleOption('companionStats',false)
+  tapWhale()
+  check('pausing statistics preserves previous count',JSON.parse(local.storage.get(statsKey)||'{}').pats===3)
+  detail('clear-stats').props.onClick()
+  detail('clear-stats').props.onClick()
+  check('confirmed clear removes only local totals',!local.storage.get(statsKey))
 
   globalThis.window = env.window
   globalThis.document = env.document

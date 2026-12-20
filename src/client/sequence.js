@@ -1,6 +1,6 @@
 import { localPose } from './state.js'
 import { React,h } from './runtime.js'
-import { poseKeys,chooseLine,normalizeMotion } from '../../actions.js'
+import { poseKeys,chooseLine,normalizeMotion,rotateChoice,idleActivities } from '../../actions.js'
 
 // A repeat replaces the loop. A variant is only used when there is no loop.
 function playable(skin, list) {
@@ -20,21 +20,36 @@ export function sequenceParts(skin,seq,repeat,last) {
   }
 }
 
+export function availableReactions(skin,event){
+  return (skin?.motion?.reactions?.[event]||[]).filter(item=>playable(skin,item.loop).length)
+}
+
 // Event selection stays with the session state machine. Only the drawing changes.
-export function useSequence(skin,pose,snapshot,enabled) {
+export function useSequence(skin,pose,snapshot,enabled,pastime) {
   const [frame,setFrame]=React.useState(null)
   const prior=React.useRef(null)
   const last=React.useRef({})
   const {settings,sessionId}=snapshot
-  const pat=pose==='petted'?snapshot.reaction:null
+  const history=React.useRef(new Map())
+  const pat=snapshot.reaction?.pose===pose?snapshot.reaction:null
   const selected = localPose(settings, skin, pose)
   const active=!selected && enabled && settings.routines && settings.defaultActions[skin?.id] !== true
+  const event=idleActivities.includes(pose) ? (pastime===pose?pose:null) : pose
+  const base=skin?.motion?.sequences?.[pose]
+  const options=active && event && !(pat?.repeat && base?.repeat?.length) ? availableReactions(skin,event) : []
   React.useEffect(()=>{
     const old=prior.current
     prior.current=null
     setFrame(null)
     if(!active || !skin || !window.setTimeout)return
-    const seq=skin.motion?.sequences?.[pose]
+    const slot=skin.id+':'+pose
+    const recent=history.current.get(slot)||[]
+    const bundle=rotateChoice(options,recent)
+    if(bundle){
+      if(history.current.size>=64)history.current.delete(history.current.keys().next().value)
+      history.current.set(slot,recent)
+    }
+    const seq=bundle||base
     const ending=old && old.skin===skin && old.sessionId===sessionId && pose.startsWith('idle-') &&
       old.pose!==pose ? playable(skin,old.seq.end) : []
     if(seq)prior.current={skin,sessionId,seq,pose}
@@ -51,15 +66,16 @@ export function useSequence(skin,pose,snapshot,enabled) {
       } else if(i<ending.length+intro.length)key=intro[i-ending.length]
       else if(loop.length)key=loop[(i-ending.length-intro.length)%loop.length]
       else key=pick
-      setFrame(key ? {pose,sessionId,skin,key} : null)
+      setFrame(key ? {pose,sessionId,skin,key,bundle,pat,event} : null)
       i++
       if(i<=ending.length+intro.length || loop.length>1)timer=window.setTimeout(step,ms)
     }
     step()
     return ()=>window.clearTimeout(timer)
-  },[skin,sessionId,active,pose,pat])
-  if (selected) return selected
-  return active && frame?.pose===pose && frame.skin===skin && frame.sessionId===sessionId ? frame.key : null
+  },[skin,sessionId,active,pose,pat,event])
+  const live=active && frame?.pose===pose && frame.skin===skin && frame.sessionId===sessionId &&
+    frame.pat===pat && frame.event===event ? frame : null
+  return {frame:selected||live?.key,bundle:live?.bundle,pending:options.length>0 && !live}
 }
 
 export function Timeline({meta,setMeta,art,t}) {

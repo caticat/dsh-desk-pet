@@ -189,7 +189,7 @@ export function WhaleArt(props) {
   const meta = skinMeta(props.skin)
   const actual = Object.keys(meta?.poses || {}).find(key => meta.poses[key] === layers)
   const clip = meta?.motion?.strips?.[actual]
-  const effect=store.get().settings.effectOverrides[props.skin]?.[props.event || pose] || meta?.motion?.effects?.[props.event || pose]
+  const effect=store.get().settings.effectOverrides[props.skin]?.[props.event || pose] || props.reactionEffect || meta?.motion?.effects?.[props.event || pose]
 
   function layerImg(key, className, src, zIndex) {
     if (!src || broken.includes(src)) return null

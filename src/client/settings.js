@@ -1,3 +1,4 @@
+import {Stats} from './stats.js'
 import { PetChat, deletePet, resetPet } from './pet-chat.js'
 import { Manager, Maintenance } from './controls.js'
 import { Submission, Contributions, PersonalExport, categories, selector, link } from './community.js'
@@ -685,6 +686,6 @@ export function makeSettingsSection(t, subscribeLocale) {
             h('div', { className: 'dp-item', role: 'status' },
               [...new Set(notices)].map((text, i) =>
                 text && h('span', { className: 'dp-note', key: i }, text)))),
-        group('tools',null,h(Maintenance,{t,skinText,openInstalled:()=>tab[1]('installed')}))))
+        group('tools',null,toggle('companionStats','hub.stats','hub.statsHint',h(Stats,{key:settings.skin,id:settings.skin,name:skinText(currentSkin?.name)||settings.skin,t,enabled:settings.companionStats})),h(Maintenance,{t,skinText,openInstalled:()=>tab[1]('installed')}))))
   }
 }

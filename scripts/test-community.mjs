@@ -7,7 +7,7 @@ import { join } from 'node:path'
 import { localOrigin, prepareSubmission, submissionRoute, submitPR } from '../community.js'
 import { parseImport } from '../skin-files.js'
 import { makeSkinPack } from '../skin-pack.js'
-import { normalizeMotion, resolvePose, chooseLine, normalizeSpeech } from '../actions.js'
+import { rotateChoice, normalizeMotion, resolvePose, chooseLine, normalizeSpeech } from '../actions.js'
 
 const speech = {zh:{hello:'早安！'},en:{reading:'Page one.'}}
 assert.deepEqual(normalizeSpeech({...speech,xx:{hello:'hidden'},en:{...speech.en,bad:'?',hello:'x'.repeat(33),error:'\n!'}}),speech)
@@ -37,6 +37,21 @@ const source = await unpack(Buffer.from(await archive.arrayBuffer()))
 source.manifest.privateNote = 'never publish'
 const meta = {id:'demo',version:'1.0.1',author:'Example',github:'Alice',license:'CC0',rightsConfirmed:true,
   category:'animal',tags:['cat'],name:source.manifest.name,description:{zh:'示例',en:'Example'}}
+const history=[]
+const a={weight:1},b={weight:1},c={weight:4}
+assert.equal(rotateChoice([a,b],history,()=>0),a)
+assert.equal(rotateChoice([a,b],history,()=>0),b)
+assert.equal(rotateChoice([a,c],[],()=>.3),c)
+assert.equal(rotateChoice([a,c],[c],()=>.3),a)
+assert.equal(history.length,2)
+const reactions={petted:[{fps:3,weight:2,start:['thinking'],loop:['idle-calm'],end:['thinking'],zh:'你好',en:'Hello',effect:'heart'}]}
+const multi=await makeSkinPack({id:'demo',zh:'示例',en:'Example',files:{'idle-calm':new File([image],'a.png')},reactions,pastimes:['peek','stretch']})
+const authored=await unpack(Buffer.from(await multi.arrayBuffer()))
+const offer=await prepareSubmission(meta,authored)
+assert.equal(offer.manifest.minPluginVersion,'2.6.0')
+assert.deepEqual(offer.manifest.motion.reactions,reactions)
+assert.deepEqual(offer.manifest.motion.pastimes,['peek','stretch'])
+assert.equal(normalizeMotion({reactions:{petted:[{loop:['invalid']}]}}).reactions,undefined)
 const pack = await prepareSubmission(meta,source)
 assert.deepEqual(pack.manifest.speech,speech)
 assert.equal(pack.manifest.persona,'Public character')

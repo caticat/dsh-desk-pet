@@ -1,3 +1,4 @@
+import { countGesture, useCompanionTime } from './stats.js'
 import { motionStyle } from './state.js'
 import { useSequence } from './sequence.js'
 import { Quick, useVisibility } from './controls.js'
@@ -505,6 +506,7 @@ export function PetLayer() {
 
     const cancelled = event.type === 'pointercancel' || event.type === 'lostpointercapture'
     var thrown = { vx: 0, vy: 0 }
+    if (!cancelled) countGesture(skin,drag.moved)
     if (drag.moved && positionRef.current) {
       if (!cancelled) thrown = throwVelocity(drag)
       // Keep the column the pet was released in: it settles onto the card
@@ -547,7 +549,8 @@ export function PetLayer() {
   const state = usePetPose(snapshot, carrying || !!flight, petRef,inactive)
   const pose = flight ? flight.pose : state.pose
   const pastime = state.pastime
-  const frame = useSequence(skinMeta(skin),pose,snapshot,animated && !inactive && !prefersReducedMotion())
+  useCompanionTime(skin,!!snapshot.settings.companionStats && !!position && !hidden && !inactive && !superseded())
+  const {frame,bundle,pending} = useSequence(skinMeta(skin),pose,snapshot,animated && !inactive && !prefersReducedMotion(),pastime)
   const previousPose = React.useRef(null)
   React.useEffect(() => {
     const old = previousPose.current
@@ -666,13 +669,13 @@ export function PetLayer() {
                   transition: 'none',
                 },
               },
-              h(WhaleArt, { event:pose, pose: frame || pose, literal:!!frame, level: level, size: size, skin: skin })
+              h(WhaleArt, { reactionEffect:bundle?.effect,event:pose, pose: frame || pose, literal:!!frame, level: level, size: size, skin: skin })
             )
           : h(PetArt, { level: level, size: size, pose: frame || pose })
       ),
       position && !flight && behavior(snapshot.settings, 'chatter') && h(Speech, {
         key: snapshot.speechScope, speechScope:snapshot.speechScope, skin: skinMeta(skin), sample: snapshot.speechTest,
-        event: pastime || (['celebrating', 'error', 'petted', 'waiting'].includes(pose) ? pose : null),
+        bundle,pending,event: pastime || (['celebrating', 'error', 'petted', 'waiting'].includes(pose) ? pose : null),
         idle: !!pastime, token: snapshot.reaction, dragging, running: snapshot.running,
         x: position.x, y: position.y, size,
       })

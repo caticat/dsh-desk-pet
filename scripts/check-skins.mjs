@@ -2,7 +2,7 @@
 // is inlined into client.js any more. This script reports what the route will
 // serve and fails if a pose is missing a body layer, which is the one layer the
 // renderer cannot fall back from.
-import { poseKeys as requiredPoses } from '../actions.js'
+import { poseKeys as requiredPoses, normalizeReactions } from '../actions.js'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -38,6 +38,20 @@ for (const id of dirs) {
     continue
   }
   const poses = manifest.poses || {}
+  const raw=manifest.motion?.reactions||{}
+  const reactions=normalizeReactions(raw)
+  for (const [event,sets] of Object.entries(raw)) {
+    if (!Array.isArray(sets) || reactions[event]?.length!==sets.length) {
+      failures++
+      console.error(id,event,'Invalid reaction set')
+      continue
+    }
+    for (const item of sets) {
+      for(const key of [...(item.start||[]),...item.loop,...(item.end||[])]) {
+        if(!poses[key]?.body){ failures++; console.error(id,event,'Missing reaction frame',key) }
+      }
+    }
+  }
   const names = Object.keys(poses)
   const missing = requiredPoses.filter((p) => !poses[p] || !poses[p].body)
   // Built-in layers must share a canvas, otherwise eyes and hair shift on pose changes.

@@ -53,8 +53,9 @@ async function inspect(file) {
     if (canvas && size !== canvas && name !== manifest.preview) warnings.push(name + ' uses ' + size + ', idle canvas is ' + canvas)
   }
   for (const key of Object.keys(poses)) if (!poseKeys.includes(key)) warnings.push('Unknown pose: ' + key)
-  const sequences = normalizeMotion(motion).sequences || {}
-  for (const [key,seq] of Object.entries(sequences)) {
+  const {sequences={},reactions={}}=normalizeMotion(motion)
+  const groups=Object.entries(reactions).flatMap(([key,rows])=>rows.map(row=>[key,row]))
+  for (const [key,seq] of [...Object.entries(sequences),...groups]) {
     for(const frames of Object.values(seq)) if(Array.isArray(frames)) {
       for(const target of frames) if(!poses[target]) warnings.push(key+' refers to missing pose '+target)
     }

@@ -28,8 +28,54 @@ export const required = poseKeys.filter(key => !actions[key].fallback)
 export const optionalPoses = poseKeys.filter(key => actions[key].fallback)
 export const outcomes = Object.fromEntries(poseKeys.filter(key => actions[key].outcome).map(key => [actions[key].outcome, key]))
 
+export const idleActivities=['peek','stretch','idle-full','reading','working-calm']
+export const reactionEvents=['petted','celebrating','waiting','error','idle-full','reading','working-calm']
+
+// Only short display text and known artwork keys can enter an authored reaction.
+export function normalizeReactions(raw) {
+  const out={}
+  for(const event of reactionEvents){
+    if(!Array.isArray(raw?.[event]))continue
+    const choices=[]
+    for(const entry of raw[event].slice(0,6)){
+      if(!Array.isArray(entry?.loop))continue
+      const item={fps:Number.isInteger(entry.fps)&&entry.fps>=1&&entry.fps<=12?entry.fps:4,
+        weight:Number.isInteger(entry.weight)&&entry.weight>=1&&entry.weight<=10?entry.weight:1}
+      for(const phase of ['start','loop','end']){
+        const list=entry[phase]
+        if(Array.isArray(list))item[phase]=list.slice(0,24).filter(key=>poseKeys.includes(key))
+      }
+      if(!item.loop.length)continue
+      if(petEffects.includes(entry.effect))item.effect=entry.effect
+      for(const lang of ['zh','en']){
+        const line=entry[lang]
+        if(typeof line==='string' && line.trim() && line.length<=32 && !/[\p{Cc}\p{Cs}\p{Zl}\p{Zp}]/u.test(line))item[lang]=line.trim()
+      }
+      choices.push(item)
+    }
+    if(choices.length)out[event]=choices
+  }
+  return out
+}
+
+// Keep two recent choices. Equal weights avoid immediate repeats. With
+// unequal weights recent choices remain possible but are less likely.
+export function rotateChoice(items,history,random=Math.random){
+  if(!items.length)return null
+  const uniform=items.every(item=>item.weight===items[0].weight)
+  const scores=items.map(item=>(item.weight||1)*(items.length===1?1:
+    item===history[0]?(uniform?0:.35):item===history[1] && items.length>2 ? .6 : 1))
+  let target=random()*scores.reduce((sum,n)=>sum+n,0)
+  const selected=items.find((item,i)=>(target-=scores[i])<0) || items.at(-1)
+  history.unshift(selected)
+  history.length=Math.min(history.length,2)
+  return selected
+}
+
 export function normalizeMotion(raw) {
   const motion = {}
+  const reactions=normalizeReactions(raw?.reactions)
+  if(Object.keys(reactions).length)motion.reactions=reactions
   if (Number.isInteger(raw?.sleepAfterMs) && raw.sleepAfterMs >= 10000 && raw.sleepAfterMs <= 3600000) {
     motion.sleepAfterMs = raw.sleepAfterMs
   }
@@ -62,7 +108,7 @@ export function normalizeMotion(raw) {
   if (Object.keys(durations).length) motion.durations = durations
   if (['playful', 'focused', 'quiet'].includes(raw?.personality)) motion.personality = raw.personality
   if (Array.isArray(raw?.pastimes)) {
-    const choices = raw.pastimes.filter(key => ['peek', 'stretch', 'idle-full', 'reading', 'working-calm'].includes(key))
+    const choices = raw.pastimes.filter(key => idleActivities.includes(key))
     if (choices.length) motion.pastimes = [...new Set(choices)]
   }
   // Horizontal square-frame strips use existing layer paths and import limits.

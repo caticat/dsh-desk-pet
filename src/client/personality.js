@@ -1,4 +1,4 @@
-import { chooseLine } from '../../actions.js'
+import { rotateChoice } from '../../actions.js'
 import { store } from './state.js'
 import { React, h, services } from './runtime.js'
 
@@ -42,16 +42,18 @@ export function personality(skin) {
 // Timers only exist while the active session is idle. Never simulate a tool call.
 export function usePastime(skin, enabled, session, ref, accent, animated) {
   const [activity, setActivity] = React.useState(null)
-  const previous = React.useRef(null)
+  const previous = React.useRef(new Map())
   const dayCycle=store.get().settings.dayCycle
   const profile = personality(skin)
+  const routines=store.get().settings.routines
   const standard = store.get().settings.defaultActions?.[skin?.id]===true
   React.useEffect(() => {
     setActivity(null)
     if (!enabled || !skin || !window.setTimeout) return
     const defaults = skin.id === 'slime' ? ['stretch', 'peek'] : profile.choices
     const choices = (standard ? defaults : skin.motion?.pastimes || defaults).filter(key =>
-      animated && (key === 'peek' || key === 'stretch') || skin.poses?.[key]?.body)
+      animated && (key === 'peek' || key === 'stretch') || skin.poses?.[key]?.body ||
+      !standard && animated && routines && skin.motion?.reactions?.[key]?.some(row=>row.loop.some(k=>skin.poses?.[k]?.body)))
     if (!choices.length) return
     let start, end, animation
     function reset() {
@@ -64,9 +66,10 @@ export function usePastime(skin, enabled, session, ref, accent, animated) {
         if (document.hidden) return
         const hour = new Date().getHours()
         const preferred = hour<6 || hour>=22 ? 'reading' : hour<11 ? 'stretch' : hour<14 ? 'idle-full' : 'peek'
-        const available = choices.filter(key => key !== previous.current || choices.length === 1)
-        const key = dayCycle && available.includes(preferred) ? preferred : available[Math.floor(Math.random() * available.length)]
-        previous.current = key
+        const recent=previous.current.get(skin.id)||[]
+        const timed=dayCycle && choices.includes(preferred) && !recent.includes(preferred)
+        const key=rotateChoice(timed?[preferred]:choices,recent)
+        previous.current.set(skin.id,recent)
         setActivity({ key, skin, session })
         if (key === 'stretch' || key === 'peek') animation = accent(ref, key)
         end = window.setTimeout(reset, profile.duration)
@@ -84,7 +87,7 @@ export function usePastime(skin, enabled, session, ref, accent, animated) {
       window.removeEventListener('keydown', reset)
       window.removeEventListener('pointerdown', reset, true)
     }
-  }, [enabled, skin, session, animated, profile, standard, dayCycle])
+  }, [enabled, skin, session, animated, profile, standard, dayCycle,routines])
   return enabled && activity?.skin === skin && activity?.session === session ? activity.key : null
 }
 
@@ -108,7 +111,7 @@ export function customLines(text) {
   return [...new Set((text || '').split('\n').map(line => line.trim()).filter(Boolean))]
 }
 
-export function phrase(skin, event, lang = services.language()) {
+export function phrase(skin, event, lang = services.language(), bundle) {
   const { settings, speechScope } = store.get()
   const { recent } = conversation(speechScope)
   const key = settings.skin + ':' + lang + ':' + event
@@ -117,11 +120,13 @@ export function phrase(skin, event, lang = services.language()) {
   const timed = settings.dayCycle && event==='hello' ?
     (lang==='zh'?['夜深了，早点休息。','早安！','午安，记得吃饭。','下午好！','晚上好！']:
       ['Rest well tonight.','Good morning!','Time for lunch!','Good afternoon!','Good evening!'])[slot] : ''
-  const last = recent.get(key)
-  const line = chooseLine(customLines(settings.lines[key]), last) ||
-    (timed !== last && timed) ||
-    chooseLine(skin?.speech?.[lang]?.[event], last) || preset(skin, event, lang)
-  recent.set(key,line)
+  const history = recent.get(key)||[]
+  const last=history[0]
+  const custom=customLines(settings.lines[key])
+  const lines=custom.length?custom:bundle?.[lang]?[bundle[lang]]:timed && timed!==last?[timed]:
+    [].concat(skin?.speech?.[lang]?.[event] || preset(skin,event,lang)).filter(Boolean)
+  const line=rotateChoice(lines,history)
+  recent.set(key,history)
   return line
 }
 
@@ -133,13 +138,14 @@ export function Bubble({ text, style }) {
   } }, text)
 }
 
-export function Speech({ speechScope, skin, event, idle, token, sample, x, y, size, inline, dragging, running }) {
+export function Speech({ speechScope, skin, event, idle, token, bundle, pending, sample, x, y, size, inline, dragging, running }) {
   const [line, setLine] = React.useState(null)
   const seen = React.useRef(null)
   React.useEffect(() => {
     if (document.hidden || !window.setTimeout || speechScope !== store.get().speechScope) return
     const chat = conversation(speechScope)
     const testing = sample && sample.speechScope === speechScope && sample !== seen.current && sample.until > Date.now()
+    if(pending && !testing)return
     seen.current = sample
     if (!testing && !event) {
       setLine(previous => running || previous?.idle || previous?.event === 'waiting' ? null : previous)
@@ -147,11 +153,11 @@ export function Speech({ speechScope, skin, event, idle, token, sample, x, y, si
     }
     if (!testing && idle && Date.now() - chat.lastIdle < 45000) return
     const reply=event==='celebrating' && token?.pose===event ? token.reply : undefined
-    const text = testing ? sample.text : reply ?? phrase(skin, event)
+    const text = testing ? sample.text : reply ?? phrase(skin, event, services.language(),bundle)
     if (!text) { setLine(null); return }
     if (!testing && idle) chat.lastIdle = Date.now()
     setLine({ text, reply:!!reply, event: testing ? null : event, idle: !testing && idle })
-  }, [speechScope, event, idle, token, sample, running])
+  }, [speechScope, event, idle, token, sample, running, pending, bundle])
 
   // The pose may end before its text has been read. Only a new line replaces it.
   React.useEffect(() => {

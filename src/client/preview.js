@@ -1,8 +1,8 @@
-import { sequenceParts } from './sequence.js'
+import { availableReactions,sequenceParts } from './sequence.js'
 import { prefersReducedMotion } from './motion.js'
 import { movement, motionStyle, behavior, store, localPose, writeSettings } from './state.js'
-import { petEffects, poseKeys, actions, resolvePose } from '../../actions.js'
-import { React, h } from './runtime.js'
+import { idleActivities,rotateChoice,petEffects, poseKeys, actions, resolvePose } from '../../actions.js'
+import { React, h, services } from './runtime.js'
 import { PetArt, WhaleArt } from './artwork.js'
 
 // Local controls only. Never dispatch a session event or change the active skin.
@@ -19,6 +19,11 @@ export function PosePreview({ skins, current, t, profile }) {
   const standard = settings.defaultActions[skin?.id] === true
   const selected = localPose(settings, skin, pose)
   const sequence = !standard && !selected && settings.routines && skin?.motion?.sequences?.[pose]
+  const groups=!standard && !selected && settings.routines ? availableReactions(skin,pose) : []
+  const recent=React.useRef({})
+  function pickReaction(event,list){
+    return rotateChoice(list,recent.current[event]??=[])
+  }
   const animated = behavior(settings,'animations') && !prefersReducedMotion()
   const [timeline,setTimeline]=React.useState([])
   const [run,setRun]=React.useState(0)
@@ -27,7 +32,8 @@ export function PosePreview({ skins, current, t, profile }) {
     const frames=[]
     for(const event of ['idle-calm','thinking','reading','executing','celebrating','idle-full','petted']){
       const custom=localPose(settings,skin,event)
-      const seq=!standard && !custom && settings.routines && skin.motion?.sequences?.[event]
+      const bundle=!idleActivities.includes(event) && !standard && !custom && settings.routines && pickReaction(event,availableReactions(skin,event))
+      const seq=bundle || (!standard && !custom && settings.routines && skin.motion?.sequences?.[event])
       const {intro,loop,pick}=sequenceParts(skin,seq,false)
       const ms=1000/(seq?.fps||4)
       const length=skin.motion?.durations?.[event] || (event==='celebrating'?2000:1350)
@@ -36,16 +42,18 @@ export function PosePreview({ skins, current, t, profile }) {
         const span=Math.min(ms,length-i*ms)
         const prev=frames.at(-1)
         if(prev?.event===event && prev.key===key)prev.ms+=span
-        else frames.push({event,key,ms:span})
+        else frames.push({event,bundle,key,ms:span})
       }
     }
     frames.push({rest:true,key:'idle-calm'})
     setFrame(null);setPaused(false);setTimeline(frames);setRun(n=>n+1);setStep(0)
   }
-  function replay(repeat) {
-    const {intro,loop,pick,end} = sequenceParts(skin,sequence,repeat,last.current[pose])
+  function replay(repeat,explicit) {
+    const bundle=repeat?null:explicit||pickReaction(pose,groups)
+    const seq=bundle||sequence
+    const {intro,loop,pick,end} = sequenceParts(skin,seq,repeat,last.current[pose])
     if (pick) last.current[pose]=pick
-    const ms = 1000 / (sequence?.fps || 4)
+    const ms = 1000 / (seq?.fps || 4)
     const duration = skin.motion?.durations?.[pose] || actions[pose].duration ||
       Math.max(1800,(intro.length + loop.length)*ms)
     const frames = []
@@ -53,9 +61,9 @@ export function PosePreview({ skins, current, t, profile }) {
       const key = i<intro.length ? intro[i] : loop.length ? loop[(i-intro.length)%loop.length] : pick
       const span = Math.min(ms,duration-i*ms)
       if (frames.length && frames.at(-1).key === key) frames.at(-1).ms += span
-      else frames.push({key,ms:span})
+      else frames.push({key,bundle,ms:span})
     }
-    for (const key of end) frames.push({key,ms:Math.min(ms,800/end.length)})
+    for (const key of end) frames.push({key,bundle,ms:Math.min(ms,800/end.length)})
     frames.push({key:'idle-calm',rest:true})
     setFrame(null)
     setPaused(false)
@@ -86,7 +94,7 @@ export function PosePreview({ skins, current, t, profile }) {
   const actual = selected || resolvePose(skin, pose, standard)
   const saved = settings.poseOverrides[skin.id] || {}
   const missing = !standard && saved[pose] && !selected
-  const custom = standard || skin.motion?.bindings || skin.motion?.pastimes || skin.motion?.sequences || Object.keys(saved).length
+  const custom = standard || skin.motion?.bindings || skin.motion?.pastimes || skin.motion?.reactions || skin.motion?.sequences || Object.keys(saved).length
   function assign(target) {
     setUndo(null)
     const map = { ...saved }
@@ -117,7 +125,7 @@ export function PosePreview({ skins, current, t, profile }) {
       'data-pet-animated': String(size === 128 && animated),
       'data-flight-preview': animated && size === 128 ? key : undefined, 'data-pet-paused': paused ? 'true' : 'false', 'data-pet': level,
       style: { ...motionStyle(skin), width: size, height: size, position: 'relative', flexShrink: 0 } },
-      h(layerSkin ? WhaleArt : PetArt, { level, event:key, pose: literal || key, literal:!!literal, size, skin: skin.id, preview: key, frame: size === 128 ? frameIndex : null }))
+      h(layerSkin ? WhaleArt : PetArt, { level, reactionEffect:playing?.bundle?.effect, event:key, pose: literal || key, literal:!!literal, size, skin: skin.id, preview: key, frame: size === 128 ? frameIndex : null }))
   }
   const control = { minWidth: 0, maxWidth: '100%', border: '1px solid var(--dsw-alias-border-l1)', borderRadius: 6,
     padding: '5px 8px', font: 'inherit', background: 'var(--dsw-alias-bg-layer-1)', color: 'inherit' }
@@ -197,14 +205,21 @@ export function PosePreview({ skins, current, t, profile }) {
               t('bind.show'),
               h('select', { style:control, 'data-action':'pose-override', value:selected || '',
                 onChange:e => assign(e.target.value) },
-                h('option', { value:'' }, t('bind.auto') + (sequence?' · '+t('bind.sequence'):!selected && actual && pose!==actual ? ' · ' + t('pose.'+actual) : '')),
+                h('option', { value:'' }, t('bind.auto') + (sequence||groups.length?' · '+t('bind.sequence'):!selected && actual && pose!==actual ? ' · ' + t('pose.'+actual) : '')),
                 poseKeys.filter(defined).map(k => h('option',{ key:k, value:k },t('pose.'+k))))),
-            weights.size>1 && h('div',{className:'dp-note','data-action':'preview-choices'},
+            animated && groups.length>0 && h('div',null,
+              h('span',{className:'dp-note','data-action':'preview-choices'},t(idleActivities.includes(pose)?'hub.idlePreview':'hub.auto')),
+              h('div',{className:'dp-actions'},groups.map((group,n)=>h('button',{type:'button',key:n,
+                'data-reaction':n,'aria-pressed':sample?.bundle===group,
+                onClick:()=>replay(false,group)},t('hub.route',{n:n+1})+' ×'+group.weight))),
+              sample?.bundle?.[services.language()] && h('div',{className:'dp-example','data-action':'reaction-line'},
+                t('hub.original')+' · '+sample.bundle[services.language()])),
+            !groups.length && weights.size>1 && h('div',{className:'dp-note','data-action':'preview-choices'},
               t(weights.size===alternatives.length?'hub.rotate':'hub.weighted')+' · '+
               [...weights].map(([key,n])=>t('pose.'+key)+(n>1?' ×'+n:'')).join(' / ')),
             selected && h('div',{className:'dp-edited',role:'status'},
               t('bind.result',{event:t('pose.'+pose),pose:t('pose.'+selected)})),
-            selected && skin.motion?.sequences?.[pose] && settings.routines && h('span',{className:'dp-note'},t('bind.manual')),
+            selected && (skin.motion?.sequences?.[pose]||skin.motion?.reactions?.[pose]) && settings.routines && h('span',{className:'dp-note'},t('bind.manual')),
             !selected && !undo && h('span',{className:'dp-note'},t(standard?'bind.paused':'bind.autoSave')),
             standard && h('button',{type:'button',onClick:()=>pauseActions(false)},t('bind.resume')),
             undo && h('div',{className:'dp-actions',role:'status'},h('span',{className:'dp-note'},t('bind.resetDone')),

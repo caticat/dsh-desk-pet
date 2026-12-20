@@ -51,7 +51,7 @@ export function validNewSkinId(id) {
     !/^(whale|whale-hoodie|slime|previews|catalog-previews|con|prn|aux|nul|com\d|lpt\d)$/.test(id)
 }
 
-export async function makeSkinPack({ id, zh, en, personality, files, speech, persona, bindings, sequences, effects, art={}, motion={}, overhang, preview }) {
+export async function makeSkinPack({ id, zh, en, personality, files, speech, persona, bindings, sequences, effects, art={}, motion={}, reactions, pastimes, overhang, preview }) {
   if (!validNewSkinId(id)) throw Error('skin.badId')
   if (!files['idle-calm']) throw Error('maker.need')
   const poses = {}
@@ -88,9 +88,9 @@ export async function makeSkinPack({ id, zh, en, personality, files, speech, per
   const cover=preview || art['idle-calm']?.still
   const name = { zh: zh.trim() || en.trim() || id, en: en.trim() || zh.trim() || id }
   const manifest = { id, name, version: '1.0.0', renderer: 'layers', overhang, preview: cover?await add(cover,'preview'):poses['idle-calm'].body,
-    minPluginVersion:Object.keys(strips).length?'2.1.0':normalizeMotion({effects}).effects?'2.1.0':normalizeMotion({sequences}).sequences?'2.0.0':'1.5.0',
+    minPluginVersion:normalizeMotion({reactions}).reactions?'2.6.0':Object.keys(strips).length?'2.1.0':normalizeMotion({effects}).effects?'2.1.0':normalizeMotion({sequences}).sequences?'2.0.0':'1.5.0',
     persona:publicPersona(persona),
-    motion: normalizeMotion({...motion,strips,personality,sequences,effects,bindings:Object.fromEntries(Object.entries(bindings||{}).filter(([,target])=>Object.hasOwn(files,target) && !!files[target]))}), speech: normalizeSpeech(speech), poses }
+    motion: normalizeMotion({...motion,strips,reactions,pastimes,personality,sequences,effects,bindings:Object.fromEntries(Object.entries(bindings||{}).filter(([,target])=>Object.hasOwn(files,target) && !!files[target]))}), speech: normalizeSpeech(speech), poses }
   const json = new TextEncoder().encode(JSON.stringify(manifest, null, 2))
   if (json.length>65536) throw Error('maker.manifestSize')
   entries.unshift(['manifest.json',json])

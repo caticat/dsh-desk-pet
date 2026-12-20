@@ -1,4 +1,4 @@
-# Companion for DSH 2.5.0
+# Companion for DSH 2.6.0
 
 [中文说明](./README.md) · [Acceptance checks](#acceptance-checks)
 
@@ -8,7 +8,11 @@ The sidebar project is named 伙伴. Upgrades rename the old default title 宠�
 
 ## Try two reactions to one event
 
-Pat Pixel Whale Maid while idle. Wait two seconds and pat again. The first pat picks hearts or confetti at random, then alternates. Pat again before the reaction finishes for a special loop. Both use the pat phrases. To preview, select Pat with the companion default and press Replay twice. Enable animations and sequences and turn off basic mode and reduced motion.
+Pat Pixel Whale Maid while idle. Wait two seconds and pat again. The first pat picks hearts or stars at random, then alternates. Pat again before the reaction finishes for a special loop. Each set combines a sequence, an effect and its own localized phrase. Personal phrases and actual companion chat replies take priority. To preview, select Pat with the companion default and press Replay twice. Enable animations and sequences and turn off basic mode and reduced motion.
+
+In the maker, open **Reaction sets and idle activities** to configure up to six weighted sets per event. Each set has its own opening, loop, ending, speed, effect and optional short phrases. Equal weights avoid immediate repeats. Unequal weights reduce the chance of replaying recent sets. Idle routines stop when work starts.
+
+In backup and diagnostics, enable **Track time and interactions** to count visible foreground time, pats and drags per companion. Disabled by default. These local totals are excluded from exports and can be cleared separately.
 
 ## New in 2.5.0
 

@@ -111,10 +111,10 @@
     "en": "Pixel Whale Maid"
   },
   "description": {
-    "zh": "女仆装与向日葵发饰，19 种姿态，轻点摸头会回应爱心或彩纸，连点还有特别反应。",
-    "en": "Maid outfit and sunflower · 19 poses. Pat for hearts or confetti, or pat again for a special reaction."
+    "zh": "女仆装与向日葵发饰，19 种姿态，轻点摸头会回应爱心或星光，连点还有特别反应。",
+    "en": "Maid outfit and sunflower · 19 poses. Pat for hearts or stars, or pat again for a special reaction."
   },
-  "version": "2.5.0",
+  "version": "2.6.0",
   "builtin": true,
   "renderer": "layers",
   "overhang": 0.18,
@@ -285,6 +285,63 @@
           "compacting"
         ]
       }
+    },
+    "reactions": {
+      "petted": [
+        {
+          "fps": 3,
+          "weight": 1,
+          "start": [
+            "petted"
+          ],
+          "loop": [
+            "petted",
+            "idle-calm",
+            "petted"
+          ],
+          "end": [
+            "idle-calm"
+          ],
+          "effect": "heart",
+          "zh": "收到一颗爱心～",
+          "en": "A heart for you!"
+        },
+        {
+          "fps": 3,
+          "weight": 1,
+          "start": [
+            "celebrating"
+          ],
+          "loop": [
+            "petted",
+            "celebrating"
+          ],
+          "end": [
+            "petted"
+          ],
+          "effect": "stars",
+          "zh": "向日葵也闪闪发光！",
+          "en": "My sunflower sparkles!"
+        }
+      ],
+      "idle-full": [
+        {
+          "fps": 2,
+          "weight": 1,
+          "start": [
+            "idle-calm"
+          ],
+          "loop": [
+            "idle-full",
+            "idle-full",
+            "idle-full",
+            "idle-calm"
+          ],
+          "effect": "steam",
+          "zh": "刚出锅，趁热吃～",
+          "en": "Fresh from the kitchen!"
+        }
+      ]
     }
   }
 }
