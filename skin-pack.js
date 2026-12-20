@@ -46,7 +46,7 @@ export function zip(entries) {
   return blob
 }
 
-export async function makeSkinPack({ id, zh, en, personality, files, speech, persona, bindings, sequences }) {
+export async function makeSkinPack({ id, zh, en, personality, files, speech, persona, bindings, sequences, effects }) {
   if (!/^[a-z0-9][a-z0-9_-]{0,47}$/.test(id) || /^(whale|whale-hoodie|slime|con|prn|aux|nul|com\d|lpt\d)$/.test(id))
     throw Error('skin.badId')
   if (!files['idle-calm']) throw Error('maker.need')
@@ -68,9 +68,9 @@ export async function makeSkinPack({ id, zh, en, personality, files, speech, per
   for (const key of required) poses[key] ??= poses['idle-calm']
   const name = { zh: zh.trim() || en.trim() || id, en: en.trim() || zh.trim() || id }
   const manifest = { id, name, version: '1.0.0', renderer: 'layers', preview: poses['idle-calm'].body,
-    minPluginVersion:normalizeMotion({sequences}).sequences?'2.0.0':'1.5.0',
+    minPluginVersion:normalizeMotion({effects}).effects?'2.1.0':normalizeMotion({sequences}).sequences?'2.0.0':'1.5.0',
     persona:publicPersona(persona),
-    motion: normalizeMotion({personality,sequences,bindings:Object.fromEntries(Object.entries(bindings||{}).filter(([,target])=>Object.hasOwn(files,target) && !!files[target]))}), speech: normalizeSpeech(speech), poses }
+    motion: normalizeMotion({personality,sequences,effects,bindings:Object.fromEntries(Object.entries(bindings||{}).filter(([,target])=>Object.hasOwn(files,target) && !!files[target]))}), speech: normalizeSpeech(speech), poses }
   const json = new TextEncoder().encode(JSON.stringify(manifest, null, 2))
   if (json.length>65536) throw Error('maker.manifestSize')
   entries.unshift(['manifest.json',json])

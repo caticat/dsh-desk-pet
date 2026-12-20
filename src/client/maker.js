@@ -1,9 +1,10 @@
+import { WorkingFx } from './artwork.js'
 import { Timeline } from './sequence.js'
 import { draftStore } from './draft.js'
 import { LineEditor } from './line-editor.js'
 import { Submission } from './community.js'
 import { React, h } from './runtime.js'
-import { poseKeys, actions, normalizeSpeech } from '../../actions.js'
+import { poseKeys, actions, normalizeSpeech, petEffects } from '../../actions.js'
 import { makeSkinPack } from '../../skin-pack.js'
 
 function storageAvailable() {
@@ -26,7 +27,8 @@ function bounds(img) {
   return {height:bottom-top+1,center:(left+right)/2,bottom,edge:left===0||right===127||top===0||bottom===127}
 }
 
-export function SkinMaker({ t, busy, install, catalog }) {
+export function SkinMaker({ t, busy, install, catalog=[], installed=[] }) {
+  const [effectEvent,setEffectEvent]=React.useState('celebrating')
   const available = storageAvailable()
   const [storage,setStorage] = React.useState(available ? 'loading' : 'temporary')
   const ready = storage !== 'loading'
@@ -37,6 +39,9 @@ export function SkinMaker({ t, busy, install, catalog }) {
   const [submission,setSubmission] = React.useState(null)
   const [meta, setMeta] = React.useState({ id: '', zh: '', en: '', personality: 'playful' })
   const [art, setArt] = React.useState({})
+  const effect=meta.effects?.[effectEvent]||''
+  const taken=[...catalog,...installed].some(item=>item.id===meta.id.trim().toLowerCase()) ||
+    /^(whale|whale-hoodie|slime|previews|catalog-previews)$/i.test(meta.id.trim())
   const [error, setError] = React.useState('')
   const [working, setWorking] = React.useState(false)
   React.useEffect(()=>setSubmission(null),[art,meta,draft])
@@ -83,7 +88,7 @@ export function SkinMaker({ t, busy, install, catalog }) {
     baseline.current = null
     const items = Object.fromEntries(Object.entries(art).map(([key,{file,size,box}])=>[key,{file,size,box}]))
     const empty = !Object.keys(items).length && !meta.id && !meta.en && !meta.zh &&
-      !Object.keys(draft).length && !meta.persona && !meta.bindings && !meta.sequences && meta.personality==='playful'
+      !Object.keys(draft).length && !meta.persona && !meta.bindings && !meta.sequences && !meta.effects && meta.personality==='playful'
     let active = true
     setStatus('draft.saving')
     draftStore(empty ? null : {meta,draft,art:items}).then(()=>{
@@ -152,6 +157,7 @@ export function SkinMaker({ t, busy, install, catalog }) {
     }
   }
   async function build(save) {
+    if(taken)return setError('maker.taken')
     setWorking(true)
     setError('')
     try {
@@ -175,7 +181,7 @@ export function SkinMaker({ t, busy, install, catalog }) {
       setWorking(false)
     }
   }
-  return h('details', { className: 'dp-maker' },
+  return h('details', { name:'dp-import',className: 'dp-maker' },
     h('summary', null, t('maker.title')),
     h('p', { className: 'dp-note' }, t('maker.hint')),
     h('div',{className:'dp-head'},
@@ -183,6 +189,7 @@ export function SkinMaker({ t, busy, install, catalog }) {
       h('button',{type:'button',disabled:locked,'data-action':'clear-draft',onClick:()=>reset ? clearDraft() : setReset(true)},
         t(reset?'draft.sure':'draft.clear')),
       reset && h('button',{type:'button',onClick:()=>setReset(false)},t('sub.cancel'))),
+    taken && h('span',{role:'alert',className:'dp-note'},t('maker.taken')),
     h('div', { className: 'dp-maker-meta' },
       ['id','zh','en'].map(key => h('label', { key }, key === 'id' ? 'ID' : t('maker.' + key),
         h('input', { type: 'text', maxLength: 48, value: meta[key], disabled: locked,
@@ -211,24 +218,39 @@ export function SkinMaker({ t, busy, install, catalog }) {
           onClick: () => remove(key) }, '×'))
     })),
     warnings.length>0 && h('p',{role:'status'},t('v.warn')+' · '+warnings.map(([key])=>t('pose.'+key)).join(', ')),
-    h('details',{className:'dp-bindings'},h('summary',null,t('bind.title')),
+    h('details',{name:'dp-making',className:'dp-bindings'},h('summary',null,t('bind.title')),
       h('p',{className:'dp-note'},t('bind.hint')),
       h('div',{className:'dp-maker-meta'},poseKeys.map(key=>h('label',{key},t('pose.'+key),
         h('select',{value:art[meta.bindings?.[key]] ? meta.bindings[key] : '',disabled:locked,'data-bind':key,
           onChange:e=>setMeta({...meta,bindings:{...meta.bindings,[key]:e.target.value}})},
           h('option',{value:''},t('bind.default')),
           poseKeys.filter(k=>k!==key && art[k]).map(k=>h('option',{key:k,value:k},t('pose.'+k)))))))),
+    ready && h('details',{className:'dp-lines',name:'dp-making'},
+      h('summary',null,t('fx.title')),
+      h('p',{className:'dp-note'},t('fx.hint')),
+      h('div',{className:'dp-actions'},
+        h('select',{'data-action':'effect-event','aria-label':t('bind.event'),value:effectEvent,onChange:e=>setEffectEvent(e.target.value)},
+          poseKeys.map(key=>h('option',{key,value:key},t('pose.'+key)))),
+        h('select',{'data-action':'effect-kind','aria-label':t('fx.title'),disabled:locked,value:effect,onChange:e=>{
+          const effects={...meta.effects}
+          if(e.target.value)effects[effectEvent]=e.target.value
+          else delete effects[effectEvent]
+          setMeta({...meta,effects})
+        }},['',...petEffects].map(key=>h('option',{key,value:key},t('fx.'+(key||'auto'))))),
+        h('div',{style:{position:'relative',width:104,height:104}},
+          h('img',{width:104,height:104,alt:'',src:(art[meta.bindings?.[effectEvent]]||art[effectEvent]||art[actions[effectEvent]?.fallback]||art['idle-calm'])?.url}),
+          h(WorkingFx,{effect,pose:effectEvent,level:actions[effectEvent].level})))),
     ready && h(Timeline,{meta,setMeta,art,t}),
-    h('details',{className:'dp-lines'},h('summary',null,t('role.public')),
+    h('details',{name:'dp-making',className:'dp-lines'},h('summary',null,t('role.public')),
       h('p',{className:'dp-note'},t('role.author')),
       h('textarea',{className:'dp-prompt','data-action':'maker-persona','aria-label':t('role.public'),rows:5,
         disabled:locked,value:meta.persona||'',onChange:e=>setMeta({...meta,persona:e.target.value})})),
     ready && h(LineEditor,{skin:{id:'',motion:{personality:meta.personality}},name:meta.zh || meta.en || meta.id || t('maker.title'),draft,onEdit:setDraft,t}),
     h('div', { className: 'dp-actions' },
-      h('button',{type:'button',disabled:locked,'data-action':'maker-submit',onClick:()=>build('submit')},t('sub.open')),
+      h('button',{type:'button',disabled:locked || taken,'data-action':'maker-submit',onClick:()=>build('submit')},t('sub.open')),
       h('span', null, t('maker.count',{count:Object.keys(art).length})),
-      h('button', { type: 'button', disabled: locked, 'data-action': 'maker-export', onClick: () => build(true) }, t('maker.export')),
-      h('button', { type: 'button', disabled: locked, 'data-action': 'maker-install', onClick: () => build(false) }, t('maker.install'))),
+      h('button', { type: 'button', disabled:locked || taken,'data-action':'maker-export', onClick: () => build(true) }, t('maker.export')),
+      h('button', { type: 'button', disabled:locked || taken,'data-action':'maker-install', onClick: () => build(false) }, t('maker.install'))),
     submission && h(Submission,{skin:{id:meta.id,persona:meta.persona,name:{zh:meta.zh,en:meta.en},speech:normalizeSpeech(draft)},
       pack:submission,preview:art['idle-calm']?.url,t,catalog}),
     error && h('span', { role: 'alert', className: 'dp-note' }, t(error)))

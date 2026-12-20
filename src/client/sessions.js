@@ -1,3 +1,5 @@
+import { completedTurn, clipSummary } from './notifications.js'
+import { boundPet } from './pet-chat.js'
 import { outcomes } from '../../actions.js'
 import { toolPose, priorityPose } from './policy.js'
 import { React, h, services } from './runtime.js'
@@ -217,7 +219,16 @@ function reactToAppend(sessionId, source) {
     } else if (ev.type === 'turn/end') {
       var reason = ev.data && ev.data.reason && ev.data.reason.kind
       var pose = Object.hasOwn(outcomes, reason) ? outcomes[reason] : null
-      store.put({ toolCue: null, reaction: pose && cueFor(pose, sessionId) })
+      const reaction=pose && cueFor(pose,sessionId)
+      if (pose==='celebrating' && store.get().settings.chatter) {
+        const owner=boundPet(sessionId)
+        if (owner) {
+          const turn=completedTurn(sessionId,source)
+          reaction.reply=owner===store.get().settings.skin && turn?.kind==='completed' &&
+            (ev.data?.turn==null || turn.turn===ev.data.turn) ? clipSummary(turn.summary,42) : ''
+        }
+      }
+      store.put({ toolCue: null, reaction })
     }
   }
 }

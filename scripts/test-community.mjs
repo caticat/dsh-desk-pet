@@ -51,6 +51,7 @@ const local = {headers:{host:'localhost:8000',origin:'http://localhost:8000','x-
 assert.ok(localOrigin(local))
 assert.ok(!localOrigin({...local,socket:{remoteAddress:'192.0.2.1'}}))
 assert.ok(!localOrigin({...local,headers:{...local.headers,origin:'https://example.org'}}))
+let pendingId=false
 const root = await mkdtemp(join(tmpdir(),'desk-pet-'))
 try {
   const dir = join(root,'demo')
@@ -98,6 +99,7 @@ try {
 let old
 let changes, existingPR, existingRef, created=0
 async function api(endpoint,data) {
+  if (endpoint.includes('per_page=100')) return pendingId?[{title:'skin: demo v9.1.0'}]:[]
   if (endpoint.includes('/pulls?')) return existingPR ? [{number:15}] : []
   if (endpoint.includes('/matching-refs/')) return existingRef ? [{ref:'refs/heads/'+endpoint.split('/').pop(),object:{sha:'saved'}}] : []
   if (endpoint.endsWith('/commits/saved')) return {tree:{sha:'test'},parents:[{sha:'base'}]}
@@ -119,6 +121,9 @@ async function api(endpoint,data) {
   return {sha:'test'}
 }
 await assert.rejects(submitPR(pack,async()=>({login:'other'})),/login/)
+pendingId=true
+await assert.rejects(submitPR(pack,api),/pendingId/)
+pendingId=false
 assert.equal((await submitPR(pack,api)).number,15)
 assert.equal(changes.length,2)
 existingPR = true

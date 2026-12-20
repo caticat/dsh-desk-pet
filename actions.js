@@ -22,6 +22,7 @@ export const actions = {
   landing:    { zh: '着陆', en: 'Landing', priority: 99, fallback: 'idle-calm' },
 }
 
+export const petEffects = ['none','stars','heart','sweat','steam','surprise']
 export const poseKeys = Object.keys(actions)
 export const required = poseKeys.filter(key => !actions[key].fallback)
 export const optionalPoses = poseKeys.filter(key => actions[key].fallback)
@@ -72,6 +73,17 @@ export function normalizeMotion(raw) {
     strips[pose] = { layer: clip.layer, frames: clip.frames, fps: clip.fps }
   }
   if (Object.keys(strips).length) motion.strips = strips
+  // Only independent effect layers may be hidden. Props stay visible.
+  const effects=Object.fromEntries(poseKeys.filter(k=>petEffects.includes(raw?.effects?.[k])).map(k=>[k,raw.effects[k]]))
+  if(Object.keys(effects).length) motion.effects=effects
+  const decorations={}
+  for (const key of poseKeys) {
+    const layers=raw?.decorations?.[key]
+    if (!Array.isArray(layers)) continue
+    const allowed=['fxL','fxR'].filter(layer=>layers.includes(layer))
+    if (allowed.length) decorations[key]=allowed
+  }
+  if (Object.keys(decorations).length) motion.decorations=decorations
   return motion
 }
 

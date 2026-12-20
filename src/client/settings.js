@@ -172,7 +172,7 @@ function SkinPicker(props) {
     tab[1](section)
     refresh[1](refresh[0] + 1)
     if (section === 'store' || section === 'mine') loadSkins(force ? '?refresh=1' : '?store=1')
-    else if (section === 'installed' && force) loadSkins()
+    else if (section === 'installed' && force) loadSkins('?refresh=1')
   }
 
   function run(promise, okKey, selectInstalled) {
@@ -196,6 +196,7 @@ function SkinPicker(props) {
   function action(label, key, onClick, id) {
     return h('button', {
       type: 'button', 'data-action': key, 'data-skin': id, disabled: !!busy, onClick: onClick,
+      title:key==='reinstall'?t('skin.redownloadHint'):undefined,
     }, label)
   }
 
@@ -287,7 +288,7 @@ function SkinPicker(props) {
       h(LocalPreferences,{key:'local-'+skin.id,id:skin.id,name:skinText(skin.name)||skin.id,t,busy,onReset:()=>setResetVersion(n=>n+1)}),
       h(Manager,{key:'manage-'+skin.id,skin,t,busy,run}),
       local && h(PersonalExport,{key:'export-'+skin.id,skin,t,settings}),
-      local && h('details',{key:'submit-'+skin.id},h('summary',null,t('sub.open')+' · '+skinText(skin.name)),
+      local && h('details',{name:'dp-installed',key:'submit-'+skin.id},h('summary',null,t('sub.open')+' · '+skinText(skin.name)),
         h(Submission,{skin,preview:skin.thumbUrl,t,catalog,account:settings.contributor})))
     )
   }
@@ -322,7 +323,7 @@ function SkinPicker(props) {
           onClick:()=>{setSheetError(false);setRoll(false);setSheet(expanded?'':id)}},t(expanded?'preview.close':'preview.all')),
         status ? h('span',{className:'dp-note'},t(status)) :
           action(t(downloadLabel),'download-skin',()=>run(downloadSkin(id,!existing),'skin.downloaded',!existing),id)),
-      h('details',{className:'dp-store-info'},
+      h('details',{className:'dp-store-info',name:'dp-catalog'},
         h('summary',null,t('skin.more')),
         item.minPluginVersion && h('span',{className:'dp-note'},'DSH Desk Pet ≥ v'+item.minPluginVersion),
         !!item.poseCount && h('span',{className:'dp-note'},t('skin.count',item)),
@@ -356,7 +357,7 @@ function SkinPicker(props) {
           style: { ...NUM_INPUT, width: 'auto' }, onChange: event => setFilter(event.target.value) },
           ['all', 'available', 'updates','favorites'].map(key => h('option', { key, value: key },
             t('skin.' + key) + (key === 'updates' ? ' (' + updates.length + ')' : ''))))),
-      h('details',{className:'dp-community dp-filters'},h('summary',null,t('skin.advanced')+((tag || category!=='category' || order!=='featured')?' •':'')),h('div',{className:'dp-actions'},
+      h('details',{className:'dp-community dp-filters',name:'dp-catalog'},h('summary',null,t('skin.advanced')+((tag || category!=='category' || order!=='featured')?' •':'')),h('div',{className:'dp-actions'},
         selector(t('skin.category'),['category',...categories],category,setCategory,k=>t('skin.'+k),'store-category'),
         selector(t('skin.filterTag'),['',...tags],tag,setTag,k=>k||t('skin.filterTag'),'store-tag'),
         selector(t('skin.order'),['featured','byName','newest'],order,setOrder,k=>t('skin.'+k),'store-order'))),
@@ -364,7 +365,10 @@ function SkinPicker(props) {
         h('span',{className:'dp-note'}, !visible.length && !busy ? t('skin.empty') : ''),
         !!filtered && action(t('skin.reset'), 'store-reset', () => resetStore())),
       visible.map(storeCard),
-      h('div',{className:'dp-panel'},props.toggle('updateAlerts'))
+      h('div',{className:'dp-panel'},
+        h('div',{className:'dp-head'},h('span',{className:'dp-note'},t('skin.refreshHint')),
+          action(t('skin.refreshAll'),'refresh-all',()=>show('store',true))),
+        props.toggle('updateAlerts'))
     )
   }
 
@@ -391,7 +395,7 @@ function SkinPicker(props) {
         keys.map(function (key) { return h('span', { key: key }, t('pose.' + key), ' ', h('code', null, key)) }))
     }
     return h('div', { style: STACK },
-      h('details',{className:'dp-maker',open:true},h('summary',null,t('import.existing')),
+      h('details',{className:'dp-maker',name:'dp-import',open:true},h('summary',null,t('import.existing')),
       h('div',{style:{...STACK,marginTop:12}},
       h('div', { style: ROW }, picker('image'), h('span', { style: SECONDARY }, t('skin.single'))),
       h('div', { style: PRIMARY }, t('skin.pack')),
@@ -405,7 +409,7 @@ function SkinPicker(props) {
           h('strong', null, t('skin.optional')), guide(EXTRA_POSES),
           h('code', { style: { overflowWrap: 'anywhere' } }, '"reading": { "body": "reading.png" }'))),
       h('span', { style: SECONDARY }, t('skin.limits')))),
-      h(SkinMaker, { t, catalog, busy, install: zip => run(importSkin([zip], 'zip'), 'skin.imported', true) }),
+      h(SkinMaker, { t, catalog, installed, busy, install: zip => run(importSkin([zip], 'zip'), 'skin.imported', true) }),
       snapshot.busy ? h('span', { style: SECONDARY }, t('skin.importing')) : null
     )
   }
@@ -422,8 +426,8 @@ function SkinPicker(props) {
           disabled:!!snapshot.busy,onClick:()=>show(key,false)},t('skin.'+key),
           key==='store' && updates.length>0 && h('span',{className:'dp-count'},updates.length))),
       ['installed','store'].includes(tab[0]) && h('button',{type:'button','data-action':'refresh-skins',
-        title:t('skin.refresh'),'aria-label':t(snapshot.refreshing?'skin.loading':'skin.refresh'),
-        disabled:busy,onClick:()=>show(tab[0],true)},glyph('refresh'))),
+        title:t('skin.refreshHint'),'aria-label':t(snapshot.refreshing?'skin.loading':'skin.refresh'),
+        disabled:busy,onClick:()=>show(tab[0],true)},glyph('refresh'),h('span',null,t('skin.refresh')))),
     settings.updateAlerts && tab[0]==='installed' && updates.length>0 && action(t('v.new')+' · '+updates.length,'show-updates',()=>{resetStore('updates');show('store',false)}),
     notice[0] && h('div',{className:'dp-feedback',role:'status'},notice[0]),
     tab[0] === 'preferences' ? null : tab[0] === 'installed' ? installedPanel() : tab[0] === 'store' ? storePanel() :
@@ -532,7 +536,7 @@ export function makeSettingsSection(t, subscribeLocale) {
                 writeSettings({ size: next })
               } }),
             h('output', null, size + ' px')),
-          h('details', { className: 'dp-item dp-thresholds' },
+          h('details', { name:'dp-preferences',className: 'dp-item dp-thresholds' },
             h('summary', null, t('thresholds.label')),
             h('div', { className: 'dp-fields' }, ['full', 'anxious', 'critical'].map((field, i) =>
               h('label', { key: field, className: 'dp-field' },
@@ -571,12 +575,12 @@ export function makeSettingsSection(t, subscribeLocale) {
         group('notifications', settings.notifyOnComplete && button('test-notify', 'notify.test',
           () => sendTestNotification(t, setNotifyMsg)),
           toggle('notifyOnComplete', 'notify.label', 'notify.hint'),
-          settings.notifyOnComplete && toggle('notifyWhenFocused', 'notify.whenFocused', null),
+          settings.notifyOnComplete && toggle('notifyWhenFocused', 'notify.whenFocused', 'notify.focusHint'),
           settings.notifyOnComplete && (snapshot.notifyOffline || snapshot.notifyError || notifyMsg) &&
             h('div', { className: 'dp-item', role: 'status' },
               [snapshot.notifyOffline && t('notify.offline'), snapshot.notifyError, notifyMsg].map((text, i) =>
                 text && h('span', { className: 'dp-note', key: i }, text)))),
-        h('details',{className:'dp-maker'},h('summary',null,t('v.advanced')),
+        h('details',{name:'dp-preferences',className:'dp-maker'},h('summary',null,t('v.advanced')),
           ...['focusMode','routines','dayCycle','quickMenu'].map(key=>toggle(key))),
         h(Maintenance,{t})))
   }

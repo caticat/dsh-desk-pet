@@ -227,6 +227,7 @@ var deskPet = (() => {
     falling: { zh: "下落", en: "Falling", priority: 99, fallback: "grabbed" },
     landing: { zh: "着陆", en: "Landing", priority: 99, fallback: "idle-calm" }
   };
+  var petEffects = ["none", "stars", "heart", "sweat", "steam", "surprise"];
   var poseKeys = Object.keys(actions);
   var required = poseKeys.filter((key) => !actions[key].fallback);
   var optionalPoses = poseKeys.filter((key) => actions[key].fallback);
@@ -274,6 +275,16 @@ var deskPet = (() => {
       strips[pose] = { layer: clip.layer, frames: clip.frames, fps: clip.fps };
     }
     if (Object.keys(strips).length) motion.strips = strips;
+    const effects = Object.fromEntries(poseKeys.filter((k) => petEffects.includes(raw?.effects?.[k])).map((k) => [k, raw.effects[k]]));
+    if (Object.keys(effects).length) motion.effects = effects;
+    const decorations = {};
+    for (const key of poseKeys) {
+      const layers = raw?.decorations?.[key];
+      if (!Array.isArray(layers)) continue;
+      const allowed = ["fxL", "fxR"].filter((layer) => layers.includes(layer));
+      if (allowed.length) decorations[key] = allowed;
+    }
+    if (Object.keys(decorations).length) motion.decorations = decorations;
     return motion;
   }
   var spriteLayers = [
@@ -380,7 +391,8 @@ var deskPet = (() => {
       contributor: "",
       snapToSurface: true,
       notifyOnComplete: true,
-      notifyWhenFocused: true,
+      notifyWhenFocused: false,
+      focusNotifyConfigured: true,
       skin: DEFAULT_SKIN,
       size: 128,
       thresholds: normalizeThresholds(null),
@@ -421,7 +433,7 @@ var deskPet = (() => {
       if (typeof parsed.passThrough === "boolean") next.passThrough = parsed.passThrough;
       if (typeof parsed.snapToSurface === "boolean") next.snapToSurface = parsed.snapToSurface;
       if (typeof parsed.notifyOnComplete === "boolean") next.notifyOnComplete = parsed.notifyOnComplete;
-      if (typeof parsed.notifyWhenFocused === "boolean") next.notifyWhenFocused = parsed.notifyWhenFocused;
+      if (parsed.focusNotifyConfigured === true && typeof parsed.notifyWhenFocused === "boolean") next.notifyWhenFocused = parsed.notifyWhenFocused;
       if (typeof parsed.skin === "string") next.skin = normalizeSkin(parsed.skin);
       if (Number.isFinite(parsed.size)) next.size = clampSize(parsed.size);
       if (parsed.thresholds && typeof parsed.thresholds === "object") {
@@ -887,6 +899,867 @@ var deskPet = (() => {
     return pair[0];
   }
 
+  // src/client/notifications.js
+  function clipSummary(raw, maxLen) {
+    if (typeof raw !== "string" || !raw.trim()) return "";
+    var lines = raw.replace(/\r\n/g, "\n").split("\n");
+    var kept = [];
+    var inFence = false;
+    for (var i = 0; i < lines.length; i++) {
+      var line = lines[i].trim();
+      if (line.indexOf("```") === 0 || line.indexOf("~~~") === 0) {
+        inFence = !inFence;
+        continue;
+      }
+      if (inFence || !line) continue;
+      if (/^\|[\s:|-]+\|$/.test(line)) continue;
+      line = line.replace(/^#{1,6}\s+/, "").replace(/^[-*+]\s+/, "").replace(/^\d+\.\s+/, "").replace(/!\[([^\]]*)\]\([^)]+\)/g, "$1").replace(/\[([^\]]+)\]\([^)]+\)/g, "$1").replace(/[`*_~]/g, "").replace(/\|/g, " ").replace(/\s+/g, " ").trim();
+      if (line) kept.push(line);
+    }
+    var text = kept.join(" ").trim();
+    if (!text) return "";
+    var limit = maxLen || 110;
+    return text.length > limit && [...text].length > limit ? [...text].slice(0, limit - 1).join("").trim() + "…" : text;
+  }
+  function sessionTitleOf(sessionId) {
+    if (!sessionId || !services.sessions || !services.sessions.list || typeof services.sessions.list.getSnapshot !== "function") {
+      return "";
+    }
+    try {
+      var snap = services.sessions.list.getSnapshot();
+      var row = snap && snap.byId ? snap.byId[sessionId] : null;
+      var title = row && typeof row.title === "string" ? row.title.trim() : "";
+      return title;
+    } catch (error) {
+      return "";
+    }
+  }
+  function isPageFocusedAndVisible() {
+    try {
+      var doc = window.document;
+      if (!doc) return false;
+      if (doc.hidden === true || doc.visibilityState === "hidden") return false;
+      if (typeof doc.hasFocus === "function") return doc.hasFocus();
+      return true;
+    } catch (error) {
+      return false;
+    }
+  }
+  function requestNotificationPermission() {
+    try {
+      var N = window.Notification;
+      if (!N || typeof N.requestPermission !== "function") return;
+      if (N.permission === "default") {
+        Promise.resolve(N.requestPermission()).catch(function() {
+        });
+      }
+    } catch (error) {
+    }
+  }
+  function focusAndOpenSession(sessionId) {
+    if (sessionId && services.workspace && typeof services.workspace.openSession === "function") {
+      try {
+        services.workspace.openSession(sessionId);
+      } catch (error) {
+      }
+    }
+    try {
+      if (typeof window.focus === "function") window.focus();
+    } catch (error) {
+    }
+    try {
+      if (typeof window.fetch === "function") {
+        window.fetch(routeBase() + "/reveal", { method: "POST" }).catch(function() {
+        });
+      }
+    } catch (error) {
+    }
+  }
+  var liveToasts = /* @__PURE__ */ new Set();
+  function showSystemNotification(title, body, sessionId, onResult) {
+    var report = typeof onResult === "function" ? onResult : function() {
+    };
+    try {
+      let done = function(code) {
+        if (timer !== null) window.clearTimeout(timer);
+        timer = null;
+        report(code);
+      };
+      var N = window.Notification;
+      if (!N) return report("unsupported");
+      if (N.permission === "denied") return report("denied");
+      if (N.permission === "default") {
+        if (!onResult || typeof N.requestPermission !== "function") return report("denied");
+        Promise.resolve(N.requestPermission()).then(function(perm) {
+          if (perm === "granted" && N.permission === "granted") showSystemNotification(title, body, sessionId, report);
+          else report("denied");
+        }).catch(function() {
+          report("denied");
+        });
+        return;
+      }
+      var toast = new N(title, { body });
+      liveToasts.add(toast);
+      var timer = null;
+      toast.onshow = function() {
+        done("ok");
+      };
+      toast.onclick = function() {
+        liveToasts.delete(toast);
+        done("ok");
+        try {
+          toast.close();
+        } catch (error) {
+        }
+        focusAndOpenSession(sessionId);
+      };
+      toast.onclose = function() {
+        liveToasts.delete(toast);
+        if (timer !== null) done("timeout");
+      };
+      toast.onerror = function() {
+        liveToasts.delete(toast);
+        done("onerror");
+      };
+      if (typeof window.setTimeout === "function") {
+        timer = window.setTimeout(function() {
+          timer = null;
+          liveToasts.delete(toast);
+          report("timeout");
+        }, 6e3);
+      }
+    } catch (error) {
+      report("error:" + String(error && error.message || error));
+    }
+  }
+  function sendTestNotification(t, setStatus) {
+    store.put({ notifyError: null });
+    setStatus(t("notify.pending"));
+    showSystemNotification(
+      t("notify.testTitle"),
+      t("notify.testBody"),
+      null,
+      function(code) {
+        if (typeof setStatus !== "function") return;
+        if (code === "ok") setStatus(t("notify.testSent"));
+        else if (code === "denied") setStatus(t("notify.testDenied"));
+        else if (code === "timeout") setStatus(t("notify.timeout"));
+        else if (code === "unsupported") setStatus(t("notify.testUnsupported"));
+        else setStatus(t("notify.testError") + " (" + code + ")");
+      }
+    );
+  }
+  var notifyFromSession = null;
+  function observeCompletions(sessions) {
+    var list = sessions && sessions.list;
+    if (!list || typeof list.subscribe !== "function" || typeof list.getSnapshot !== "function") return;
+    var running = /* @__PURE__ */ new Set();
+    function sync() {
+      var snap = list.getSnapshot();
+      if (!snap || !snap.byId || snap.phase === "pending") return;
+      var next = /* @__PURE__ */ new Set();
+      var ids = snap.ids || Object.keys(snap.byId);
+      for (var i = 0; i < ids.length; i++) {
+        var id = ids[i];
+        var row = snap.byId[id];
+        if (!row || row.origin === "subagent" || row.delegationDepth > 0) continue;
+        if (row.running) next.add(id);
+        else if (row.running === false && running.has(id) && notifyFromSession) {
+          running.delete(id);
+          notifyFromSession(id);
+        }
+      }
+      running = next;
+    }
+    sync();
+    return list.subscribe(sync);
+  }
+  function completedTurn(id, source = sessionEvents(id)) {
+    var snap = source && typeof source.getSnapshot === "function" && source.getSnapshot();
+    var entries = snap && snap.entries;
+    var kind = null;
+    var turn;
+    var summary = "";
+    for (var i = entries ? entries.length - 1 : -1; i >= 0; i--) {
+      var ev = entries[i].event || entries[i];
+      if (ev.type === "turn/start" || ev.type === "user/message") break;
+      if (ev.type === "turn/end") {
+        if (kind) break;
+        turn = ev.data && ev.data.turn;
+        kind = ev.data && ev.data.reason && ev.data.reason.kind;
+        if (kind !== "completed" && kind !== "error" && kind !== "max-tokens") return null;
+      }
+      if (ev.type === "assistant/message") {
+        var content = ev.data && ev.data.message && ev.data.message.content;
+        for (var j = Array.isArray(content) ? content.length - 1 : -1; j >= 0; j--) {
+          if (content[j].type === "text" && content[j].text) {
+            summary = content[j].text;
+            break;
+          }
+        }
+        if (summary) break;
+      }
+    }
+    return kind ? { sessionId: id, turn, kind, summary } : null;
+  }
+  function startNotifyPoller(t) {
+    if (typeof window.fetch !== "function" || typeof window.setInterval !== "function") {
+      return function() {
+      };
+    }
+    var stopped = false;
+    var cursor = null;
+    var fallback = false;
+    var handledLocally = /* @__PURE__ */ new Map();
+    function connection2(offline) {
+      fallback = offline;
+      store.put({ notifyOffline: offline });
+    }
+    notifyFromSession = function(id) {
+      if (stopped || !enabled || !fallback) return;
+      var event;
+      try {
+        event = completedTurn(id);
+      } catch (error) {
+        return;
+      }
+      if (!event) return;
+      handledLocally.set(id, { turn: event.turn, at: Date.now() });
+      if (handledLocally.size > 20) handledLocally.delete(handledLocally.keys().next().value);
+      handleEvent(event);
+    };
+    var generation = 0;
+    var inFlight = false;
+    var enabled = store.get().settings.notifyOnComplete;
+    var unsubscribe = store.subscribe(function() {
+      var next = store.get().settings.notifyOnComplete;
+      if (next === enabled) return;
+      enabled = next;
+      generation++;
+      connection2(false);
+      cursor = null;
+      handledLocally.clear();
+      inFlight = false;
+      if (enabled) poll();
+    });
+    function handleEvent(ev) {
+      if (!ev || typeof ev !== "object") return;
+      var settings = store.get().settings;
+      if (!settings || settings.notifyOnComplete === false) return;
+      var sameActiveSession = ev.sessionId && store.get().sessionId === ev.sessionId;
+      if (!settings.notifyWhenFocused && isPageFocusedAndVisible() && sameActiveSession) {
+        return;
+      }
+      var title = sessionTitleOf(ev.sessionId) || t("notify.defaultTitle");
+      var summary = clipSummary(ev.summary, 110);
+      var fallbackBody = ev.kind === "error" ? t("notify.errorBody") : ev.kind === "max-tokens" ? t("notify.truncatedBody") : t("notify.doneBody");
+      if (window.Notification && window.Notification.permission === "default") {
+        store.put({ notifyError: t("notify.permission") });
+        return;
+      }
+      showSystemNotification(title, summary || fallbackBody, ev.sessionId || null, function(code) {
+        if (stopped) return;
+        var key = code === "denied" ? "testDenied" : code === "unsupported" ? "testUnsupported" : code === "timeout" ? "timeout" : "testError";
+        store.put({ notifyError: code === "ok" ? null : t("notify." + key) });
+      });
+    }
+    function poll() {
+      if (stopped || inFlight) return;
+      var settings = store.get().settings;
+      if (!settings || settings.notifyOnComplete === false) return;
+      inFlight = true;
+      var requestGeneration = generation;
+      var url = routeBase() + "/notify" + (cursor === null ? "" : "?since=" + encodeURIComponent(String(cursor)));
+      var options = { headers: { accept: "application/json" }, cache: "no-store" };
+      if (window.AbortSignal && window.AbortSignal.timeout) options.signal = window.AbortSignal.timeout(6e3);
+      window.fetch(url, options).then(function(resp) {
+        if (!resp.ok) return null;
+        return resp.json();
+      }).then(function(data) {
+        if (stopped || requestGeneration !== generation) return;
+        if (!data || data.ready === false || !Number.isFinite(data.seq) || !Array.isArray(data.events)) return connection2(true);
+        connection2(false);
+        var firstSync = cursor === null;
+        cursor = data.seq;
+        if (firstSync) return;
+        for (var i = 0; i < data.events.length; i++) {
+          var ev = data.events[i];
+          var local = ev && handledLocally.get(ev.sessionId);
+          if (local && (local.turn != null && ev.turn != null ? local.turn === ev.turn : Math.abs((ev.at || Date.now()) - local.at) < 5e3)) {
+            handledLocally.delete(ev.sessionId);
+            continue;
+          }
+          handleEvent(ev);
+        }
+      }).catch(function() {
+        if (!stopped && requestGeneration === generation) connection2(true);
+      }).then(function() {
+        if (requestGeneration === generation) inFlight = false;
+      });
+    }
+    poll();
+    var timerId = window.setInterval(poll, 1500);
+    return function() {
+      stopped = true;
+      notifyFromSession = null;
+      liveToasts.clear();
+      unsubscribe();
+      if (typeof window.clearInterval === "function") window.clearInterval(timerId);
+    };
+  }
+
+  // src/client/pet-models.js
+  var idOf = (value) => value ? JSON.stringify([value.provider, value.model]) : "";
+  var label = (value) => [value.provider, value.model, value.reasoningEffort].filter(Boolean).join(" / ");
+  function PetModels({ skin, sessionId, t, serialized: serialized2 }) {
+    const [catalog, setCatalog] = React.useState(null);
+    const [choice, setChoice] = React.useState(null);
+    const [info, setInfo] = React.useState(null);
+    const [status2, setStatus] = React.useState("");
+    const generation = React.useRef(0);
+    const busy = status2 === "model.loading";
+    async function request(op, choice2) {
+      const res = await window.fetch(routeBase() + "/pet-models", {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-dsh-desk-pet": "models" },
+        body: JSON.stringify({ op, choice: choice2, skin, sessionId })
+      });
+      if (!res.ok) throw Error();
+      return res.json();
+    }
+    async function change(next, op) {
+      const token = ++generation.current;
+      setStatus("model.loading");
+      setInfo(null);
+      try {
+        if (op) {
+          const data = await (op === "save" ? serialized2(() => request(op, next)) : request(op));
+          if (token !== generation.current) return;
+          if (!Array.isArray(data.models)) throw Error();
+          setCatalog(data);
+          next = data.selected || null;
+        }
+        setChoice(next);
+        const levels = next ? await request("efforts", next) : {};
+        if (token !== generation.current) return;
+        setInfo(levels);
+        setStatus(op === "save" ? "model.saved" : "");
+      } catch {
+        if (token === generation.current) setStatus("model.failed");
+      }
+    }
+    const field = (key, value, onChange, options) => h(
+      "label",
+      { className: "dp-line" },
+      h("span", null, t("model." + key)),
+      h("select", { "data-action": "model-" + key, disabled: busy, value, onChange: (e) => onChange(e.target.value) }, options)
+    );
+    const option = (id, text) => h("option", { key: id, value: id }, text);
+    const missing = choice && !catalog?.models.some((item) => idOf(item) === idOf(choice));
+    return h(
+      "details",
+      { className: "dp-lines dp-models", name: "dp-installed", onToggle: (e) => {
+        if (e.currentTarget.open && !catalog && !busy) change(null, "list");
+      } },
+      h("summary", null, t("model.title")),
+      h("p", { className: "dp-note" }, t("model.hint")),
+      catalog && h(
+        "div",
+        null,
+        catalog.defaults && h("div", { className: "dp-note" }, t("model.default") + " · " + label(catalog.defaults)),
+        catalog.current && h("div", { className: "dp-note" }, t("model.current") + " · " + label(catalog.current)),
+        field(
+          "pick",
+          idOf(choice),
+          (id) => change(catalog.models.find((item) => idOf(item) === id) || null),
+          [
+            option("", t("model.follow")),
+            ...missing ? [option(idOf(choice), label(choice))] : [],
+            ...catalog.models.map((item) => option(idOf(item), label(item)))
+          ]
+        ),
+        !!info?.efforts?.length && field("effort", choice.reasoningEffort || "", (value) => {
+          setChoice({ ...choice, reasoningEffort: value || void 0 });
+          setStatus("");
+        }, [option("", [t("model.auto"), info.defaultEffort].filter(Boolean).join(" · ")), ...info.efforts.map((id) => option(id, id))])
+      ),
+      h(
+        "div",
+        { className: "dp-actions" },
+        catalog && h("button", {
+          type: "button",
+          "data-action": "model-save",
+          disabled: busy || !info || !!missing,
+          onClick: () => change(choice, "save")
+        }, t("model.save")),
+        h("button", { type: "button", "data-action": "model-refresh", disabled: busy, onClick: () => change(null, "list") }, t("model.refresh")),
+        status2 && h("span", { className: "dp-note", role: "status" }, t(status2))
+      )
+    );
+  }
+
+  // src/client/pet-chat.js
+  var storageKey = "dsh-desk-pet.chats.v2";
+  var volatileLinks = null;
+  var pending = /* @__PURE__ */ new Map();
+  var drafts = /* @__PURE__ */ new Map();
+  var tail = Promise.resolve();
+  function serialized(task) {
+    const result = tail.then(() => window.navigator?.locks?.request ? window.navigator.locks.request(storageKey, task) : task());
+    tail = result.catch(() => {
+    });
+    return result;
+  }
+  function readLinks() {
+    if (volatileLinks) return volatileLinks;
+    try {
+      const pairs = JSON.parse(window.localStorage.getItem(storageKey) || "[]");
+      return new Map(pairs.filter(([key, chat]) => typeof key === "string" && typeof chat?.id === "string" && (chat.id || chat.detached) && typeof chat.workspaceId === "string"));
+    } catch {
+      return /* @__PURE__ */ new Map();
+    }
+  }
+  function save(links) {
+    try {
+      window.localStorage.setItem(storageKey, JSON.stringify([...links]));
+      volatileLinks = null;
+    } catch {
+      volatileLinks = links;
+    }
+    store.put({ chatRevision: (store.get().chatRevision || 0) + 1 });
+  }
+  function deletePet(skin, clear, remove) {
+    pending.delete(skin);
+    return serialized(async () => {
+      await remove(skin, clear);
+      drafts.delete(skin);
+      forgetChat(skin);
+      if (clear) clearLocal(skin, true);
+    });
+  }
+  function clearLocal(skin, removeFavorite = false) {
+    window.localStorage.removeItem(roleKey(skin));
+    drafts.delete(skin);
+    const settings = store.get().settings;
+    const patch = {};
+    if (removeFavorite) patch.favorites = settings.favorites.filter((id) => id !== skin);
+    for (const key of ["lines", "personalities", "poseOverrides", "defaultActions"]) {
+      patch[key] = Object.fromEntries(Object.entries(settings[key]).filter(([id]) => id !== skin && !id.startsWith(skin + ":")));
+    }
+    return writeSettings(patch);
+  }
+  function resetPet(skin, t) {
+    return serialized(async () => {
+      if (store.get().settings.skin !== skin) throw Error();
+      const response = await window.fetch(routeBase() + "/pet-role/reset", {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-dsh-desk-pet": "reset-role" },
+        body: JSON.stringify({ skin, role: preset(skin, t) })
+      });
+      if (!response.ok || !(await response.json()).ok) throw Error();
+      const chat = readLinks().get(skin);
+      if (chat?.id) markSync(skin, chat.id, false);
+      return clearLocal(skin);
+    });
+  }
+  function forgetChat(skin) {
+    pending.delete(skin);
+    const links = readLinks();
+    if (links.delete(skin)) save(links);
+  }
+  function boundPet(sessionId) {
+    if (!sessionId) return null;
+    for (const [skin, chat] of readLinks()) if (chat.id === sessionId) return skin;
+    return null;
+  }
+  async function petProject(projects, skin) {
+    try {
+      const res = await window.fetch(routeBase() + "/pet-project", {
+        method: "POST",
+        headers: { "x-dsh-desk-pet": "project", "x-pet-skin": skin }
+      });
+      if (res.status === 404 || res.status === 405 || res.headers?.get?.("content-type")?.includes("text/html")) throw Error("chat.host");
+      if (res.status === 403) throw Error("chat.denied");
+      if (!res.ok) throw Error((await res.json()).error === "directory" ? "chat.directory" : "chat.registry");
+      const { path, history = [], archived = [] } = await res.json();
+      if (typeof path !== "string" || !path) throw Error("chat.host");
+      const project = await projects.create({ path });
+      if (!project?.workspaceId || !Array.isArray(project.sessionIds) || !Array.isArray(history)) throw Error("chat.registry");
+      return { ...project, sessionIds: project.sessionIds.filter((id) => !archived.includes(id)), history };
+    } catch (error) {
+      if (["chat.host", "chat.denied", "chat.directory", "chat.registry"].includes(error.message)) throw error;
+      throw Error("chat.project");
+    }
+  }
+  function chatTitle(skin) {
+    const name = skinMeta(skin)?.name;
+    const label2 = typeof name === "string" ? name : name?.[services.language()] || name?.zh || name?.en;
+    return typeof label2 === "string" && label2.trim() ? [...label2.trim()].slice(0, 80).join("") : skin;
+  }
+  var roleKey = (skin) => "dsh-desk-pet.role." + skin;
+  function preset(skin, t) {
+    const defaults = /* @__PURE__ */ new Map([["whale", "whale"], ["whale-hoodie", "hoodie"], ["slime", "slime"], ["sakiko", "sakiko"]]);
+    const profile = skinMeta(skin)?.motion?.personality || "playful";
+    const known = defaults.get(skin);
+    const name = skin === "sakiko" ? services.language() === "zh" ? "丰川祥子" : "Sakiko" : known ? chatTitle(skin) : t("role.generic");
+    return { name, address: "", prompt: t("role." + (known || profile)) };
+  }
+  function readRole(skin, t) {
+    try {
+      const saved = JSON.parse(window.localStorage.getItem(roleKey(skin)));
+      if (saved && ["name", "address", "prompt"].every((k) => typeof saved[k] === "string")) return saved;
+    } catch {
+    }
+    return preset(skin, t);
+  }
+  async function syncRole(skin, chat, role, open2) {
+    try {
+      const response = await window.fetch(routeBase() + "/pet-role", {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-dsh-desk-pet": "role" },
+        body: JSON.stringify({
+          skin,
+          open: open2,
+          sessionId: chat.id,
+          workspaceId: chat.workspaceId,
+          role: { name: role.name, address: role.address, prompt: role.prompt }
+        })
+      });
+      const result = response.ok && await response.json();
+      if (result?.ok) return result;
+    } catch {
+    }
+    throw Error("role.error");
+  }
+  function markSync(skin, id, failed) {
+    const links = readLinks();
+    const chat = links.get(skin);
+    if (chat?.id !== id || !!chat.needsSync === failed && !chat.keepHost) return;
+    const updated = { ...chat };
+    delete updated.keepHost;
+    if (failed) updated.needsSync = true;
+    else delete updated.needsSync;
+    links.set(skin, updated);
+    save(links);
+  }
+  async function syncLinked(skin, chat, role, open2 = false) {
+    try {
+      const result = await syncRole(skin, chat, role, open2);
+      markSync(skin, chat.id, false);
+      return result;
+    } catch (error) {
+      markSync(skin, chat.id, true);
+      throw error;
+    }
+  }
+  function Persona({ skin, t, manage, link: link2 }) {
+    const [draft, setDraft] = React.useState(() => drafts.get(skin) || readRole(skin, t));
+    const [message, setStatus] = React.useState(() => drafts.has(skin) ? "role.dirty" : "");
+    const status2 = link2?.needsSync && !["role.dirty", "role.saveBusy", "role.saveFailed"].includes(message) ? "role.syncFailed" : message;
+    const invalid = !draft.name.trim();
+    const [undo, setUndo] = React.useState(null);
+    const [large, setLarge] = React.useState(false);
+    const busy = status2 === "role.saveBusy";
+    const author = skinMeta(skin)?.persona;
+    const approved = !!author && draft.approved === author;
+    const defaults = preset(skin, t);
+    const source = approved && draft.prompt === author ? "role.applied" : draft.prompt === defaults.prompt ? "role.base" : "role.custom";
+    function edit(key, value) {
+      const next = { ...draft, [key]: value };
+      drafts.set(skin, next);
+      setStatus("role.dirty");
+      setDraft(next);
+    }
+    const field = (key) => h(
+      "label",
+      { className: "dp-line", key },
+      h("span", null, t("role." + key)),
+      h("input", {
+        "data-role-field": key,
+        value: draft[key],
+        disabled: busy,
+        "aria-invalid": key === "name" && invalid,
+        placeholder: key === "address" ? t("role.auto") : void 0,
+        onChange: (e) => edit(key, e.target.value)
+      })
+    );
+    async function saveRole(role, restore = false) {
+      if (busy) return;
+      setStatus("role.saveBusy");
+      try {
+        const result = await serialized(async () => {
+          const previous = readRole(skin, t);
+          try {
+            window.localStorage.setItem(roleKey(skin), JSON.stringify(role));
+          } catch {
+            return "role.saveFailed";
+          }
+          if (drafts.get(skin) === draft) drafts.delete(skin);
+          if (restore) setUndo(null);
+          else if (JSON.stringify(previous) !== JSON.stringify(role)) setUndo(previous);
+          setDraft(role);
+          const links = readLinks();
+          const chat = links.get(skin);
+          if (!chat?.id) return "role.local";
+          const list = services.sessions?.list?.getSnapshot?.();
+          if (list?.phase && list.phase !== "ready" || !list?.byId?.[chat.id]) {
+            markSync(skin, chat.id, true);
+            return "";
+          }
+          await syncLinked(skin, chat, role);
+          return "role.saved";
+        });
+        setStatus(result);
+      } catch {
+        setStatus(readLinks().get(skin)?.needsSync ? "" : "role.syncFailed");
+      }
+    }
+    const changed = author && draft.approved && !approved;
+    const badge = invalid ? "role.required" : status2 === "role.dirty" || status2 === "role.saveFailed" ? "role.dirty" : status2 === "role.syncFailed" ? "role.pending" : "";
+    return h(
+      "details",
+      { className: "dp-lines dp-persona", name: "dp-installed", onKeyDown: (event) => {
+        if (event.key === "Enter" && (event.ctrlKey || event.metaKey) && !event.isComposing && event.target?.hasAttribute("data-role-field")) {
+          event.preventDefault();
+          if (!busy && !invalid && !event.repeat) saveRole(draft);
+        }
+      } },
+      h("summary", null, t("role.title"), badge && h("span", { className: "dp-version" }, t(badge))),
+      manage,
+      h("p", { className: "dp-note" }, t("role.hint")),
+      author && h(
+        "details",
+        { key: author, className: "dp-review" },
+        h("summary", null, t(changed ? "role.updated" : "role.review")),
+        h("p", { className: "dp-note" }, t("role.reviewNote")),
+        changed && h("details", null, h("summary", null, t("role.previous")), h("pre", { className: "dp-prompt", dir: "auto" }, draft.approved)),
+        h("pre", { className: "dp-prompt", dir: "auto" }, author),
+        h("button", {
+          type: "button",
+          "data-action": "use-persona",
+          disabled: busy || invalid,
+          onClick: () => saveRole({ ...draft, prompt: author, approved: author })
+        }, t("role.accept"))
+      ),
+      field("name"),
+      invalid && h("span", { className: "dp-note", role: "status" }, t("role.required")),
+      field("address"),
+      h(
+        "div",
+        { className: "dp-prompt-field" },
+        h("div", { className: "dp-head" }, t("role.prompt"), h("small", { className: "dp-note" }, t(source))),
+        h("textarea", {
+          className: "dp-prompt",
+          "aria-label": t("role.prompt"),
+          "data-role-field": "prompt",
+          rows: large ? 16 : 5,
+          disabled: busy,
+          value: draft.prompt,
+          onChange: (e) => edit("prompt", e.target.value)
+        }),
+        h(
+          "div",
+          { className: "dp-head" },
+          h("small", { className: "dp-note" }, t("role.count", { count: [...draft.prompt].length })),
+          h("button", { type: "button", "aria-expanded": large, onClick: () => setLarge(!large) }, t(large ? "role.small" : "role.large"))
+        )
+      ),
+      h(
+        "div",
+        { className: "dp-actions" },
+        h("button", {
+          type: "button",
+          "data-action": "save-role",
+          disabled: busy || invalid,
+          "aria-keyshortcuts": "Control+Enter Meta+Enter",
+          title: t("role.shortcut"),
+          onClick: () => saveRole(draft)
+        }, t(status2 === "role.syncFailed" ? "role.retry" : "role.save")),
+        h("button", {
+          type: "button",
+          "data-action": "reset-role",
+          disabled: busy,
+          onClick: () => saveRole(approved ? { ...defaults, prompt: author, approved: author } : defaults)
+        }, t(approved ? "role.restoreAuthor" : "role.reset")),
+        (undo || drafts.has(skin)) && h("button", { type: "button", "data-action": "undo-role", disabled: busy, onClick: () => {
+          if (drafts.has(skin)) {
+            drafts.delete(skin);
+            setDraft(readRole(skin, t));
+            setStatus("");
+          } else return saveRole(undo, true);
+        } }, t(drafts.has(skin) ? "role.discard" : "role.undo"))
+      ),
+      status2 && h("span", { className: "dp-note", role: "status" }, t(status2 === "role.dirty" ? "role.draftHint" : status2))
+    );
+  }
+  async function openChat(skin, token, origin, mode, target) {
+    const { sessions, workspace, projects } = services;
+    if (!sessions?.create || !sessions.using || !workspace?.openSession || !projects?.create) throw Error("chat.unavailable");
+    const bound = () => pending.get(skin) === token && services.sessions === sessions && services.workspace === workspace && services.projects === projects;
+    const active = () => bound() && store.get().speechScope === origin;
+    if (!active()) return false;
+    function snapshot() {
+      const list = sessions.list?.getSnapshot?.();
+      if (!list?.byId || list.phase && list.phase !== "ready") throw Error("chat.loading");
+      return list.byId;
+    }
+    snapshot();
+    const { workspaceId, sessionIds, history } = await petProject(projects, skin);
+    if (!active()) return false;
+    const rows = snapshot();
+    const usable = (id) => Object.hasOwn(rows, id) && rows[id] && !rows[id].archived && !rows[id].deleted && !rows[id].unavailable;
+    let links = readLinks();
+    let chat = links.get(skin);
+    const shared = (id) => [...links].some(([other, value]) => other !== skin && value.id === id);
+    if (mode === "new" || chat?.detached) chat = null;
+    if (mode === "attach" || mode === "resume" && !links.get(skin)?.detached && (!chat || shared(chat.id))) {
+      const id = mode === "attach" ? target : history.find((id2) => sessionIds.includes(id2) && usable(id2) && !shared(id2));
+      if (mode === "attach" && (!history.includes(id) || !sessionIds.includes(id) || shared(id))) throw Error("chat.missing");
+      if (id) {
+        if (!usable(id)) throw Error("chat.missing");
+        let keepHost = true;
+        try {
+          keepHost = !window.localStorage.getItem(roleKey(skin));
+        } catch {
+        }
+        chat = { id, workspaceId, keepHost };
+        links.set(skin, chat);
+        save(links);
+      }
+    }
+    if (!chat || chat.workspaceId !== workspaceId || !sessionIds.includes(chat.id) || shared(chat.id) || !usable(chat.id)) {
+      const existing = /* @__PURE__ */ new Set([...Object.keys(rows), ...sessionIds]);
+      if (store.get().sessionId) existing.add(store.get().sessionId);
+      if (chat?.id) existing.add(chat.id);
+      const id = await sessions.create({ workspaceId });
+      if (!bound()) return false;
+      links = readLinks();
+      if (typeof id !== "string" || !id || existing.has(id) || shared(id) || id === store.get().sessionId) throw Error("chat.failed");
+      chat = { id, workspaceId, needsTitle: true };
+      links.set(skin, chat);
+      save(links);
+    }
+    if (chat.needsTitle) {
+      try {
+        const title = chatTitle(skin);
+        const result = await sessions.using(
+          chat.id,
+          { source: "workspaceOperation" },
+          (ref) => ref.binding.session.rename(title)
+        );
+        if (!result?.ok) throw Error();
+      } catch {
+        throw Error("chat.title");
+      }
+      if (!bound()) return false;
+      const current = readLinks();
+      if (current.get(skin)?.id !== chat.id) return false;
+      current.set(skin, { id: chat.id, workspaceId });
+      save(current);
+    }
+    if (!active()) return false;
+    const sync = !chat.keepHost && await syncLinked(skin, chat, readRole(skin, services.t), true);
+    if (!active()) return false;
+    await workspace.openSession(chat.id);
+    if (sync?.modelUnavailable) throw Error("chat.modelUnavailable");
+    return true;
+  }
+  function PetChat({ skin, t, close, resetVersion = 0 }) {
+    const snapshot = useSnapshot();
+    const [busy, setBusy] = React.useState(false);
+    const [error, setError] = React.useState("");
+    const [history, setHistory] = React.useState(null);
+    const [choice, setChoice] = React.useState("");
+    const links = readLinks();
+    const link2 = links.get(skin);
+    const other = snapshot.sessionId && [...links].some(([owner, chat]) => owner !== skin && chat.id === snapshot.sessionId);
+    const row = link2?.id && services.sessions?.list?.getSnapshot?.()?.byId?.[link2.id];
+    const here = !other && row && !row.archived && !row.deleted && !row.unavailable && link2.id === snapshot.sessionId && !link2.needsTitle;
+    async function enter(mode = "resume", target) {
+      if (pending.has(skin) || store.get().settings.skin !== skin) return;
+      const token = {};
+      pending.set(skin, token);
+      setBusy(true);
+      setError("");
+      try {
+        await serialized(async () => {
+          if (pending.get(skin) !== token || store.get().settings.skin !== skin) return;
+          if (mode === "detach") {
+            const current = readLinks();
+            current.set(skin, { id: "", workspaceId: "", detached: true });
+            save(current);
+            setHistory(null);
+            return;
+          }
+          if (mode === "list") {
+            const project = await petProject(services.projects, skin);
+            const list = services.sessions?.list?.getSnapshot?.();
+            const rows = list?.byId;
+            const options = project.history.filter((id) => project.sessionIds.includes(id) && rows?.[id] && !rows[id].archived && !rows[id].deleted);
+            if (!rows || list.phase && list.phase !== "ready" || options.some((id) => !rows[id])) throw Error("chat.loading");
+            const titles = options.map((id) => rows[id].title || rows[id].displayTitle || id);
+            setChoice(options[0] || "");
+            setHistory(options.map((id, i) => ({
+              id,
+              title: titles.indexOf(titles[i]) === titles.lastIndexOf(titles[i]) ? titles[i] : titles[i] + " · " + id.slice(-8)
+            })));
+            return;
+          }
+          if (await openChat(skin, token, snapshot.speechScope, mode, target)) {
+            setHistory(null);
+            close?.();
+          }
+        });
+      } catch (err) {
+        setError(["chat.modelUnavailable", "chat.host", "chat.directory", "chat.registry", "chat.denied", "chat.unavailable", "chat.loading", "chat.project", "chat.title", "chat.missing", "role.error"].includes(err?.message) ? err.message : "chat.failed");
+      } finally {
+        if (pending.get(skin) === token) pending.delete(skin);
+        setBusy(false);
+      }
+    }
+    const btn = (mode, label3, disabled = false) => h("button", {
+      type: "button",
+      disabled: busy || disabled,
+      "data-action": "chat-" + mode,
+      onClick: () => enter(mode, choice)
+    }, t("chat." + label3));
+    const manage = !close && h(
+      "details",
+      { className: "dp-review" },
+      h("summary", null, t("chat.manage")),
+      h("p", { className: "dp-note" }, t("chat.manageHint")),
+      h("div", { className: "dp-actions" }, btn("new", "new"), btn("list", "list"), link2?.id && btn("detach", "detach")),
+      history && (history.length ? h(
+        "div",
+        { className: "dp-actions" },
+        h(
+          "select",
+          { "aria-label": t("chat.list"), value: choice, onChange: (e) => setChoice(e.target.value) },
+          history.map(({ id, title }) => h("option", { key: id, value: id }, title))
+        ),
+        btn("attach", "attach", !choice)
+      ) : h("span", { className: "dp-note" }, t("chat.empty")))
+    );
+    const label2 = busy ? "chat.opening" : here ? "chat.here" : link2?.id ? "chat.resume" : link2?.detached ? "chat.create" : "chat.open";
+    const hint = other ? "chat.other" : volatileLinks ? "chat.temporary" : link2?.needsSync ? "chat.pending" : link2?.keepHost ? "chat.restored" : here ? "chat.activeHint" : link2?.id ? "chat.resumeHint" : "chat.hint";
+    return h(
+      "div",
+      { className: "dp-chat-area" },
+      h(
+        "div",
+        { className: "dp-chat" },
+        h("button", { type: "button", "data-action": "pet-chat", disabled: busy, "aria-current": !!here, onClick: () => enter(), title: t(hint) }, t(label2)),
+        (!close || error || other || volatileLinks || link2?.needsSync) && h(
+          "span",
+          { className: "dp-note", role: "status" },
+          t(error || hint)
+        )
+      ),
+      !close && h(Persona, { key: "role-" + skin + "-" + resetVersion, skin, t, manage, link: link2 }),
+      !close && h(PetModels, { key: JSON.stringify([skin, link2?.id, resetVersion]), skin, t, sessionId: link2?.id, serialized })
+    );
+  }
+
   // src/client/policy.js
   function toolPose(name) {
     const normalized = String(name || "").replace(/([a-z])([A-Z])/g, "$1_$2");
@@ -1006,7 +1879,7 @@ var deskPet = (() => {
     }, [enabled, skin, session, animated, profile, standard, dayCycle]);
     return enabled && activity?.skin === skin && activity?.session === session ? activity.key : null;
   }
-  function preset(skin, event, lang) {
+  function preset2(skin, event, lang) {
     if (skin?.speech?.[lang]?.[event]) return [].concat(skin.speech[lang][event])[0];
     if (lang === "en") return voices[profileName(skin)][event] || english[event];
     return personality(skin).phrases[event] || common[event];
@@ -1030,7 +1903,7 @@ var deskPet = (() => {
     const slot = hour < 6 || hour >= 22 ? 0 : hour < 11 ? 1 : hour < 14 ? 2 : hour < 18 ? 3 : 4;
     const timed = settings.dayCycle && event === "hello" ? (lang === "zh" ? ["夜深了，早点休息。", "早安！", "午安，记得吃饭。", "下午好！", "晚上好！"] : ["Rest well tonight.", "Good morning!", "Time for lunch!", "Good afternoon!", "Good evening!"])[slot] : "";
     const last = recent.get(key);
-    const line = chooseLine(customLines(settings.lines[key]), last) || timed !== last && timed || chooseLine(skin?.speech?.[lang]?.[event], last) || preset(skin, event, lang);
+    const line = chooseLine(customLines(settings.lines[key]), last) || timed !== last && timed || chooseLine(skin?.speech?.[lang]?.[event], last) || preset2(skin, event, lang);
     recent.set(key, line);
     return line;
   }
@@ -1066,14 +1939,18 @@ var deskPet = (() => {
         return;
       }
       if (!testing && idle && Date.now() - chat.lastIdle < 45e3) return;
-      const text = testing ? sample.text : phrase(skin, event);
-      if (!text) return;
+      const reply = event === "celebrating" && token?.pose === event ? token.reply : void 0;
+      const text = testing ? sample.text : reply ?? phrase(skin, event);
+      if (!text) {
+        setLine(null);
+        return;
+      }
       if (!testing && idle) chat.lastIdle = Date.now();
-      setLine({ text, event: testing ? null : event, idle: !testing && idle });
+      setLine({ text, reply: !!reply, event: testing ? null : event, idle: !testing && idle });
     }, [speechScope2, event, idle, token, sample, running]);
     React.useEffect(() => {
       if (!line) return;
-      const timer = window.setTimeout(() => setLine(null), 3400);
+      const timer = window.setTimeout(() => setLine(null), line.reply ? 6500 : 3400);
       return () => window.clearTimeout(timer);
     }, [line]);
     if (!line || dragging) return null;
@@ -1398,7 +2275,15 @@ var deskPet = (() => {
       } else if (ev.type === "turn/end") {
         var reason = ev.data && ev.data.reason && ev.data.reason.kind;
         var pose = Object.hasOwn(outcomes, reason) ? outcomes[reason] : null;
-        store.put({ toolCue: null, reaction: pose && cueFor(pose, sessionId) });
+        const reaction = pose && cueFor(pose, sessionId);
+        if (pose === "celebrating" && store.get().settings.chatter) {
+          const owner = boundPet(sessionId);
+          if (owner) {
+            const turn = completedTurn(sessionId, source);
+            reaction.reply = owner === store.get().settings.skin && turn?.kind === "completed" && (ev.data?.turn == null || turn.turn === ev.data.turn) ? clipSummary(turn.summary, 42) : "";
+          }
+        }
+        store.put({ toolCue: null, reaction });
       }
     }
   }
@@ -1603,10 +2488,12 @@ var deskPet = (() => {
   function sequenceParts(skin, seq, repeat, last) {
     const repeats = repeat ? playable(skin, seq?.repeat) : [];
     const loop = repeats.length ? repeats : playable(skin, seq?.loop);
+    const variants = playable(skin, seq?.variants);
+    const weighted = new Set(variants).size < variants.length;
     return {
       intro: playable(skin, seq?.start),
       loop,
-      pick: loop.length ? null : chooseLine(playable(skin, seq?.variants), last),
+      pick: loop.length ? null : chooseLine(variants, weighted ? null : last),
       end: playable(skin, seq?.end)
     };
   }
@@ -1675,10 +2562,10 @@ var deskPet = (() => {
       items.splice(j, 0, items.splice(i, 1)[0]);
       change({ [phase]: items });
     }
-    function select(label, list, value, update, title) {
+    function select(label2, list, value, update, title) {
       return h(
         "select",
-        { "aria-label": label, value, onChange: (e) => {
+        { "aria-label": label2, value, onChange: (e) => {
           reset();
           update(e.target.value);
         } },
@@ -1691,9 +2578,9 @@ var deskPet = (() => {
     const valid = normalizeMotion({ sequences: meta.sequences }).sequences;
     return h(
       "details",
-      { className: "dp-community" },
+      { name: "dp-making", className: "dp-community" },
       h("summary", null, t("seq.title") + " · " + Object.keys(valid || {}).length),
-      h("p", { className: "dp-note" }, t("seq.hint")),
+      h("p", { className: "dp-note" }, t(phase === "variants" ? "seq.weights" : "seq.hint")),
       h(
         "div",
         { className: "dp-actions" },
@@ -1724,454 +2611,6 @@ var deskPet = (() => {
     );
   }
 
-  // src/client/pet-chat.js
-  var storageKey = "dsh-desk-pet.chats.v2";
-  var volatileLinks = null;
-  var pending = /* @__PURE__ */ new Map();
-  var drafts = /* @__PURE__ */ new Map();
-  var tail = Promise.resolve();
-  function serialized(task) {
-    const result = tail.then(() => window.navigator?.locks?.request ? window.navigator.locks.request(storageKey, task) : task());
-    tail = result.catch(() => {
-    });
-    return result;
-  }
-  function readLinks() {
-    if (volatileLinks) return volatileLinks;
-    try {
-      const pairs = JSON.parse(window.localStorage.getItem(storageKey) || "[]");
-      return new Map(pairs.filter(([key, chat]) => typeof key === "string" && typeof chat?.id === "string" && (chat.id || chat.detached) && typeof chat.workspaceId === "string"));
-    } catch {
-      return /* @__PURE__ */ new Map();
-    }
-  }
-  function save(links) {
-    try {
-      window.localStorage.setItem(storageKey, JSON.stringify([...links]));
-      volatileLinks = null;
-    } catch {
-      volatileLinks = links;
-    }
-    store.put({ chatRevision: (store.get().chatRevision || 0) + 1 });
-  }
-  function deletePet(skin, clear, remove) {
-    pending.delete(skin);
-    return serialized(async () => {
-      await remove(skin, clear);
-      drafts.delete(skin);
-      forgetChat(skin);
-      if (clear) clearLocal(skin, true);
-    });
-  }
-  function clearLocal(skin, removeFavorite = false) {
-    window.localStorage.removeItem(roleKey(skin));
-    drafts.delete(skin);
-    const settings = store.get().settings;
-    const patch = {};
-    if (removeFavorite) patch.favorites = settings.favorites.filter((id) => id !== skin);
-    for (const key of ["lines", "personalities", "poseOverrides", "defaultActions"]) {
-      patch[key] = Object.fromEntries(Object.entries(settings[key]).filter(([id]) => id !== skin && !id.startsWith(skin + ":")));
-    }
-    return writeSettings(patch);
-  }
-  function resetPet(skin, t) {
-    return serialized(async () => {
-      if (store.get().settings.skin !== skin) throw Error();
-      const response = await window.fetch(routeBase() + "/pet-role/reset", {
-        method: "POST",
-        headers: { "content-type": "application/json", "x-dsh-desk-pet": "reset-role" },
-        body: JSON.stringify({ skin, role: preset2(skin, t) })
-      });
-      if (!response.ok || !(await response.json()).ok) throw Error();
-      const chat = readLinks().get(skin);
-      if (chat?.id) markSync(skin, chat.id, false);
-      return clearLocal(skin);
-    });
-  }
-  function forgetChat(skin) {
-    pending.delete(skin);
-    const links = readLinks();
-    if (links.delete(skin)) save(links);
-  }
-  async function petProject(projects, skin) {
-    try {
-      const res = await window.fetch(routeBase() + "/pet-project", {
-        method: "POST",
-        headers: { "x-dsh-desk-pet": "project", "x-pet-skin": skin }
-      });
-      if (res.ok) {
-        const { path, history = [] } = await res.json();
-        if (typeof path === "string" && path) {
-          const project = await projects.create({ path });
-          if (project?.workspaceId && Array.isArray(project.sessionIds) && Array.isArray(history)) return { ...project, history };
-        }
-      }
-    } catch {
-    }
-    throw Error("chat.project");
-  }
-  function chatTitle(skin) {
-    const name = skinMeta(skin)?.name;
-    const label = typeof name === "string" ? name : name?.[services.language()] || name?.zh || name?.en;
-    return typeof label === "string" && label.trim() ? [...label.trim()].slice(0, 80).join("") : skin;
-  }
-  var roleKey = (skin) => "dsh-desk-pet.role." + skin;
-  function preset2(skin, t) {
-    const defaults = /* @__PURE__ */ new Map([["whale", "whale"], ["whale-hoodie", "hoodie"], ["slime", "slime"], ["sakiko", "sakiko"]]);
-    const profile = skinMeta(skin)?.motion?.personality || "playful";
-    const known = defaults.get(skin);
-    const name = skin === "sakiko" ? services.language() === "zh" ? "丰川祥子" : "Sakiko" : known ? chatTitle(skin) : t("role.generic");
-    return { name, address: "", prompt: t("role." + (known || profile)) };
-  }
-  function readRole(skin, t) {
-    try {
-      const saved = JSON.parse(window.localStorage.getItem(roleKey(skin)));
-      if (saved && ["name", "address", "prompt"].every((k) => typeof saved[k] === "string")) return saved;
-    } catch {
-    }
-    return preset2(skin, t);
-  }
-  async function syncRole(skin, chat, role) {
-    try {
-      const response = await window.fetch(routeBase() + "/pet-role", {
-        method: "POST",
-        headers: { "content-type": "application/json", "x-dsh-desk-pet": "role" },
-        body: JSON.stringify({
-          skin,
-          sessionId: chat.id,
-          workspaceId: chat.workspaceId,
-          role: { name: role.name, address: role.address, prompt: role.prompt }
-        })
-      });
-      if (response.ok && (await response.json()).ok) return;
-    } catch {
-    }
-    throw Error("role.error");
-  }
-  function markSync(skin, id, failed) {
-    const links = readLinks();
-    const chat = links.get(skin);
-    if (chat?.id !== id || !!chat.needsSync === failed && !chat.keepHost) return;
-    const updated = { ...chat };
-    delete updated.keepHost;
-    if (failed) updated.needsSync = true;
-    else delete updated.needsSync;
-    links.set(skin, updated);
-    save(links);
-  }
-  async function syncLinked(skin, chat, role) {
-    try {
-      await syncRole(skin, chat, role);
-      markSync(skin, chat.id, false);
-    } catch (error) {
-      markSync(skin, chat.id, true);
-      throw error;
-    }
-  }
-  function Persona({ skin, t, manage, link: link2 }) {
-    const [draft, setDraft] = React.useState(() => drafts.get(skin) || readRole(skin, t));
-    const [message, setStatus] = React.useState(() => drafts.has(skin) ? "role.dirty" : "");
-    const status2 = link2?.needsSync && !["role.dirty", "role.saveBusy", "role.saveFailed"].includes(message) ? "role.syncFailed" : message;
-    const invalid = !draft.name.trim();
-    const [undo, setUndo] = React.useState(null);
-    const [large, setLarge] = React.useState(false);
-    const busy = status2 === "role.saveBusy";
-    const author = skinMeta(skin)?.persona;
-    const approved = !!author && draft.approved === author;
-    const defaults = preset2(skin, t);
-    const source = approved && draft.prompt === author ? "role.applied" : draft.prompt === defaults.prompt ? "role.base" : "role.custom";
-    function edit(key, value) {
-      const next = { ...draft, [key]: value };
-      drafts.set(skin, next);
-      setStatus("role.dirty");
-      setDraft(next);
-    }
-    const field = (key) => h(
-      "label",
-      { className: "dp-line", key },
-      h("span", null, t("role." + key)),
-      h("input", {
-        "data-role-field": key,
-        value: draft[key],
-        disabled: busy,
-        "aria-invalid": key === "name" && invalid,
-        placeholder: key === "address" ? t("role.auto") : void 0,
-        onChange: (e) => edit(key, e.target.value)
-      })
-    );
-    async function saveRole(role, restore = false) {
-      if (busy) return;
-      setStatus("role.saveBusy");
-      try {
-        const result = await serialized(async () => {
-          const previous = readRole(skin, t);
-          try {
-            window.localStorage.setItem(roleKey(skin), JSON.stringify(role));
-          } catch {
-            return "role.saveFailed";
-          }
-          if (drafts.get(skin) === draft) drafts.delete(skin);
-          if (restore) setUndo(null);
-          else if (JSON.stringify(previous) !== JSON.stringify(role)) setUndo(previous);
-          setDraft(role);
-          const links = readLinks();
-          const chat = links.get(skin);
-          if (!chat?.id) return "role.local";
-          const list = services.sessions?.list?.getSnapshot?.();
-          if (list?.phase && list.phase !== "ready" || !list?.byId?.[chat.id]) {
-            markSync(skin, chat.id, true);
-            return "";
-          }
-          await syncLinked(skin, chat, role);
-          return "role.saved";
-        });
-        setStatus(result);
-      } catch {
-        setStatus(readLinks().get(skin)?.needsSync ? "" : "role.syncFailed");
-      }
-    }
-    const changed = author && draft.approved && !approved;
-    const badge = invalid ? "role.required" : status2 === "role.dirty" || status2 === "role.saveFailed" ? "role.dirty" : status2 === "role.syncFailed" ? "role.pending" : "";
-    return h(
-      "details",
-      { className: "dp-lines dp-persona", onKeyDown: (event) => {
-        if (event.key === "Enter" && (event.ctrlKey || event.metaKey) && !event.isComposing && event.target?.hasAttribute("data-role-field")) {
-          event.preventDefault();
-          if (!busy && !invalid && !event.repeat) saveRole(draft);
-        }
-      } },
-      h("summary", null, t("role.title"), badge && h("span", { className: "dp-version" }, t(badge))),
-      manage,
-      h("p", { className: "dp-note" }, t("role.hint")),
-      author && h(
-        "details",
-        { key: author, className: "dp-review" },
-        h("summary", null, t(changed ? "role.updated" : "role.review")),
-        h("p", { className: "dp-note" }, t("role.reviewNote")),
-        changed && h("details", null, h("summary", null, t("role.previous")), h("pre", { className: "dp-prompt", dir: "auto" }, draft.approved)),
-        h("pre", { className: "dp-prompt", dir: "auto" }, author),
-        h("button", {
-          type: "button",
-          "data-action": "use-persona",
-          disabled: busy || invalid,
-          onClick: () => saveRole({ ...draft, prompt: author, approved: author })
-        }, t("role.accept"))
-      ),
-      field("name"),
-      invalid && h("span", { className: "dp-note", role: "status" }, t("role.required")),
-      field("address"),
-      h(
-        "div",
-        { className: "dp-prompt-field" },
-        h("div", { className: "dp-head" }, t("role.prompt"), h("small", { className: "dp-note" }, t(source))),
-        h("textarea", {
-          className: "dp-prompt",
-          "aria-label": t("role.prompt"),
-          "data-role-field": "prompt",
-          rows: large ? 16 : 5,
-          disabled: busy,
-          value: draft.prompt,
-          onChange: (e) => edit("prompt", e.target.value)
-        }),
-        h(
-          "div",
-          { className: "dp-head" },
-          h("small", { className: "dp-note" }, t("role.count", { count: [...draft.prompt].length })),
-          h("button", { type: "button", "aria-expanded": large, onClick: () => setLarge(!large) }, t(large ? "role.small" : "role.large"))
-        )
-      ),
-      h(
-        "div",
-        { className: "dp-actions" },
-        h("button", {
-          type: "button",
-          "data-action": "save-role",
-          disabled: busy || invalid,
-          "aria-keyshortcuts": "Control+Enter Meta+Enter",
-          title: t("role.shortcut"),
-          onClick: () => saveRole(draft)
-        }, t(status2 === "role.syncFailed" ? "role.retry" : "role.save")),
-        h("button", {
-          type: "button",
-          "data-action": "reset-role",
-          disabled: busy,
-          onClick: () => saveRole(approved ? { ...defaults, prompt: author, approved: author } : defaults)
-        }, t("role.reset")),
-        (undo || drafts.has(skin)) && h("button", { type: "button", "data-action": "undo-role", disabled: busy, onClick: () => {
-          if (drafts.has(skin)) {
-            drafts.delete(skin);
-            setDraft(readRole(skin, t));
-            setStatus("");
-          } else return saveRole(undo, true);
-        } }, t(drafts.has(skin) ? "role.discard" : "role.undo"))
-      ),
-      status2 && h("span", { className: "dp-note", role: "status" }, t(status2 === "role.dirty" ? "role.draftHint" : status2))
-    );
-  }
-  async function openChat(skin, token, origin, mode, target) {
-    const { sessions, workspace, projects } = services;
-    if (!sessions?.create || !sessions.using || !workspace?.openSession || !projects?.create) throw Error("chat.unavailable");
-    const bound = () => pending.get(skin) === token && services.sessions === sessions && services.workspace === workspace && services.projects === projects;
-    const active = () => bound() && store.get().speechScope === origin;
-    if (!active()) return false;
-    function snapshot() {
-      const list = sessions.list?.getSnapshot?.();
-      if (!list?.byId || list.phase && list.phase !== "ready") throw Error("chat.loading");
-      return list.byId;
-    }
-    snapshot();
-    const { workspaceId, sessionIds, history } = await petProject(projects, skin);
-    if (!active()) return false;
-    const rows = snapshot();
-    let links = readLinks();
-    let chat = links.get(skin);
-    const shared = (id) => [...links].some(([other, value]) => other !== skin && value.id === id);
-    if (mode === "new" || chat?.detached) chat = null;
-    if (mode === "attach" || mode === "resume" && !links.get(skin)?.detached && (!chat || !sessionIds.includes(chat.id) || shared(chat.id))) {
-      const id = mode === "attach" ? target : history.find((id2) => sessionIds.includes(id2) && !shared(id2));
-      if (mode === "attach" && (!history.includes(id) || !sessionIds.includes(id) || shared(id))) throw Error("chat.missing");
-      if (id) {
-        if (!Object.hasOwn(rows, id)) throw Error("chat.loading");
-        let keepHost = true;
-        try {
-          keepHost = !window.localStorage.getItem(roleKey(skin));
-        } catch {
-        }
-        chat = { id, workspaceId, keepHost };
-        links.set(skin, chat);
-        save(links);
-      }
-    }
-    if (chat && sessionIds.includes(chat.id) && !Object.hasOwn(rows, chat.id)) throw Error("chat.loading");
-    if (!chat || chat.workspaceId !== workspaceId || !sessionIds.includes(chat.id) || shared(chat.id) || !Object.hasOwn(rows, chat.id)) {
-      const existing = /* @__PURE__ */ new Set([...Object.keys(rows), ...sessionIds]);
-      if (store.get().sessionId) existing.add(store.get().sessionId);
-      const id = await sessions.create({ workspaceId });
-      if (!bound()) return false;
-      links = readLinks();
-      if (typeof id !== "string" || !id || existing.has(id) || shared(id) || id === store.get().sessionId) throw Error("chat.failed");
-      chat = { id, workspaceId, needsTitle: true };
-      links.set(skin, chat);
-      save(links);
-    }
-    if (chat.needsTitle) {
-      try {
-        const title = chatTitle(skin);
-        const result = await sessions.using(
-          chat.id,
-          { source: "workspaceOperation" },
-          (ref) => ref.binding.session.rename(title)
-        );
-        if (!result?.ok) throw Error();
-      } catch {
-        throw Error("chat.title");
-      }
-      if (!bound()) return false;
-      const current = readLinks();
-      if (current.get(skin)?.id !== chat.id) return false;
-      current.set(skin, { id: chat.id, workspaceId });
-      save(current);
-    }
-    if (!active()) return false;
-    if (!chat.keepHost) await syncLinked(skin, chat, readRole(skin, services.t));
-    if (!active()) return false;
-    if (store.get().sessionId !== chat.id) await workspace.openSession(chat.id);
-    return true;
-  }
-  function PetChat({ skin, t, close, resetVersion = 0 }) {
-    const snapshot = useSnapshot();
-    const [busy, setBusy] = React.useState(false);
-    const [error, setError] = React.useState("");
-    const [history, setHistory] = React.useState(null);
-    const [choice, setChoice] = React.useState("");
-    const links = readLinks();
-    const link2 = links.get(skin);
-    const other = snapshot.sessionId && [...links].some(([owner, chat]) => owner !== skin && chat.id === snapshot.sessionId);
-    const here = !other && snapshot.sessionId && link2?.id === snapshot.sessionId && !link2?.needsTitle;
-    async function enter(mode = "resume", target) {
-      if (pending.has(skin) || store.get().settings.skin !== skin) return;
-      const token = {};
-      pending.set(skin, token);
-      setBusy(true);
-      setError("");
-      try {
-        await serialized(async () => {
-          if (pending.get(skin) !== token || store.get().settings.skin !== skin) return;
-          if (mode === "detach") {
-            const current = readLinks();
-            current.set(skin, { id: "", workspaceId: "", detached: true });
-            save(current);
-            setHistory(null);
-            return;
-          }
-          if (mode === "list") {
-            const project = await petProject(services.projects, skin);
-            const list = services.sessions?.list?.getSnapshot?.();
-            const rows = list?.byId;
-            const options = project.history.filter((id) => project.sessionIds.includes(id));
-            if (!rows || list.phase && list.phase !== "ready" || options.some((id) => !rows[id])) throw Error("chat.loading");
-            const titles = options.map((id) => rows[id].title || rows[id].displayTitle || id);
-            setChoice(options[0] || "");
-            setHistory(options.map((id, i) => ({
-              id,
-              title: titles.indexOf(titles[i]) === titles.lastIndexOf(titles[i]) ? titles[i] : titles[i] + " · " + id.slice(-8)
-            })));
-            return;
-          }
-          if (await openChat(skin, token, snapshot.speechScope, mode, target)) {
-            setHistory(null);
-            close?.();
-          }
-        });
-      } catch (err) {
-        setError(["chat.unavailable", "chat.loading", "chat.project", "chat.title", "chat.missing", "role.error"].includes(err?.message) ? err.message : "chat.failed");
-      } finally {
-        if (pending.get(skin) === token) pending.delete(skin);
-        setBusy(false);
-      }
-    }
-    const btn = (mode, label2, disabled = false) => h("button", {
-      type: "button",
-      disabled: busy || disabled,
-      "data-action": "chat-" + mode,
-      onClick: () => enter(mode, choice)
-    }, t("chat." + label2));
-    const manage = !close && h(
-      "details",
-      { className: "dp-review" },
-      h("summary", null, t("chat.manage")),
-      h("p", { className: "dp-note" }, t("chat.manageHint")),
-      h("div", { className: "dp-actions" }, btn("new", "new"), btn("list", "list"), link2?.id && btn("detach", "detach")),
-      history && (history.length ? h(
-        "div",
-        { className: "dp-actions" },
-        h(
-          "select",
-          { "aria-label": t("chat.list"), value: choice, onChange: (e) => setChoice(e.target.value) },
-          history.map(({ id, title }) => h("option", { key: id, value: id }, title))
-        ),
-        btn("attach", "attach", !choice)
-      ) : h("span", { className: "dp-note" }, t("chat.empty")))
-    );
-    const label = busy ? "chat.opening" : here ? "chat.here" : link2?.id ? "chat.resume" : link2?.detached ? "chat.create" : "chat.open";
-    const hint = other ? "chat.other" : volatileLinks ? "chat.temporary" : link2?.needsSync ? "chat.pending" : link2?.keepHost ? "chat.restored" : here ? "chat.activeHint" : link2?.id ? "chat.resumeHint" : "chat.hint";
-    return h(
-      "div",
-      { className: "dp-chat-area" },
-      h(
-        "div",
-        { className: "dp-chat" },
-        h("button", { type: "button", "data-action": "pet-chat", disabled: !!here || busy, onClick: () => enter(), title: t(hint) }, t(label)),
-        (!close || error || other || volatileLinks || link2?.needsSync) && h(
-          "span",
-          { className: "dp-note", role: "status" },
-          t(error || hint)
-        )
-      ),
-      !close && h(Persona, { key: "role-" + skin + "-" + resetVersion, skin, t, manage, link: link2 })
-    );
-  }
-
   // src/client/controls.js
   var button = (title, onClick, props = {}) => h("button", { type: "button", onClick, ...props }, title);
   function Manager({ skin, t, busy, run }) {
@@ -2188,7 +2627,7 @@ var deskPet = (() => {
     }
     return h(
       "details",
-      null,
+      { name: "dp-installed" },
       h("summary", null, t("v.manage")),
       h("p", { className: "dp-note" }, t("v.manageHint")),
       h(
@@ -2208,17 +2647,17 @@ var deskPet = (() => {
         button(t("v.copy"), () => setConfirm("copy"), { disabled: busy || !canCopy }),
         skin.backupVersion && button(t("v.rollback") + " · " + skin.backupVersion, () => setConfirm("rollback"), { disabled: busy }),
         !skin.builtin && !skin.fromStore && h(
-          "label",
+          "span",
           null,
-          t("v.replace"),
-          h("input", { type: "file", accept: ".zip", disabled: busy, onChange: (e) => {
+          h("input", { type: "file", hidden: true, accept: ".zip", disabled: busy, onChange: (e) => {
             const f = e.target.files[0];
             if (f) {
               setFile(f);
               setConfirm("replace");
             }
             e.target.value = "";
-          } })
+          } }),
+          button(t("v.replace"), (e) => e.currentTarget.previousElementSibling.click(), { disabled: busy })
         )
       ),
       confirm && h(
@@ -2261,14 +2700,15 @@ var deskPet = (() => {
     }
     return h(
       "details",
-      { className: "dp-maker" },
+      { className: "dp-maker", name: "dp-preferences" },
       h("summary", null, t("v.tools")),
       h("p", { className: "dp-note" }, t("v.private")),
       h(
         "div",
         { className: "dp-actions" },
         button(t("v.backup"), save2),
-        h("label", null, t("v.restore"), h("input", { type: "file", accept: ".json", "data-action": "settings-file", onChange: load }))
+        h("input", { type: "file", hidden: true, accept: ".json", "data-action": "settings-file", onChange: load }),
+        button(t("v.restore"), (e) => e.currentTarget.previousElementSibling.click(), { "data-action": "choose-backup" })
       ),
       restore && h(
         "div",
@@ -2414,7 +2854,9 @@ var deskPet = (() => {
 .dpet-settings .dp-persona button[data-action=save-role]:not(:disabled) {background:var(--accent);border-color:var(--accent);color:white}
 .dpet-settings .dp-persona .dp-prompt-field {display:grid;gap:6px;margin-top:10px}
 .dpet-settings .dp-persona .dp-review {padding:8px 0;border-bottom:1px solid var(--rule)}
-.dpet-settings .dp-persona .dp-line {grid-template-columns:minmax(68px,22%) minmax(0,1fr);align-items:start}
+.dpet-settings .dp-models {margin:0;border-top:1px solid var(--rule)}
+.dpet-settings .dp-models select {width:100%;min-width:0;max-width:100%;padding:6px;border:1px solid var(--rule);border-radius:6px;background:var(--surface);color:inherit;font:inherit}
+.dpet-settings .dp-models .dp-line,.dpet-settings .dp-persona .dp-line {grid-template-columns:minmax(68px,22%) minmax(0,1fr);align-items:start}
 .dpet-settings .dp-persona[open] {padding-bottom:12px}
 .dpet-settings .dp-line textarea {resize:vertical;line-height:1.4}
 .dpet-settings .dp-line textarea::placeholder {color:var(--muted);opacity:1}
@@ -2471,7 +2913,8 @@ var deskPet = (() => {
 .dpet-settings .dp-sections button {position:relative;min-width:0;border:none;border-radius:6px 6px 0 0;margin-bottom:-1px;color:var(--muted);padding:6px 10px 10px;font-size:13px}
 .dpet-settings .dp-sections button[aria-pressed=true] {color:var(--accent);font-weight:600}
 .dpet-settings .dp-sections button[aria-pressed=true]::after {content:"";position:absolute;bottom:0;left:6px;right:6px;height:2px;background:var(--accent);border-radius:3px}
-.dpet-settings .dp-sections [data-action=refresh-skins] {margin-left:auto;flex:none;padding:4px 7px;margin-bottom:4px;border-radius:7px}
+.dpet-settings .dp-sections [data-action=refresh-skins] {display:inline-flex;align-items:center;gap:4px;margin-left:auto;flex:none;padding:4px 7px;margin-bottom:4px;border-radius:7px}
+@container (max-width:420px){.dpet-settings .dp-sections [data-action=refresh-skins] span{display:none}}
 .dpet-settings .dp-count,.dpet-settings .dp-version {padding:1px 7px;border-radius:9px;background:var(--tint);color:var(--accent);font-size:11px;font-variant-numeric:tabular-nums}
 .dpet-settings .dp-feedback {background:var(--tint);padding:9px 12px;border-radius:8px;overflow-wrap:anywhere;font-size:13px}
 .dpet-settings .dp-contributions {display:grid;gap:12px;grid-template-columns:minmax(0,1fr)}
@@ -2521,6 +2964,8 @@ var deskPet = (() => {
 .dpet-settings .dp-detail {display:grid;grid-template-columns:minmax(0,1fr);overflow-wrap:anywhere;gap:10px;min-width:0;padding:14px;border:1px solid var(--rule);border-radius:12px;font-size:13px}
 .dpet-settings .dp-current {gap:0;padding:0 16px}
 .dpet-settings .dp-current>div,.dpet-settings :is(.dp-current,.dp-chat-area)>details,.dpet-settings .dp-current>.dp-profile {border-top:1px solid var(--rule);margin:0}
+.dpet-settings .dp-action-options summary{font-size:12px;cursor:pointer;color:var(--muted)}
+.dpet-settings .dp-action-options label{padding-top:6px}
 .dpet-settings .dp-current>.dp-local {padding-block:10px}
 .dpet-settings .dp-local .dp-head .dp-note {flex:1 1 190px;margin:0}
 .dpet-settings .dp-local .dp-actions {justify-content:flex-end}
@@ -2852,6 +3297,11 @@ var deskPet = (() => {
   function WorkingFx(props) {
     var level = props.level || "calm";
     var pose = props.pose || "";
+    if (props.effect === "none") return null;
+    if (props.effect) {
+      pose = { heart: "petted", surprise: "grabbed" }[props.effect] || "";
+      level = { stars: "full", steam: "critical", sweat: "anxious" }[props.effect] || "calm";
+    }
     if (pose === "celebrating") level = "calm";
     if (pose === "error") level = "anxious";
     var shapes = [];
@@ -2975,6 +3425,7 @@ var deskPet = (() => {
       {
         className: "dsh-desk-pet__fx",
         "data-pet-fx": level,
+        "data-explicit": props.effect || void 0,
         viewBox: "0 0 100 100",
         focusable: "false",
         role: "presentation",
@@ -3017,8 +3468,10 @@ var deskPet = (() => {
     const meta = skinMeta(props.skin);
     const actual = Object.keys(meta?.poses || {}).find((key) => meta.poses[key] === layers);
     const clip = meta?.motion?.strips?.[actual];
+    const effect = meta?.motion?.effects?.[props.event || pose];
     function layerImg(key, className, src, zIndex) {
       if (!src || broken.includes(src)) return null;
+      if (effect && (meta?.motion?.decorations?.[actual]?.includes(key) || actual === "celebrating" && (key === "fxL" || key === "fxR"))) return null;
       const strip = clip?.layer === key;
       const image = h("img", {
         onError: function() {
@@ -3028,6 +3481,7 @@ var deskPet = (() => {
         },
         key,
         className,
+        "data-decoration": meta?.motion?.decorations?.[actual]?.includes(key) ? "true" : void 0,
         src,
         alt: "",
         width: size,
@@ -3062,7 +3516,7 @@ var deskPet = (() => {
       },
       spriteLayers.map(([key, css, z]) => layerImg(key, "dsh-desk-pet__" + css, layers[key], z)),
       // Hand-drawn reactions already carry their own heart, sparkle or tears.
-      (pose === "petted" || pose === "celebrating" || pose === "error") && meta?.poses?.[pose] && !Object.values(meta.poses).some((other) => other !== layers && other.body === layers.body) ? null : h(WorkingFx, { level, pose })
+      effect ? h(WorkingFx, { effect }) : meta?.motion?.decorations?.[actual]?.some((key) => layers[key]) || (pose === "petted" || pose === "celebrating" || pose === "error") && meta?.poses?.[pose] && !Object.values(meta.poses).some((other) => other !== layers && other.body === layers.body) ? null : h(WorkingFx, { level, pose })
     );
   }
   var PALETTE = {
@@ -3357,7 +3811,12 @@ var deskPet = (() => {
     "@keyframes dsh-nod{35%{transform:translateY(-4%) rotate(-3deg)}65%{transform:scale(1.03,.96)}}",
     "@media (prefers-reduced-motion: reduce){.dsh-desk-pet__float,.dsh-desk-pet__blob,.dsh-desk-pet__face,.dsh-desk-pet__bubble,.dsh-desk-pet__shadow,.dsh-desk-pet__sprite-box,.dsh-desk-pet__fx-spark,.dsh-desk-pet__fx-sweat,.dsh-desk-pet__fx-steam,.dsh-desk-pet__ahoge,.dsh-desk-pet__blink,.dsh-desk-pet__fx-r{animation:none!important}}",
     `
-  [data-pet-fx-enabled="false"] :is(.dsh-desk-pet__fx,.dsh-desk-pet__bubble,[data-confetti="true"]){display:none}
+  [data-pet-fx-enabled="false"] :is(.dsh-desk-pet__fx,.dsh-desk-pet__bubble,[data-confetti="true"],[data-decoration="true"]){display:none!important}
+  @media (prefers-reduced-motion:no-preference){
+    [data-pet-animated="true"][data-pet-pose="landing"] .dsh-desk-pet__blink{animation:dsh-land-blink .28s step-end both}
+    @keyframes dsh-land-blink{0%{opacity:1}56%,100%{opacity:0}}
+  }
+  [data-pet-skin-kind="layers"]:not([data-pet-pose="grabbed"],[data-pet-pose="rising"],[data-pet-pose="falling"]) :is(.dsh-desk-pet__sprite-box,.dsh-desk-pet__float){transform-origin:50% var(--pet-seat,76%)}
   .dsh-desk-pet__heat-lines{display:none}
   @media (prefers-reduced-motion:no-preference){
     [data-pet-motion="gentle"][data-pet-animated="true"] {
@@ -3367,7 +3826,7 @@ var deskPet = (() => {
     [data-pet-motion="gentle"][data-pet-animated="true"][data-pet-skin-kind="slime"] .dsh-desk-pet__blob{animation-duration:var(--rest)}
     [data-pet-motion="gentle"][data-pet-animated="true"][data-pet-skin-kind="slime"][data-pet-pose="petted"] .dsh-desk-pet__blob{animation:dsh-pat .85s ease-in-out}
     [data-pet-motion="gentle"] [data-confetti="true"] img{animation-iteration-count:1!important}
-    [data-pet-motion="gentle"][data-pet="calm"]:not([data-pet-pose="grabbed"],[data-pet-pose="rising"],[data-pet-pose="falling"],[data-pet-pose="petted"],[data-pet-pose="celebrating"],[data-pet-pose="error"]) .dsh-desk-pet__fx{display:none}
+    [data-pet-motion="gentle"][data-pet="calm"]:not([data-pet-pose="grabbed"],[data-pet-pose="rising"],[data-pet-pose="falling"],[data-pet-pose="petted"],[data-pet-pose="celebrating"],[data-pet-pose="error"]) .dsh-desk-pet__fx:not([data-explicit]){display:none}
     [data-pet-motion="gentle"] .dsh-desk-pet__fx-steam{animation-duration:1.8s}
     [data-pet-motion="gentle"] .dsh-desk-pet__fx-steam rect{display:none}
     [data-pet-motion="gentle"] .dsh-desk-pet__heat-lines{display:block}
@@ -3379,7 +3838,7 @@ var deskPet = (() => {
     [data-pet-motion="gentle"][data-pet-animated="true"][data-pet-pose="waiting"] .dsh-desk-pet__sprite-box{animation:dsh-ask calc(4s / var(--pet-tempo,1)) ease-in-out infinite}
     [data-pet-motion="gentle"][data-pet-animated="true"][data-pet-pose="celebrating"] .dsh-desk-pet__sprite-box{animation:dsh-yay .85s ease-in-out}
     [data-pet-motion="gentle"][data-pet-animated="true"][data-pet-pose="petted"] .dsh-desk-pet__sprite-box{animation:dsh-pat .85s ease-in-out}
-    @keyframes dsh-rest{50%{transform:translateY(-1px) scale(1.004,.992) rotate(.55deg)}}
+    @keyframes dsh-rest{50%{transform:scale(1.004,.992) rotate(.65deg)}}
     @keyframes dsh-typing{40%{transform:translateY(1px) scale(1.006,.988) rotate(-.45deg)}}
     @keyframes dsh-ask{70%,100%{transform:none}84%,90%{transform:translateY(-2px) rotate(2deg)}}
     @keyframes dsh-yay{15%{transform:scale(1.024,.96)}42%{transform:translateY(-7px) rotate(-2deg)}74%{transform:scale(1.015,.975)}}
@@ -3837,7 +4296,7 @@ var deskPet = (() => {
       if (flight || old === "grabbed" || old === "landing" || !old || old === pose || dragging || !node?.animate || prefersReducedMotion()) return;
       const gentle = snapshot.settings.motionStyle === "gentle";
       const animation = node.animate([
-        { scale: "1", transformOrigin: "50% 94%" },
+        { scale: "1", transformOrigin: "50% 76%" },
         { scale: gentle ? "1.01 .986" : "1.025 .965", transformOrigin: "50% 94%", offset: 0.32 },
         { scale: gentle ? ".996 1.006" : ".99 1.015", transformOrigin: "50% 94%", offset: 0.7 },
         { scale: "1", transformOrigin: "50% 94%" }
@@ -3918,7 +4377,7 @@ var deskPet = (() => {
             style: {
               width: "100%",
               height: "100%",
-              transformOrigin: flight?.origin || "50% 8%",
+              transformOrigin: flight?.origin || (dragging ? "50% 8%" : "50% 76%"),
               transform: flight ? flight.transform : dragging && physics ? "rotate(" + swayDeg + "deg)" : void 0,
               transition: dragging && physics ? "transform 90ms ease-out" : void 0
             }
@@ -3931,10 +4390,11 @@ var deskPet = (() => {
                 width: "100%",
                 height: "100%",
                 transform: flipped ? "scaleX(-1)" : void 0,
-                transition: "transform 160ms ease-out"
+                // A continuous scaleX flip collapses the sprite at its midpoint.
+                transition: "none"
               }
             },
-            h(WhaleArt, { pose: frame || pose, literal: !!frame, level, size, skin })
+            h(WhaleArt, { event: pose, pose: frame || pose, literal: !!frame, level, size, skin })
           ) : h(PetArt, { level, size, pose: frame || pose })
         ),
         position && !flight && behavior(snapshot.settings, "chatter") && h(Speech, {
@@ -4014,7 +4474,7 @@ var deskPet = (() => {
             rows: draft ? 2 : custom(key).split("\n").length,
             lang,
             "data-line": key,
-            placeholder: preset(skin, key, lang),
+            placeholder: preset2(skin, key, lang),
             value: custom(key),
             onChange: (event) => change(key, event.target.value)
           }),
@@ -4030,13 +4490,13 @@ var deskPet = (() => {
         example === key && h(
           "div",
           { className: "dp-example", role: "status", lang },
-          (custom(key).trim() ? customLines(custom(key)) : [].concat(skin.speech?.[lang]?.[key] || preset(skin, key, lang))).map((text, index) => h(Bubble, { key: index, text }))
+          (custom(key).trim() ? customLines(custom(key)) : [].concat(skin.speech?.[lang]?.[key] || preset2(skin, key, lang))).map((text, index) => h(Bubble, { key: index, text }))
         )
       );
     }
     return h(
       "details",
-      { className: "dp-lines" },
+      { name: draft ? "dp-making" : "dp-installed", className: "dp-lines" },
       h("summary", null, draft ? t("lines.title") + " · " + name : t("lines.title")),
       h("span", { className: "dp-note" }, t(draft ? "lines.packHint" : "lines.hint")),
       tools && tools(lang),
@@ -4073,13 +4533,13 @@ var deskPet = (() => {
   var home = "https://github.com/" + repo;
   var login = /^[a-z0-9][a-z0-9-]{0,38}$/i;
   var categories = ["character", "animal", "fantasy", "other"];
-  function link(url, label) {
-    return h("a", { href: url, target: "_blank", rel: "noopener noreferrer", className: "dp-link" }, label);
+  function link(url, label2) {
+    return h("a", { href: url, target: "_blank", rel: "noopener noreferrer", className: "dp-link" }, label2);
   }
-  function selector(label, keys, value, onChange, title, id) {
+  function selector(label2, keys, value, onChange, title, id) {
     return h(
       "select",
-      { "aria-label": label, "data-action": id, value, onChange: (e) => onChange(e.target.value) },
+      { "aria-label": label2, "data-action": id, value, onChange: (e) => onChange(e.target.value) },
       keys.map((key) => h("option", { key, value: key }, title(key)))
     );
   }
@@ -4347,7 +4807,7 @@ var deskPet = (() => {
     const match = /^skin: ([a-z0-9_-]+) v(\d+\.\d+\.\d+)$/i.exec(pr.title);
     return match && catalog.some((item) => item.id === match[1] && item.version.localeCompare(match[2], "en", { numeric: true }) >= 0) ? "listed" : "merged";
   }
-  function Contributions({ t, catalog, installed, label, create }) {
+  function Contributions({ t, catalog, installed, label: label2, create }) {
     const settings = useSnapshot().settings;
     const [account, setAccount] = React.useState(settings.contributor);
     const [history, setHistory] = React.useState(null);
@@ -4424,7 +4884,7 @@ var deskPet = (() => {
         local.length > 0 && h(
           "div",
           { className: "dp-actions" },
-          selector(t("sub.source"), ["", ...local.map((s) => s.id)], source, setSource, (k) => k ? label(local.find((s) => s.id === k).name) || k : t("sub.source"), "local-source"),
+          selector(t("sub.source"), ["", ...local.map((s) => s.id)], source, setSource, (k) => k ? label2(local.find((s) => s.id === k).name) || k : t("sub.source"), "local-source"),
           selector(
             t("sub.update"),
             ["", ...stale ? ["!"] : [], ...owned.map((s) => s.id)],
@@ -4544,7 +5004,7 @@ var deskPet = (() => {
     if (blob.size > 32 * 1048576) throw Error("skin.limits");
     return blob;
   }
-  async function makeSkinPack({ id, zh, en, personality: personality2, files, speech, persona, bindings, sequences }) {
+  async function makeSkinPack({ id, zh, en, personality: personality2, files, speech, persona, bindings, sequences, effects }) {
     if (!/^[a-z0-9][a-z0-9_-]{0,47}$/.test(id) || /^(whale|whale-hoodie|slime|con|prn|aux|nul|com\d|lpt\d)$/.test(id))
       throw Error("skin.badId");
     if (!files["idle-calm"]) throw Error("maker.need");
@@ -4571,9 +5031,9 @@ var deskPet = (() => {
       version: "1.0.0",
       renderer: "layers",
       preview: poses["idle-calm"].body,
-      minPluginVersion: normalizeMotion({ sequences }).sequences ? "2.0.0" : "1.5.0",
+      minPluginVersion: normalizeMotion({ effects }).effects ? "2.1.0" : normalizeMotion({ sequences }).sequences ? "2.0.0" : "1.5.0",
       persona: publicPersona(persona),
-      motion: normalizeMotion({ personality: personality2, sequences, bindings: Object.fromEntries(Object.entries(bindings || {}).filter(([, target]) => Object.hasOwn(files, target) && !!files[target])) }),
+      motion: normalizeMotion({ personality: personality2, sequences, effects, bindings: Object.fromEntries(Object.entries(bindings || {}).filter(([, target]) => Object.hasOwn(files, target) && !!files[target])) }),
       speech: normalizeSpeech(speech),
       poses
     };
@@ -4608,7 +5068,8 @@ var deskPet = (() => {
     }
     return { height: bottom - top + 1, center: (left + right) / 2, bottom, edge: left === 0 || right === 127 || top === 0 || bottom === 127 };
   }
-  function SkinMaker({ t, busy, install, catalog }) {
+  function SkinMaker({ t, busy, install, catalog = [], installed = [] }) {
+    const [effectEvent, setEffectEvent] = React.useState("celebrating");
     const available = storageAvailable();
     const [storage, setStorage] = React.useState(available ? "loading" : "temporary");
     const ready = storage !== "loading";
@@ -4619,6 +5080,8 @@ var deskPet = (() => {
     const [submission, setSubmission] = React.useState(null);
     const [meta, setMeta] = React.useState({ id: "", zh: "", en: "", personality: "playful" });
     const [art, setArt] = React.useState({});
+    const effect = meta.effects?.[effectEvent] || "";
+    const taken = [...catalog, ...installed].some((item) => item.id === meta.id.trim().toLowerCase()) || /^(whale|whale-hoodie|slime|previews|catalog-previews)$/i.test(meta.id.trim());
     const [error, setError] = React.useState("");
     const [working, setWorking] = React.useState(false);
     React.useEffect(() => setSubmission(null), [art, meta, draft]);
@@ -4669,7 +5132,7 @@ var deskPet = (() => {
       if (initial && initial.meta === meta && initial.art === art && initial.draft === draft) return;
       baseline.current = null;
       const items = Object.fromEntries(Object.entries(art).map(([key, { file, size, box }]) => [key, { file, size, box }]));
-      const empty = !Object.keys(items).length && !meta.id && !meta.en && !meta.zh && !Object.keys(draft).length && !meta.persona && !meta.bindings && !meta.sequences && meta.personality === "playful";
+      const empty = !Object.keys(items).length && !meta.id && !meta.en && !meta.zh && !Object.keys(draft).length && !meta.persona && !meta.bindings && !meta.sequences && !meta.effects && meta.personality === "playful";
       let active = true;
       setStatus("draft.saving");
       draftStore(empty ? null : { meta, draft, art: items }).then(() => {
@@ -4741,6 +5204,7 @@ var deskPet = (() => {
       }
     }
     async function build(save2) {
+      if (taken) return setError("maker.taken");
       setWorking(true);
       setError("");
       try {
@@ -4766,7 +5230,7 @@ var deskPet = (() => {
     }
     return h(
       "details",
-      { className: "dp-maker" },
+      { name: "dp-import", className: "dp-maker" },
       h("summary", null, t("maker.title")),
       h("p", { className: "dp-note" }, t("maker.hint")),
       h(
@@ -4780,6 +5244,7 @@ var deskPet = (() => {
         ),
         reset && h("button", { type: "button", onClick: () => setReset(false) }, t("sub.cancel"))
       ),
+      taken && h("span", { role: "alert", className: "dp-note" }, t("maker.taken")),
       h(
         "div",
         { className: "dp-maker-meta" },
@@ -4842,7 +5307,7 @@ var deskPet = (() => {
       warnings.length > 0 && h("p", { role: "status" }, t("v.warn") + " · " + warnings.map(([key]) => t("pose." + key)).join(", ")),
       h(
         "details",
-        { className: "dp-bindings" },
+        { name: "dp-making", className: "dp-bindings" },
         h("summary", null, t("bind.title")),
         h("p", { className: "dp-note" }, t("bind.hint")),
         h("div", { className: "dp-maker-meta" }, poseKeys.map((key) => h(
@@ -4862,10 +5327,37 @@ var deskPet = (() => {
           )
         )))
       ),
+      ready && h(
+        "details",
+        { className: "dp-lines", name: "dp-making" },
+        h("summary", null, t("fx.title")),
+        h("p", { className: "dp-note" }, t("fx.hint")),
+        h(
+          "div",
+          { className: "dp-actions" },
+          h(
+            "select",
+            { "data-action": "effect-event", "aria-label": t("bind.event"), value: effectEvent, onChange: (e) => setEffectEvent(e.target.value) },
+            poseKeys.map((key) => h("option", { key, value: key }, t("pose." + key)))
+          ),
+          h("select", { "data-action": "effect-kind", "aria-label": t("fx.title"), disabled: locked, value: effect, onChange: (e) => {
+            const effects = { ...meta.effects };
+            if (e.target.value) effects[effectEvent] = e.target.value;
+            else delete effects[effectEvent];
+            setMeta({ ...meta, effects });
+          } }, ["", ...petEffects].map((key) => h("option", { key, value: key }, t("fx." + (key || "auto"))))),
+          h(
+            "div",
+            { style: { position: "relative", width: 104, height: 104 } },
+            h("img", { width: 104, height: 104, alt: "", src: (art[meta.bindings?.[effectEvent]] || art[effectEvent] || art[actions[effectEvent]?.fallback] || art["idle-calm"])?.url }),
+            h(WorkingFx, { effect, pose: effectEvent, level: actions[effectEvent].level })
+          )
+        )
+      ),
       ready && h(Timeline, { meta, setMeta, art, t }),
       h(
         "details",
-        { className: "dp-lines" },
+        { name: "dp-making", className: "dp-lines" },
         h("summary", null, t("role.public")),
         h("p", { className: "dp-note" }, t("role.author")),
         h("textarea", {
@@ -4882,10 +5374,10 @@ var deskPet = (() => {
       h(
         "div",
         { className: "dp-actions" },
-        h("button", { type: "button", disabled: locked, "data-action": "maker-submit", onClick: () => build("submit") }, t("sub.open")),
+        h("button", { type: "button", disabled: locked || taken, "data-action": "maker-submit", onClick: () => build("submit") }, t("sub.open")),
         h("span", null, t("maker.count", { count: Object.keys(art).length })),
-        h("button", { type: "button", disabled: locked, "data-action": "maker-export", onClick: () => build(true) }, t("maker.export")),
-        h("button", { type: "button", disabled: locked, "data-action": "maker-install", onClick: () => build(false) }, t("maker.install"))
+        h("button", { type: "button", disabled: locked || taken, "data-action": "maker-export", onClick: () => build(true) }, t("maker.export")),
+        h("button", { type: "button", disabled: locked || taken, "data-action": "maker-install", onClick: () => build(false) }, t("maker.install"))
       ),
       submission && h(Submission, {
         skin: { id: meta.id, persona: meta.persona, name: { zh: meta.zh, en: meta.en }, speech: normalizeSpeech(draft) },
@@ -4904,9 +5396,8 @@ var deskPet = (() => {
     const [frame, setFrame] = React.useState(null);
     const [paused, setPaused] = React.useState(false);
     const [opened, setOpened] = React.useState(false);
-    const [selection, setSelection] = React.useState("");
     const [pose, setPose] = React.useState("idle-calm");
-    const skin = skins.find((item) => item.id === selection) || skins.find((item) => item.id === current) || skins[0];
+    const skin = skins.find((item) => item.id === current);
     const [step, setStep] = React.useState(-1);
     const settings = store.get().settings;
     const standard = !!settings.defaultActions[skin?.id];
@@ -4993,7 +5484,7 @@ var deskPet = (() => {
           "data-pet": level,
           style: { "--pet-tempo": skin.motion?.tempo || 1, width: size, height: size, position: "relative", flexShrink: 0 }
         },
-        h(layerSkin ? WhaleArt : PetArt, { level, pose: literal || key, literal: !!literal, size, skin: skin.id, preview: key, frame: size === 128 ? frameIndex : null })
+        h(layerSkin ? WhaleArt : PetArt, { level, event: key, pose: literal || key, literal: !!literal, size, skin: skin.id, preview: key, frame: size === 128 ? frameIndex : null })
       );
     }
     const control = {
@@ -5014,12 +5505,17 @@ var deskPet = (() => {
       setPose(next);
     }
     const move = (step2) => selectPose(poseKeys[(poseKeys.indexOf(pose) + step2 + poseKeys.length) % poseKeys.length]);
+    function restoreActions() {
+      const overrides = { ...settings.poseOverrides }, standard2 = { ...settings.defaultActions };
+      delete overrides[skin.id];
+      delete standard2[skin.id];
+      selectPose(pose);
+      writeSettings({ poseOverrides: overrides, defaultActions: standard2 });
+    }
     return h(
-      "div",
-      { style: { fontSize: "13px" } },
-      h("button", {
-        type: "button",
-        style: button2,
+      "details",
+      { name: "dp-installed", style: { fontSize: "13px" }, onToggle: (e) => setOpened(e.currentTarget.open) },
+      h("summary", {
         "data-action": "preview-toggle",
         "aria-expanded": opened,
         onClick: () => {
@@ -5035,20 +5531,6 @@ var deskPet = (() => {
         h(
           "div",
           { style: { display: "grid", gap: 8, flex: "1 1 234px", minWidth: 0 } },
-          h(
-            "select",
-            {
-              "aria-label": t("skin.label"),
-              "data-action": "preview-skin",
-              style: control,
-              value: skin.id,
-              onChange: (event) => {
-                setSelection(event.target.value);
-                selectPose(pose);
-              }
-            },
-            skins.map((item) => h("option", { key: item.id, value: item.id }, item.label || item.id))
-          ),
           h(
             "div",
             { style: { display: "flex", alignItems: "center", gap: 6 } },
@@ -5073,23 +5555,28 @@ var deskPet = (() => {
             h("span", { style: { color: "var(--accent)", marginRight: 8 } }, poseKeys.indexOf(pose) + 1 + " / " + poseKeys.length),
             h("span", { "data-action": "trigger-hint" }, t("trigger." + pose))
           ),
-          skin.id !== current ? h("span", { className: "dp-note" }, t("bind.readOnly")) : h(
+          h(
             "div",
             { style: { display: "grid", gap: 6 } },
             !!custom && h(
-              "label",
-              { className: "dp-toggle" },
-              t("bind.useDefault"),
-              h("input", {
-                type: "checkbox",
-                role: "switch",
-                "data-action": "default-actions",
-                checked: standard,
-                onChange: (e) => {
-                  selectPose(pose);
-                  writeSettings({ defaultActions: { ...settings.defaultActions, [skin.id]: e.target.checked } });
-                }
-              })
+              "details",
+              { className: "dp-action-options" },
+              h("summary", null, t("bind.advanced")),
+              h(
+                "label",
+                { className: "dp-toggle" },
+                t("bind.useDefault"),
+                h("input", {
+                  type: "checkbox",
+                  role: "switch",
+                  "data-action": "default-actions",
+                  checked: standard,
+                  onChange: (e) => {
+                    selectPose(pose);
+                    writeSettings({ defaultActions: { ...settings.defaultActions, [skin.id]: e.target.checked } });
+                  }
+                })
+              )
             ),
             missing && h(
               "div",
@@ -5113,7 +5600,13 @@ var deskPet = (() => {
                 poseKeys.filter(defined).map((k) => h("option", { key: k, value: k }, t("pose." + k)))
               )
             ),
-            h("span", { className: "dp-note" }, t(standard ? "bind.paused" : "bind.local"))
+            h("span", { className: "dp-note" }, t(standard ? "bind.paused" : "bind.local")),
+            (standard || Object.keys(saved).length > 0) && h(
+              "div",
+              { className: "dp-actions" },
+              !!saved[pose] && h("button", { type: "button", "data-action": "reset-one-action", onClick: () => assign("") }, t("bind.resetOne")),
+              h("button", { type: "button", "data-action": "reset-actions", onClick: restoreActions }, t("bind.resetAll"))
+            )
           ),
           clip && h(
             "label",
@@ -5201,316 +5694,6 @@ var deskPet = (() => {
     );
   }
 
-  // src/client/notifications.js
-  function clipSummary(raw, maxLen) {
-    if (typeof raw !== "string" || !raw.trim()) return "";
-    var lines = raw.replace(/\r\n/g, "\n").split("\n");
-    var kept = [];
-    var inFence = false;
-    for (var i = 0; i < lines.length; i++) {
-      var line = lines[i].trim();
-      if (line.indexOf("```") === 0 || line.indexOf("~~~") === 0) {
-        inFence = !inFence;
-        continue;
-      }
-      if (inFence || !line) continue;
-      if (/^\|[\s:|-]+\|$/.test(line)) continue;
-      line = line.replace(/^#{1,6}\s+/, "").replace(/^[-*+]\s+/, "").replace(/^\d+\.\s+/, "").replace(/!\[([^\]]*)\]\([^)]+\)/g, "$1").replace(/\[([^\]]+)\]\([^)]+\)/g, "$1").replace(/[`*_~]/g, "").replace(/\|/g, " ").replace(/\s+/g, " ").trim();
-      if (line) kept.push(line);
-    }
-    var text = kept.join(" ").trim();
-    if (!text) return "";
-    var limit = maxLen || 110;
-    return text.length > limit ? text.slice(0, limit - 1).trim() + "…" : text;
-  }
-  function sessionTitleOf(sessionId) {
-    if (!sessionId || !services.sessions || !services.sessions.list || typeof services.sessions.list.getSnapshot !== "function") {
-      return "";
-    }
-    try {
-      var snap = services.sessions.list.getSnapshot();
-      var row = snap && snap.byId ? snap.byId[sessionId] : null;
-      var title = row && typeof row.title === "string" ? row.title.trim() : "";
-      return title;
-    } catch (error) {
-      return "";
-    }
-  }
-  function isPageFocusedAndVisible() {
-    try {
-      var doc = window.document;
-      if (!doc) return false;
-      if (doc.hidden === true || doc.visibilityState === "hidden") return false;
-      if (typeof doc.hasFocus === "function") return doc.hasFocus();
-      return true;
-    } catch (error) {
-      return false;
-    }
-  }
-  function requestNotificationPermission() {
-    try {
-      var N = window.Notification;
-      if (!N || typeof N.requestPermission !== "function") return;
-      if (N.permission === "default") {
-        Promise.resolve(N.requestPermission()).catch(function() {
-        });
-      }
-    } catch (error) {
-    }
-  }
-  function focusAndOpenSession(sessionId) {
-    if (sessionId && services.workspace && typeof services.workspace.openSession === "function") {
-      try {
-        services.workspace.openSession(sessionId);
-      } catch (error) {
-      }
-    }
-    try {
-      if (typeof window.focus === "function") window.focus();
-    } catch (error) {
-    }
-    try {
-      if (typeof window.fetch === "function") {
-        window.fetch(routeBase() + "/reveal", { method: "POST" }).catch(function() {
-        });
-      }
-    } catch (error) {
-    }
-  }
-  var liveToasts = /* @__PURE__ */ new Set();
-  function showSystemNotification(title, body, sessionId, onResult) {
-    var report = typeof onResult === "function" ? onResult : function() {
-    };
-    try {
-      let done = function(code) {
-        if (timer !== null) window.clearTimeout(timer);
-        timer = null;
-        report(code);
-      };
-      var N = window.Notification;
-      if (!N) return report("unsupported");
-      if (N.permission === "denied") return report("denied");
-      if (N.permission === "default") {
-        if (!onResult || typeof N.requestPermission !== "function") return report("denied");
-        Promise.resolve(N.requestPermission()).then(function(perm) {
-          if (perm === "granted" && N.permission === "granted") showSystemNotification(title, body, sessionId, report);
-          else report("denied");
-        }).catch(function() {
-          report("denied");
-        });
-        return;
-      }
-      var toast = new N(title, { body });
-      liveToasts.add(toast);
-      var timer = null;
-      toast.onshow = function() {
-        done("ok");
-      };
-      toast.onclick = function() {
-        liveToasts.delete(toast);
-        done("ok");
-        try {
-          toast.close();
-        } catch (error) {
-        }
-        focusAndOpenSession(sessionId);
-      };
-      toast.onclose = function() {
-        liveToasts.delete(toast);
-        if (timer !== null) done("timeout");
-      };
-      toast.onerror = function() {
-        liveToasts.delete(toast);
-        done("onerror");
-      };
-      if (typeof window.setTimeout === "function") {
-        timer = window.setTimeout(function() {
-          timer = null;
-          liveToasts.delete(toast);
-          report("timeout");
-        }, 6e3);
-      }
-    } catch (error) {
-      report("error:" + String(error && error.message || error));
-    }
-  }
-  function sendTestNotification(t, setStatus) {
-    store.put({ notifyError: null });
-    setStatus(t("notify.pending"));
-    showSystemNotification(
-      t("notify.testTitle"),
-      t("notify.testBody"),
-      null,
-      function(code) {
-        if (typeof setStatus !== "function") return;
-        if (code === "ok") setStatus(t("notify.testSent"));
-        else if (code === "denied") setStatus(t("notify.testDenied"));
-        else if (code === "timeout") setStatus(t("notify.timeout"));
-        else if (code === "unsupported") setStatus(t("notify.testUnsupported"));
-        else setStatus(t("notify.testError") + " (" + code + ")");
-      }
-    );
-  }
-  var notifyFromSession = null;
-  function observeCompletions(sessions) {
-    var list = sessions && sessions.list;
-    if (!list || typeof list.subscribe !== "function" || typeof list.getSnapshot !== "function") return;
-    var running = /* @__PURE__ */ new Set();
-    function sync() {
-      var snap = list.getSnapshot();
-      if (!snap || !snap.byId || snap.phase === "pending") return;
-      var next = /* @__PURE__ */ new Set();
-      var ids = snap.ids || Object.keys(snap.byId);
-      for (var i = 0; i < ids.length; i++) {
-        var id = ids[i];
-        var row = snap.byId[id];
-        if (!row || row.origin === "subagent" || row.delegationDepth > 0) continue;
-        if (row.running) next.add(id);
-        else if (row.running === false && running.has(id) && notifyFromSession) {
-          running.delete(id);
-          notifyFromSession(id);
-        }
-      }
-      running = next;
-    }
-    sync();
-    return list.subscribe(sync);
-  }
-  function completedTurn(id) {
-    var source = sessionEvents(id);
-    var snap = source && typeof source.getSnapshot === "function" && source.getSnapshot();
-    var entries = snap && snap.entries;
-    var kind = null;
-    var turn;
-    var summary = "";
-    for (var i = entries ? entries.length - 1 : -1; i >= 0; i--) {
-      var ev = entries[i].event || entries[i];
-      if (ev.type === "turn/start" || ev.type === "user/message") break;
-      if (ev.type === "turn/end") {
-        if (kind) break;
-        turn = ev.data && ev.data.turn;
-        kind = ev.data && ev.data.reason && ev.data.reason.kind;
-        if (kind !== "completed" && kind !== "error" && kind !== "max-tokens") return null;
-      }
-      if (ev.type === "assistant/message") {
-        var content = ev.data && ev.data.message && ev.data.message.content;
-        for (var j = Array.isArray(content) ? content.length - 1 : -1; j >= 0; j--) {
-          if (content[j].type === "text" && content[j].text) {
-            summary = content[j].text;
-            break;
-          }
-        }
-        if (summary) break;
-      }
-    }
-    return kind ? { sessionId: id, turn, kind, summary } : null;
-  }
-  function startNotifyPoller(t) {
-    if (typeof window.fetch !== "function" || typeof window.setInterval !== "function") {
-      return function() {
-      };
-    }
-    var stopped = false;
-    var cursor = null;
-    var fallback = false;
-    var handledLocally = /* @__PURE__ */ new Map();
-    function connection2(offline) {
-      fallback = offline;
-      store.put({ notifyOffline: offline });
-    }
-    notifyFromSession = function(id) {
-      if (stopped || !enabled || !fallback) return;
-      var event;
-      try {
-        event = completedTurn(id);
-      } catch (error) {
-        return;
-      }
-      if (!event) return;
-      handledLocally.set(id, { turn: event.turn, at: Date.now() });
-      if (handledLocally.size > 20) handledLocally.delete(handledLocally.keys().next().value);
-      handleEvent(event);
-    };
-    var generation = 0;
-    var inFlight = false;
-    var enabled = store.get().settings.notifyOnComplete;
-    var unsubscribe = store.subscribe(function() {
-      var next = store.get().settings.notifyOnComplete;
-      if (next === enabled) return;
-      enabled = next;
-      generation++;
-      connection2(false);
-      cursor = null;
-      handledLocally.clear();
-      inFlight = false;
-      if (enabled) poll();
-    });
-    function handleEvent(ev) {
-      if (!ev || typeof ev !== "object") return;
-      var settings = store.get().settings;
-      if (!settings || settings.notifyOnComplete === false) return;
-      var sameActiveSession = ev.sessionId && store.get().sessionId === ev.sessionId;
-      if (!settings.notifyWhenFocused && isPageFocusedAndVisible() && sameActiveSession) {
-        return;
-      }
-      var title = sessionTitleOf(ev.sessionId) || t("notify.defaultTitle");
-      var summary = clipSummary(ev.summary, 110);
-      var fallbackBody = ev.kind === "error" ? t("notify.errorBody") : ev.kind === "max-tokens" ? t("notify.truncatedBody") : t("notify.doneBody");
-      if (window.Notification && window.Notification.permission === "default") {
-        store.put({ notifyError: t("notify.permission") });
-        return;
-      }
-      showSystemNotification(title, summary || fallbackBody, ev.sessionId || null, function(code) {
-        if (stopped) return;
-        var key = code === "denied" ? "testDenied" : code === "unsupported" ? "testUnsupported" : code === "timeout" ? "timeout" : "testError";
-        store.put({ notifyError: code === "ok" ? null : t("notify." + key) });
-      });
-    }
-    function poll() {
-      if (stopped || inFlight) return;
-      var settings = store.get().settings;
-      if (!settings || settings.notifyOnComplete === false) return;
-      inFlight = true;
-      var requestGeneration = generation;
-      var url = routeBase() + "/notify" + (cursor === null ? "" : "?since=" + encodeURIComponent(String(cursor)));
-      var options = { headers: { accept: "application/json" }, cache: "no-store" };
-      if (window.AbortSignal && window.AbortSignal.timeout) options.signal = window.AbortSignal.timeout(6e3);
-      window.fetch(url, options).then(function(resp) {
-        if (!resp.ok) return null;
-        return resp.json();
-      }).then(function(data) {
-        if (stopped || requestGeneration !== generation) return;
-        if (!data || data.ready === false || !Number.isFinite(data.seq) || !Array.isArray(data.events)) return connection2(true);
-        connection2(false);
-        var firstSync = cursor === null;
-        cursor = data.seq;
-        if (firstSync) return;
-        for (var i = 0; i < data.events.length; i++) {
-          var ev = data.events[i];
-          var local = ev && handledLocally.get(ev.sessionId);
-          if (local && (local.turn != null && ev.turn != null ? local.turn === ev.turn : Math.abs((ev.at || Date.now()) - local.at) < 5e3)) {
-            handledLocally.delete(ev.sessionId);
-            continue;
-          }
-          handleEvent(ev);
-        }
-      }).catch(function() {
-        if (!stopped && requestGeneration === generation) connection2(true);
-      }).then(function() {
-        if (requestGeneration === generation) inFlight = false;
-      });
-    }
-    poll();
-    var timerId = window.setInterval(poll, 1500);
-    return function() {
-      stopped = true;
-      notifyFromSession = null;
-      liveToasts.clear();
-      unsubscribe();
-      if (typeof window.clearInterval === "function") window.clearInterval(timerId);
-    };
-  }
-
   // src/client/settings.js
   var STACK = { display: "flex", flexDirection: "column", gap: "12px" };
   var ROW = { display: "flex", alignItems: "center", gap: "10px" };
@@ -5562,8 +5745,8 @@ var deskPet = (() => {
       h("path", { d: icons[icon] })
     );
   }
-  function heading(icon, label) {
-    return h("h3", { className: "dp-heading" }, glyph(icon), label);
+  function heading(icon, label2) {
+    return h("h3", { className: "dp-heading" }, glyph(icon), label2);
   }
   function skinText(value) {
     if (!value) return "";
@@ -5693,7 +5876,7 @@ var deskPet = (() => {
       tab[1](section);
       refresh[1](refresh[0] + 1);
       if (section === "store" || section === "mine") loadSkins(force ? "?refresh=1" : "?store=1");
-      else if (section === "installed" && force) loadSkins();
+      else if (section === "installed" && force) loadSkins("?refresh=1");
     }
     function run(promise, okKey, selectInstalled) {
       notice[1]("");
@@ -5713,14 +5896,15 @@ var deskPet = (() => {
         unavailable: t("skin.noPreview")
       });
     }
-    function action(label, key, onClick, id) {
+    function action(label2, key, onClick, id) {
       return h("button", {
         type: "button",
         "data-action": key,
         "data-skin": id,
         disabled: !!busy,
-        onClick
-      }, label);
+        onClick,
+        title: key === "reinstall" ? t("skin.redownloadHint") : void 0
+      }, label2);
     }
     function installedPanel() {
       const skin = byId.get(props.current);
@@ -5878,7 +6062,7 @@ var deskPet = (() => {
           local && h(PersonalExport, { key: "export-" + skin.id, skin, t, settings }),
           local && h(
             "details",
-            { key: "submit-" + skin.id },
+            { name: "dp-installed", key: "submit-" + skin.id },
             h("summary", null, t("sub.open") + " · " + skinText(skin.name)),
             h(Submission, { skin, preview: skin.thumbUrl, t, catalog, account: settings.contributor })
           )
@@ -5944,7 +6128,7 @@ var deskPet = (() => {
         ),
         h(
           "details",
-          { className: "dp-store-info" },
+          { className: "dp-store-info", name: "dp-catalog" },
           h("summary", null, t("skin.more")),
           item.minPluginVersion && h("span", { className: "dp-note" }, "DSH Desk Pet ≥ v" + item.minPluginVersion),
           !!item.poseCount && h("span", { className: "dp-note" }, t("skin.count", item)),
@@ -6025,7 +6209,7 @@ var deskPet = (() => {
             ))
           )
         ),
-        h("details", { className: "dp-community dp-filters" }, h("summary", null, t("skin.advanced") + (tag || category !== "category" || order !== "featured" ? " •" : "")), h(
+        h("details", { className: "dp-community dp-filters", name: "dp-catalog" }, h("summary", null, t("skin.advanced") + (tag || category !== "category" || order !== "featured" ? " •" : "")), h(
           "div",
           { className: "dp-actions" },
           selector(t("skin.category"), ["category", ...categories], category, setCategory, (k) => t("skin." + k), "store-category"),
@@ -6039,7 +6223,17 @@ var deskPet = (() => {
           !!filtered && action(t("skin.reset"), "store-reset", () => resetStore())
         ),
         visible.map(storeCard),
-        h("div", { className: "dp-panel" }, props.toggle("updateAlerts"))
+        h(
+          "div",
+          { className: "dp-panel" },
+          h(
+            "div",
+            { className: "dp-head" },
+            h("span", { className: "dp-note" }, t("skin.refreshHint")),
+            action(t("skin.refreshAll"), "refresh-all", () => show("store", true))
+          ),
+          props.toggle("updateAlerts")
+        )
       );
     }
     function importPanel() {
@@ -6084,7 +6278,7 @@ var deskPet = (() => {
         { style: STACK },
         h(
           "details",
-          { className: "dp-maker", open: true },
+          { className: "dp-maker", name: "dp-import", open: true },
           h("summary", null, t("import.existing")),
           h(
             "div",
@@ -6117,7 +6311,7 @@ var deskPet = (() => {
             h("span", { style: SECONDARY }, t("skin.limits"))
           )
         ),
-        h(SkinMaker, { t, catalog, busy, install: (zip2) => run(importSkin([zip2], "zip"), "skin.imported", true) }),
+        h(SkinMaker, { t, catalog, installed, busy, install: (zip2) => run(importSkin([zip2], "zip"), "skin.imported", true) }),
         snapshot.busy ? h("span", { style: SECONDARY }, t("skin.importing")) : null
       );
     }
@@ -6163,11 +6357,11 @@ var deskPet = (() => {
         ["installed", "store"].includes(tab[0]) && h("button", {
           type: "button",
           "data-action": "refresh-skins",
-          title: t("skin.refresh"),
+          title: t("skin.refreshHint"),
           "aria-label": t(snapshot.refreshing ? "skin.loading" : "skin.refresh"),
           disabled: busy,
           onClick: () => show(tab[0], true)
-        }, glyph("refresh"))
+        }, glyph("refresh"), h("span", null, t("skin.refresh")))
       ),
       settings.updateAlerts && tab[0] === "installed" && updates.length > 0 && action(t("v.new") + " · " + updates.length, "show-updates", () => {
         resetStore("updates");
@@ -6228,11 +6422,11 @@ var deskPet = (() => {
         writeSettings({ thresholds: normalizeThresholds(next) });
       }
       const settings = snapshot.settings;
-      function button2(action, label, onClick) {
-        return h("button", { type: "button", "data-action": action, onClick }, t(label));
+      function button2(action, label2, onClick) {
+        return h("button", { type: "button", "data-action": action, onClick }, t(label2));
       }
-      function toggle(key, label = key + ".label", hint = key + ".hint", extra = null) {
-        const name = t(label);
+      function toggle(key, label2 = key + ".label", hint = key + ".hint", extra = null) {
+        const name = t(label2);
         return h(
           "div",
           { key, className: "dp-item" },
@@ -6318,7 +6512,7 @@ var deskPet = (() => {
             ),
             h(
               "details",
-              { className: "dp-item dp-thresholds" },
+              { name: "dp-preferences", className: "dp-item dp-thresholds" },
               h("summary", null, t("thresholds.label")),
               h("div", { className: "dp-fields" }, ["full", "anxious", "critical"].map((field, i) => h(
                 "label",
@@ -6400,7 +6594,7 @@ var deskPet = (() => {
               () => sendTestNotification(t, setNotifyMsg)
             ),
             toggle("notifyOnComplete", "notify.label", "notify.hint"),
-            settings.notifyOnComplete && toggle("notifyWhenFocused", "notify.whenFocused", null),
+            settings.notifyOnComplete && toggle("notifyWhenFocused", "notify.whenFocused", "notify.focusHint"),
             settings.notifyOnComplete && (snapshot.notifyOffline || snapshot.notifyError || notifyMsg) && h(
               "div",
               { className: "dp-item", role: "status" },
@@ -6409,7 +6603,7 @@ var deskPet = (() => {
           ),
           h(
             "details",
-            { className: "dp-maker" },
+            { name: "dp-preferences", className: "dp-maker" },
             h("summary", null, t("v.advanced")),
             ...["focusMode", "routines", "dayCycle", "quickMenu"].map((key) => toggle(key))
           ),
@@ -6422,10 +6616,48 @@ var deskPet = (() => {
   // src/client/locale.js
   var NS = "dsh-desk-pet";
   var EN = {
+    "chat.modelUnavailable": "Chat opened, but your pet model is unavailable. Check the model before sending.",
+    "sub.pendingId": "An open PR already uses this ID. Choose another ID or update that PR.",
+    "fx.title": "Effects by event",
+    "fx.hint": "Choose an overlay independently of the pose. The global effects switch can hide it.",
+    "fx.auto": "Automatic",
+    "fx.none": "None",
+    "fx.stars": "Stars",
+    "fx.steam": "Steam",
+    "fx.sweat": "Sweat",
+    "fx.surprise": "Surprise",
+    "fx.heart": "Heart",
+    "maker.taken": "This ID is taken. Use a different ID for a new pet or update your own skin from My submissions.",
+    "skin.refreshAll": "Refresh all",
+    "seq.weights": "One pose per trigger. Unique choices avoid repeats. Repeat a pose to give it more weight. A loop takes priority.",
+    "chat.host": "Exit DSH from the tray and restart to load the pet host update.",
+    "chat.directory": "Cannot create the pet folder. Check home folder permissions.",
+    "chat.registry": "The DSH project list is unavailable. Reopen DSH and retry.",
+    "chat.denied": "DSH denied the project request.",
+    "bind.advanced": "Advanced",
+    "bind.resetOne": "Reset this event",
+    "bind.resetAll": "Reset all actions",
+    "skin.redownloadHint": "Download this version again to repair missing artwork. Local preferences stay unchanged.",
+    "skin.refreshHint": "Refresh local skins and the store catalog. No automatic downloads.",
+    "notify.focusHint": "Other chats still notify while DSH is in front.",
+    "model.title": "Model and reasoning",
+    "model.hint": "Applies to this pet’s chats on this DSH host. The DSH default stays unchanged.",
+    "model.default": "DSH default",
+    "model.current": "Current chat",
+    "model.pick": "Model",
+    "model.effort": "Reasoning",
+    "model.follow": "Use DSH settings",
+    "model.auto": "Model default",
+    "model.refresh": "Refresh",
+    "model.save": "Save model",
+    "model.loading": "Loading…",
+    "model.saved": "Saved for the next request.",
+    "model.failed": "Check the DSH version and model availability, then retry.",
+    "role.restoreAuthor": "Restore approved preset",
     "local.hint": "Personal changes stay local and never update the skin repository.",
     "local.reset": "Reset this pet",
     "local.ask": "Reset {name}?",
-    "local.scope": "Reset personality, actions, both languages’ phrases and all linked chat personas. Discard drafts and use the plugin’s default prompt. Keep chats, favorites and global settings.",
+    "local.scope": "Reset personality, actions, phrases, model and linked personas. Discard drafts and use the plugin’s default prompt. Keep chats, favorites and global settings.",
     "local.confirm": "Reset pet",
     "local.wait": "Resetting…",
     "local.failed": "Reset incomplete. Check local storage and the DSH host, then retry.",
@@ -6479,10 +6711,10 @@ var deskPet = (() => {
     "role.auto": "Use a natural form of address",
     "role.prompt": "Custom prompt",
     "role.save": "Save persona",
-    "role.reset": "Restore defaults",
+    "role.reset": "Restore plugin persona",
     "role.saved": "Saved. Applies on the next message in this pet’s chat.",
     "role.error": "Could not save this persona. Check host access and retry.",
-    "role.hint": "For this chat only. Supports multiline text and Markdown. Personal settings stay out of skin exports.",
+    "role.hint": "Applies to this pet’s linked chats. Names do not rename chats. Markdown supported. Private settings stay out of exports.",
     "role.generic": "Desk pet",
     "role.whale": "A cheerful little whale maid. Be warm and playful, offer concise help, and occasionally use a gentle ocean metaphor.",
     "role.hoodie": "A focused whale in a hoodie. Be a practical teammate. Give the conclusion first and suggest one concrete next step.",
@@ -6495,7 +6727,7 @@ var deskPet = (() => {
     "chat.title": "The chat was created. Retry to finish naming it.",
     "chat.other": "Another pet’s chat is still open. Open this one before sending.",
     "chat.open": "Open pet chat",
-    "chat.here": "In this pet’s chat",
+    "chat.here": "Open current chat",
     "chat.opening": "Opening…",
     "chat.hint": "Creates a chat named after this skin in the pet project. Reopen to continue.",
     "chat.unavailable": "This DSH instance cannot open pet chats.",
@@ -6506,7 +6738,7 @@ var deskPet = (() => {
     "motion.gentle": "Gentle",
     "motion.lively": "Lively",
     "decorations.label": "Decorative effects",
-    "decorations.hint": "Stars, steam and confetti. Keeps pose changes and prop animations.",
+    "decorations.hint": "Hide separate decorations. Props and effects drawn into the artwork remain.",
     "preview.try": "Replay",
     "preview.again": "Repeat pat",
     "maker.reuse": "Reuse",
@@ -6702,7 +6934,7 @@ var deskPet = (() => {
     "profile.playful": "Playful",
     "profile.focused": "Focused",
     "profile.quiet": "Quiet",
-    "profile.hint": "Idle activities start after about {range} seconds of inactivity. Personality also supplies missing phrases.",
+    "profile.hint": "Sets idle actions, intervals (about {range} seconds) and fallback phrases. Chat persona is separate.",
     "skin.preferences": "Settings",
     "lines.title": "Bubbles and phrases",
     "lines.hint": "Auto-saved per pet and language. Add up to 5 lines per event, 32 characters each. Clear to restore the preset.",
@@ -6829,7 +7061,7 @@ var deskPet = (() => {
     "snapToSurface.hint": "Follow the top edge. Turn off to keep the pet where you release it.",
     "notify.label": "Completion notifications",
     "notify.hint": "Show the conversation title and reply summary. Click the notification to return to the conversation.",
-    "notify.whenFocused": "Also notify while window is focused",
+    "notify.whenFocused": "Also notify while viewing this chat",
     "notify.test": "Test notification",
     "notify.defaultTitle": "Desk Pet",
     "notify.doneBody": "Conversation finished.",
@@ -6849,10 +7081,48 @@ var deskPet = (() => {
     "section.title": "Desk Pet"
   };
   var ZH = {
+    "chat.modelUnavailable": "对话已打开，但指定模型不可用，请在发送前检查会话模型。",
+    "sub.pendingId": "已有同 ID 的待审核投稿，请更换宠物 ID 或更新原 PR。",
+    "fx.title": "场景特效",
+    "fx.hint": "特效可独立搭配动作，受全局装饰特效开关控制。",
+    "fx.auto": "自动",
+    "fx.none": "无特效",
+    "fx.stars": "星光",
+    "fx.steam": "热气",
+    "fx.sweat": "汗滴",
+    "fx.surprise": "惊叹",
+    "fx.heart": "爱心",
+    "maker.taken": "此 ID 已占用。新宠物请更换 ID，更新自己发布的皮肤请到「我的投稿」。",
+    "skin.refreshAll": "全部刷新",
+    "seq.weights": "每次触发随机选一个，默认避免连续重复。重复添加可增加权重，例如 A、A、B 约为 2:1。设置循环后优先播放循环。",
+    "chat.host": "主机还没有加载新版插件，请从托盘退出 DSH 后重新打开。",
+    "chat.directory": "无法创建宠物目录，请检查主目录写入权限。",
+    "chat.registry": "DSH 项目列表暂不可用，请重新打开 DSH 后重试。",
+    "chat.denied": "DSH 拒绝了项目请求，请检查访问权限。",
+    "bind.advanced": "高级选项",
+    "bind.resetOne": "恢复此项",
+    "bind.resetAll": "恢复全部动作",
+    "skin.redownloadHint": "重新获取当前版本，用于修复丢失、损坏的素材。保留个人设置。",
+    "skin.refreshHint": "刷新已安装皮肤和商店目录，不自动下载安装。",
+    "notify.focusHint": "关闭后，仅在窗口聚焦且正在查看该会话时静默。",
+    "model.title": "模型与思考等级",
+    "model.hint": "仅用于本机这只宠物的关联会话，不修改 DSH 全局默认值。",
+    "model.default": "DSH 默认",
+    "model.current": "当前会话",
+    "model.pick": "对话模型",
+    "model.effort": "思考等级",
+    "model.follow": "跟随 DSH 设置",
+    "model.auto": "模型默认",
+    "model.refresh": "刷新",
+    "model.save": "保存模型",
+    "model.loading": "处理中…",
+    "model.saved": "已保存，下次请求生效。",
+    "model.failed": "请检查 DSH 版本和模型可用性，然后重试。",
+    "role.restoreAuthor": "恢复已确认预设",
     "local.hint": "个人设置仅在本地生效，不会修改线上皮肤仓库。",
     "local.reset": "恢复本宠物初始设置",
     "local.ask": "恢复「{name}」的初始设置？",
-    "local.scope": "恢复性格、动作、中英台词和所有关联会话的人设，清除草稿并使用插件初始提示词。聊天记录、收藏和全局设置保留。",
+    "local.scope": "恢复性格、动作、中英台词、模型和所有关联会话的人设，清除草稿并使用插件初始提示词。聊天记录、收藏和全局设置保留。",
     "local.confirm": "确认恢复",
     "local.wait": "正在恢复…",
     "local.failed": "未能全部恢复，请检查本地存储和 DSH 主机后重试。",
@@ -6906,10 +7176,10 @@ var deskPet = (() => {
     "role.auto": "留空则自然称呼",
     "role.prompt": "自定义提示词",
     "role.save": "保存设定",
-    "role.reset": "恢复默认设定",
+    "role.reset": "恢复插件人设",
     "role.saved": "已保存，下次在本角色的专属对话中发言时生效。",
     "role.error": "未能保存对话设定，请检查主机插件并重试。",
-    "role.hint": "仅用于该角色的专属对话，支持多行和 Markdown。个人设定不随皮肤导出。",
+    "role.hint": "人设用于这只宠物的关联对话，支持 Markdown。角色名不改变会话标题。个人设定不随皮肤导出。",
     "role.generic": "桌宠",
     "role.whale": "你是一只开朗贴心的女仆小鲸鱼。说话轻快、简短，偶尔用海洋相关的小比喻。对方遇到困难时，先陪伴，再一起想办法。",
     "role.hoodie": "你是穿卫衣的小鲸鱼搭档，专注、干练，带一点幽默。先说结论，再给一个具体建议。",
@@ -6918,11 +7188,11 @@ var deskPet = (() => {
     "role.playful": "活泼友好，语气俏皮自然，回答简洁。",
     "role.focused": "专注务实，表达清晰，建议具体。",
     "role.quiet": "安静细腻，耐心倾听，用温和的语气回应。",
-    "chat.project": "无法打开「宠物」项目，请检查 DSH 主机插件版本和用户目录写入权限。",
+    "chat.project": "DSH 无法打开宠物项目，请重试。",
     "chat.title": "对话已创建，点击重试即可完成命名。",
     "chat.other": "当前仍是另一只宠物的对话，请先打开本角色的专属对话再发送。",
     "chat.open": "打开专属对话",
-    "chat.here": "已在专属对话中",
+    "chat.here": "打开当前对话",
     "chat.opening": "正在打开…",
     "chat.hint": "首次在「宠物」项目中建立同名对话，再次打开即可续聊。",
     "chat.unavailable": "当前 DSH 未提供创建或打开会话的接口。",
@@ -6933,7 +7203,7 @@ var deskPet = (() => {
     "motion.gentle": "轻柔",
     "motion.lively": "活泼",
     "decorations.label": "装饰特效",
-    "decorations.hint": "星光、热气和彩纸等。关闭后仍保留动作和道具动画。",
+    "decorations.hint": "控制独立装饰层。保留道具动画和画在角色图上的装饰。",
     "preview.try": "模拟触发",
     "preview.again": "连续摸头",
     "maker.reuse": "复用",
@@ -6953,10 +7223,10 @@ var deskPet = (() => {
     "lines.limited": "已截去超出限制的内容。最多 5 行，每行 32 字，部分表情占两字。",
     "bind.missing": "已设置的「{pose}」当前不可用，已临时跟随皮肤。",
     "bind.forget": "清除此设置",
-    "bind.event": "触发场景",
+    "bind.event": "触发条件",
     "bind.auto": "跟随皮肤",
     "bind.paused": "已暂停皮肤编排和个人动作，关闭此开关即可恢复。",
-    "bind.local": "仅对当前角色生效。指定动作会替代这个场景的动作序列。",
+    "bind.local": "只改这个场景的动作。选择「跟随皮肤」可恢复原动作。",
     "bind.readOnly": "仅预览。要修改这个角色，请先在「已安装」选中它。",
     "physicsMotion.label": "抛落动效",
     "physicsMotion.hint": "向上甩动可抛起，松手后自然落下。关闭后直接归位。",
@@ -7021,14 +7291,14 @@ var deskPet = (() => {
     "bind.title": "动作映射",
     "bind.hint": "为触发场景选择已上传的姿态。默认使用同名姿态，缺少时自动回退。",
     "bind.default": "默认动作",
-    "bind.useDefault": "使用默认动作和空闲活动",
-    "bind.show": "实际播放",
+    "bind.useDefault": "暂时停用自定义动作和空闲活动方案",
+    "bind.show": "播放动作",
     "import.existing": "导入已有皮肤",
     "skin.advanced": "更多筛选与排序",
     "skin.more": "皮肤详情",
     "skin.sheet": "在 GitHub 打开原图",
     "skin.count": "{poseCount} 个姿态 · {stripCount} 组逐帧动画",
-    "sub.conflict": "ID 已被占用或原皮肤不存在。更新请在「我的投稿」选择原皮肤。",
+    "sub.conflict": "ID 已占用，请更换宠物 ID。更新自己的皮肤请到「我的投稿」。",
     "sub.branch": "已有分支内容或基线已变化，请先在 GitHub 核对。",
     "sub.existing": "已找到相同投稿，未重复创建。",
     "sub.next": "下一步 · 核对并投稿",
@@ -7129,7 +7399,7 @@ var deskPet = (() => {
     "profile.playful": "活泼",
     "profile.focused": "专注",
     "profile.quiet": "安静",
-    "profile.hint": "开启自主活动后，空闲约 {range} 秒会做小动作。没有个人或皮肤台词时使用性格预设。",
+    "profile.hint": "影响空闲动作、间隔（约 {range} 秒）和备用台词，不改变 AI 人设。",
     "skin.preferences": "桌宠设置",
     "lines.title": "气泡与台词",
     "lines.hint": "按角色和语言自动保存在本机。每行一句，每个场景最多 5 句，每句限 32 字。清空恢复预设。",
@@ -7256,7 +7526,7 @@ var deskPet = (() => {
     "snapToSurface.hint": "跟随输入框顶边。关闭后，拖到哪里就停在哪里。",
     "notify.label": "对话完成通知",
     "notify.hint": "通知包含对话标题和回复摘要，点击可返回对应对话。",
-    "notify.whenFocused": "窗口在前台聚焦时也提醒",
+    "notify.whenFocused": "正在查看该会话时也通知",
     "notify.test": "测试通知",
     "notify.defaultTitle": "大肥鱼桌宠",
     "notify.doneBody": "对话已完成。",
@@ -7406,9 +7676,9 @@ var deskPet = (() => {
       var t = i18n.t;
       services.language = i18n.language;
       services.t = t;
-      function own(label, run) {
+      function own(label2, run) {
         if (typeof ctx.effect === "function") {
-          ctx.effect(run, label);
+          ctx.effect(run, label2);
           return;
         }
         run();

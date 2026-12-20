@@ -128,3 +128,15 @@ An explicit pose under **Installed → Actions and personality** takes priority 
 - 返回空闲时播放收尾，最多 800 毫秒。新任务、审批、拖拽和切换会话会打断播放。基础模式、关闭角色动效、关闭动作序列或使用默认动作会停用自定义序列。旧皮肤仍可使用。
 - 制作器对比透明边距、中心和底线，偏移超过约 10% 画布或高度相差超过 20% 提示复查。姿态不同造成的变化需人工判断。GIF 轮播用于快速检查 19 种姿态，独立动画条与时间轴需在插件中检查。
 - Each phase references up to 24 existing pose keys at 1–12 fps. Repeat overrides the loop for rapid pats. Variants are used without a loop. End frames play only on return to idle, capped at 800 ms. A higher-priority event interrupts immediately. Review warnings are advisory.
+
+## 特效与随机候选 / Effects and alternatives
+
+按场景设置 motion.effects，可选 stars、heart、steam、sweat、surprise、none，省略则自动选择。motion.decorations 指定每个姿态的装饰层，关闭装饰时隐藏这些层，主体图内的效果无法单独隐藏。无 loop 时从 variants 抽取，同一动作出现两次即拥有两份权重。候选均不重复时尽量避免连续播放同一动作。
+
+Set effects per event and mark decorative layers per pose. Omit effects for automatic selection. Built-in artwork remains visible. Without a loop, each entry in variants counts as one vote. Here reading has twice the weight of idle-calm.
+
+    { "motion": {
+      "effects": { "celebrating": "stars" },
+      "decorations": { "celebrating": ["fxL", "fxR"] },
+      "sequences": { "celebrating": { "variants": ["reading", "reading", "idle-calm"] } }
+    } }

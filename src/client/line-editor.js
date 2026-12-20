@@ -68,7 +68,7 @@ export function LineEditor({ skin, name, settings, t, draft, onEdit, tools }) {
           .map((text, index) => h(Bubble, { key:index, text }))))
   }
 
-  return h('details', { className: 'dp-lines' },
+  return h('details', { name:draft?'dp-making':'dp-installed',className: 'dp-lines' },
     h('summary', null, draft ? t('lines.title') + ' · ' + name : t('lines.title')),
     h('span', { className: 'dp-note' }, t(draft ? 'lines.packHint' : 'lines.hint')),
     tools && tools(lang),

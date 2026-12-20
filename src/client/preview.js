@@ -11,9 +11,8 @@ export function PosePreview({ skins, current, t, profile }) {
   const [frame, setFrame] = React.useState(null)
   const [paused, setPaused] = React.useState(false)
   const [opened, setOpened] = React.useState(false)
-  const [selection, setSelection] = React.useState('')
   const [pose, setPose] = React.useState('idle-calm')
-  const skin = skins.find(item => item.id === selection) || skins.find(item => item.id === current) || skins[0]
+  const skin = skins.find(item => item.id === current)
   const [step,setStep]=React.useState(-1)
   const settings = store.get().settings
   const standard = !!settings.defaultActions[skin?.id]
@@ -92,7 +91,7 @@ export function PosePreview({ skins, current, t, profile }) {
       'data-pet-animated': String(size === 128 && animated),
       'data-flight-preview': animated && size === 128 ? key : undefined, 'data-pet-paused': paused ? 'true' : 'false', 'data-pet': level,
       style: { '--pet-tempo':skin.motion?.tempo || 1, width: size, height: size, position: 'relative', flexShrink: 0 } },
-      h(layerSkin ? WhaleArt : PetArt, { level, pose: literal || key, literal:!!literal, size, skin: skin.id, preview: key, frame: size === 128 ? frameIndex : null }))
+      h(layerSkin ? WhaleArt : PetArt, { level, event:key, pose: literal || key, literal:!!literal, size, skin: skin.id, preview: key, frame: size === 128 ? frameIndex : null }))
   }
   const control = { minWidth: 0, maxWidth: '100%', border: '1px solid var(--dsw-alias-border-l1)', borderRadius: 6,
     padding: '5px 8px', font: 'inherit', background: 'var(--dsw-alias-bg-layer-1)', color: 'inherit' }
@@ -104,16 +103,20 @@ export function PosePreview({ skins, current, t, profile }) {
     setPose(next)
   }
   const move = step => selectPose(poseKeys[(poseKeys.indexOf(pose) + step + poseKeys.length) % poseKeys.length])
-  return h('div', { style: { fontSize: '13px' } },
-    h('button', { type: 'button', style: button, 'data-action': 'preview-toggle', 'aria-expanded': opened,
+  function restoreActions(){
+    const overrides={...settings.poseOverrides},standard={...settings.defaultActions}
+    delete overrides[skin.id]
+    delete standard[skin.id]
+    selectPose(pose)
+    writeSettings({poseOverrides:overrides,defaultActions:standard})
+  }
+  return h('details', { name:'dp-installed',style:{fontSize:'13px'},onToggle:e=>setOpened(e.currentTarget.open) },
+    h('summary', { 'data-action': 'preview-toggle', 'aria-expanded': opened,
       onClick: () => { selectPose(pose); setOpened(!opened) } }, t('preview.open')),
     h('div',{hidden:!opened},profile),
     opened && h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 14, justifyContent: 'center', alignItems: 'center', padding: '0 0 14px' } },
       picture(pose, 128),
       h('div', { style: { display: 'grid', gap: 8, flex: '1 1 234px', minWidth: 0 } },
-        h('select', { 'aria-label': t('skin.label'), 'data-action': 'preview-skin', style: control, value: skin.id,
-          onChange: event => { setSelection(event.target.value); selectPose(pose) } },
-          skins.map(item => h('option', { key: item.id, value: item.id }, item.label || item.id))),
         h('div', { style: { display: 'flex', alignItems: 'center', gap: 6 } },
           h('span', { style:{flexShrink:0} },t('bind.event')),
           h('button', { type: 'button', style: button, 'aria-label': t('preview.prev'), onClick: () => move(-1) }, '‹'),
@@ -124,14 +127,15 @@ export function PosePreview({ skins, current, t, profile }) {
         h('div', { className: 'dp-note', role: 'status' },
           h('span', { style: { color: 'var(--accent)', marginRight: 8 } }, (poseKeys.indexOf(pose) + 1) + ' / ' + poseKeys.length),
           h('span', { 'data-action': 'trigger-hint' }, t('trigger.' + pose))),
-        skin.id !== current ? h('span', { className:'dp-note' }, t('bind.readOnly')) :
+
           h('div', { style:{ display:'grid', gap:6 } },
-            !!custom && h('label', { className:'dp-toggle' }, t('bind.useDefault'),
+            !!custom && h('details',{className:'dp-action-options'},h('summary',null,t('bind.advanced')),
+              h('label', { className:'dp-toggle' }, t('bind.useDefault'),
               h('input', { type:'checkbox', role:'switch', 'data-action':'default-actions', checked:standard,
                 onChange:e => {
                   selectPose(pose)
                   writeSettings({defaultActions:{...settings.defaultActions,[skin.id]:e.target.checked}})
-                } })),
+                } }))),
             missing && h('div', { className:'dp-head', role:'status' },
               h('span', { className:'dp-note' }, t('bind.missing',{pose:t('pose.'+saved[pose])})),
               h('button', { type:'button', 'data-action':'forget-pose', onClick:()=>assign('') }, t('bind.forget'))),
@@ -141,7 +145,10 @@ export function PosePreview({ skins, current, t, profile }) {
                 onChange:e => assign(e.target.value) },
                 h('option', { value:'' }, t('bind.auto') + (actual && !selected && !sequence ? ' · ' + t('pose.'+actual) : '')),
                 poseKeys.filter(defined).map(k => h('option',{ key:k, value:k },t('pose.'+k))))),
-            h('span',{className:'dp-note'},t(standard ? 'bind.paused' : 'bind.local'))),
+            h('span',{className:'dp-note'},t(standard ? 'bind.paused' : 'bind.local')),
+            (standard || Object.keys(saved).length>0) && h('div',{className:'dp-actions'},
+              !!saved[pose] && h('button',{type:'button','data-action':'reset-one-action',onClick:()=>assign('')},t('bind.resetOne')),
+              h('button',{type:'button','data-action':'reset-actions',onClick:restoreActions},t('bind.resetAll')))),
         clip && h('label', { className: 'dp-size' },
           h('span', null, frameIndex === null ? t('preview.strip', clip) :
             t('preview.frame') + ' ' + (frameIndex + 1) + '/' + clip.frames),

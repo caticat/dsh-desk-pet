@@ -18,19 +18,19 @@ export function Manager({skin,t,busy,run}) {
     setConfirm('')
     setFile(null)
   }
-  return h('details',null,h('summary',null,t('v.manage')),
+  return h('details',{name:'dp-installed'},h('summary',null,t('v.manage')),
     h('p',{className:'dp-note'},t('v.manageHint')),
     h('div',{className:'dp-actions dp-community'},
       h('input',{type:'text',maxLength:48,placeholder:t('v.copyId'),'aria-label':t('v.copyId'),value:id,
         onChange:e=>{setId(e.target.value.trim());setConfirm('')}}),
       button(t('v.copy'),()=>setConfirm('copy'),{disabled:busy||!canCopy}),
       skin.backupVersion && button(t('v.rollback')+' · '+skin.backupVersion,()=>setConfirm('rollback'),{disabled:busy}),
-      !skin.builtin && !skin.fromStore && h('label',null,t('v.replace'),
-        h('input',{type:'file',accept:'.zip',disabled:busy,onChange:e=>{
+      !skin.builtin && !skin.fromStore && h('span',null,
+        h('input',{type:'file',hidden:true,accept:'.zip',disabled:busy,onChange:e=>{
           const f=e.target.files[0]
           if(f){setFile(f);setConfirm('replace')}
           e.target.value=''
-        }}))),
+        }}),button(t('v.replace'),e=>e.currentTarget.previousElementSibling.click(),{disabled:busy}))),
     confirm && h('div',{className:'dp-actions'},t('v.'+confirm)+' · '+skin.id+' → '+
       (confirm==='replace'?file.name:confirm==='copy'?id:skin.backupVersion),
       button(t('v.confirm'),accept,{disabled:busy}),button(t('skin.cancel'),()=>setConfirm(''))))
@@ -64,10 +64,11 @@ export function Maintenance({t}) {
       setRestore(settings)
     } catch {setMsg('v.badBackup')}
   }
-  return h('details',{className:'dp-maker'},h('summary',null,t('v.tools')),
+  return h('details',{className:'dp-maker',name:'dp-preferences'},h('summary',null,t('v.tools')),
     h('p',{className:'dp-note'},t('v.private')),
     h('div',{className:'dp-actions'},button(t('v.backup'),save),
-      h('label',null,t('v.restore'),h('input',{type:'file',accept:'.json','data-action':'settings-file',onChange:load}))),
+      h('input',{type:'file',hidden:true,accept:'.json','data-action':'settings-file',onChange:load}),
+      button(t('v.restore'),e=>e.currentTarget.previousElementSibling.click(),{'data-action':'choose-backup'})),
     restore && h('div',{className:'dp-actions'},t('v.restore')+' · '+restore.skin+' · '+restore.size+'px',
       button(t('v.confirm'),()=>{const ok=writeSettings(restore);setRestore(null);setMsg(ok?'v.done':'')},{'data-action':'restore-settings'}),
       button(t('skin.cancel'),()=>setRestore(null))),

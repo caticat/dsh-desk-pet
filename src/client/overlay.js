@@ -559,7 +559,7 @@ export function PetLayer() {
     if (flight || old === 'grabbed' || old === 'landing' || !old || old === pose || dragging || !node?.animate || prefersReducedMotion()) return
     const gentle = snapshot.settings.motionStyle==='gentle'
     const animation = node.animate([
-      { scale: '1', transformOrigin: '50% 94%' },
+      { scale: '1', transformOrigin: '50% 76%' },
       { scale: gentle ? '1.01 .986' : '1.025 .965', transformOrigin: '50% 94%', offset: .32 },
       { scale: gentle ? '.996 1.006' : '.99 1.015', transformOrigin: '50% 94%', offset: .7 },
       { scale: '1', transformOrigin: '50% 94%' },
@@ -647,7 +647,7 @@ export function PetLayer() {
           style: {
             width: '100%',
             height: '100%',
-            transformOrigin: flight?.origin || '50% 8%',
+            transformOrigin: flight?.origin || (dragging ? '50% 8%' : '50% 76%'),
             transform: flight ? flight.transform : dragging && physics ? 'rotate(' + swayDeg + 'deg)' : undefined,
             transition: dragging && physics ? 'transform 90ms ease-out' : undefined,
           },
@@ -661,10 +661,11 @@ export function PetLayer() {
                   width: '100%',
                   height: '100%',
                   transform: flipped ? 'scaleX(-1)' : undefined,
-                  transition: 'transform 160ms ease-out',
+                  // A continuous scaleX flip collapses the sprite at its midpoint.
+                  transition: 'none',
                 },
               },
-              h(WhaleArt, { pose: frame || pose, literal:!!frame, level: level, size: size, skin: skin })
+              h(WhaleArt, { event:pose, pose: frame || pose, literal:!!frame, level: level, size: size, skin: skin })
             )
           : h(PetArt, { level: level, size: size, pose: frame || pose })
       ),

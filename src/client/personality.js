@@ -146,16 +146,17 @@ export function Speech({ speechScope, skin, event, idle, token, sample, x, y, si
       return
     }
     if (!testing && idle && Date.now() - chat.lastIdle < 45000) return
-    const text = testing ? sample.text : phrase(skin, event)
-    if (!text) return
+    const reply=event==='celebrating' && token?.pose===event ? token.reply : undefined
+    const text = testing ? sample.text : reply ?? phrase(skin, event)
+    if (!text) { setLine(null); return }
     if (!testing && idle) chat.lastIdle = Date.now()
-    setLine({ text, event: testing ? null : event, idle: !testing && idle })
+    setLine({ text, reply:!!reply, event: testing ? null : event, idle: !testing && idle })
   }, [speechScope, event, idle, token, sample, running])
 
   // The pose may end before its text has been read. Only a new line replaces it.
   React.useEffect(() => {
     if (!line) return
-    const timer = window.setTimeout(() => setLine(null), 3400)
+    const timer = window.setTimeout(() => setLine(null), line.reply?6500:3400)
     return () => window.clearTimeout(timer)
   }, [line])
   if (!line || dragging) return null

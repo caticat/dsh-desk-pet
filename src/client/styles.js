@@ -83,7 +83,12 @@ export var CSS = [
   '@keyframes dsh-nod{35%{transform:translateY(-4%) rotate(-3deg)}65%{transform:scale(1.03,.96)}}',
   '@media (prefers-reduced-motion: reduce){.dsh-desk-pet__float,.dsh-desk-pet__blob,.dsh-desk-pet__face,.dsh-desk-pet__bubble,.dsh-desk-pet__shadow,.dsh-desk-pet__sprite-box,.dsh-desk-pet__fx-spark,.dsh-desk-pet__fx-sweat,.dsh-desk-pet__fx-steam,.dsh-desk-pet__ahoge,.dsh-desk-pet__blink,.dsh-desk-pet__fx-r{animation:none!important}}',
   `
-  [data-pet-fx-enabled="false"] :is(.dsh-desk-pet__fx,.dsh-desk-pet__bubble,[data-confetti="true"]){display:none}
+  [data-pet-fx-enabled="false"] :is(.dsh-desk-pet__fx,.dsh-desk-pet__bubble,[data-confetti="true"],[data-decoration="true"]){display:none!important}
+  @media (prefers-reduced-motion:no-preference){
+    [data-pet-animated="true"][data-pet-pose="landing"] .dsh-desk-pet__blink{animation:dsh-land-blink .28s step-end both}
+    @keyframes dsh-land-blink{0%{opacity:1}56%,100%{opacity:0}}
+  }
+  [data-pet-skin-kind="layers"]:not([data-pet-pose="grabbed"],[data-pet-pose="rising"],[data-pet-pose="falling"]) :is(.dsh-desk-pet__sprite-box,.dsh-desk-pet__float){transform-origin:50% var(--pet-seat,76%)}
   .dsh-desk-pet__heat-lines{display:none}
   @media (prefers-reduced-motion:no-preference){
     [data-pet-motion="gentle"][data-pet-animated="true"] {
@@ -93,7 +98,7 @@ export var CSS = [
     [data-pet-motion="gentle"][data-pet-animated="true"][data-pet-skin-kind="slime"] .dsh-desk-pet__blob{animation-duration:var(--rest)}
     [data-pet-motion="gentle"][data-pet-animated="true"][data-pet-skin-kind="slime"][data-pet-pose="petted"] .dsh-desk-pet__blob{animation:dsh-pat .85s ease-in-out}
     [data-pet-motion="gentle"] [data-confetti="true"] img{animation-iteration-count:1!important}
-    [data-pet-motion="gentle"][data-pet="calm"]:not([data-pet-pose="grabbed"],[data-pet-pose="rising"],[data-pet-pose="falling"],[data-pet-pose="petted"],[data-pet-pose="celebrating"],[data-pet-pose="error"]) .dsh-desk-pet__fx{display:none}
+    [data-pet-motion="gentle"][data-pet="calm"]:not([data-pet-pose="grabbed"],[data-pet-pose="rising"],[data-pet-pose="falling"],[data-pet-pose="petted"],[data-pet-pose="celebrating"],[data-pet-pose="error"]) .dsh-desk-pet__fx:not([data-explicit]){display:none}
     [data-pet-motion="gentle"] .dsh-desk-pet__fx-steam{animation-duration:1.8s}
     [data-pet-motion="gentle"] .dsh-desk-pet__fx-steam rect{display:none}
     [data-pet-motion="gentle"] .dsh-desk-pet__heat-lines{display:block}
@@ -105,7 +110,7 @@ export var CSS = [
     [data-pet-motion="gentle"][data-pet-animated="true"][data-pet-pose="waiting"] .dsh-desk-pet__sprite-box{animation:dsh-ask calc(4s / var(--pet-tempo,1)) ease-in-out infinite}
     [data-pet-motion="gentle"][data-pet-animated="true"][data-pet-pose="celebrating"] .dsh-desk-pet__sprite-box{animation:dsh-yay .85s ease-in-out}
     [data-pet-motion="gentle"][data-pet-animated="true"][data-pet-pose="petted"] .dsh-desk-pet__sprite-box{animation:dsh-pat .85s ease-in-out}
-    @keyframes dsh-rest{50%{transform:translateY(-1px) scale(1.004,.992) rotate(.55deg)}}
+    @keyframes dsh-rest{50%{transform:scale(1.004,.992) rotate(.65deg)}}
     @keyframes dsh-typing{40%{transform:translateY(1px) scale(1.006,.988) rotate(-.45deg)}}
     @keyframes dsh-ask{70%,100%{transform:none}84%,90%{transform:translateY(-2px) rotate(2deg)}}
     @keyframes dsh-yay{15%{transform:scale(1.024,.96)}42%{transform:translateY(-7px) rotate(-2deg)}74%{transform:scale(1.015,.975)}}

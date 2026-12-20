@@ -74,7 +74,8 @@ export function readSettings(backup) {
     contributor: '',
     snapToSurface: true,
     notifyOnComplete: true,
-    notifyWhenFocused: true,
+    notifyWhenFocused: false,
+    focusNotifyConfigured: true,
     skin: DEFAULT_SKIN,
     size: 128,
     thresholds: normalizeThresholds(null),
@@ -116,7 +117,7 @@ export function readSettings(backup) {
     if (typeof parsed.passThrough === 'boolean') next.passThrough = parsed.passThrough
     if (typeof parsed.snapToSurface === 'boolean') next.snapToSurface = parsed.snapToSurface
     if (typeof parsed.notifyOnComplete === 'boolean') next.notifyOnComplete = parsed.notifyOnComplete
-    if (typeof parsed.notifyWhenFocused === 'boolean') next.notifyWhenFocused = parsed.notifyWhenFocused
+    if (parsed.focusNotifyConfigured===true && typeof parsed.notifyWhenFocused === 'boolean') next.notifyWhenFocused = parsed.notifyWhenFocused
     if (typeof parsed.skin === 'string') next.skin = normalizeSkin(parsed.skin)
     if (Number.isFinite(parsed.size)) next.size = clampSize(parsed.size)
     if (parsed.thresholds && typeof parsed.thresholds === 'object') {

@@ -10,9 +10,12 @@ function playable(skin, list) {
 export function sequenceParts(skin,seq,repeat,last) {
   const repeats = repeat ? playable(skin,seq?.repeat) : []
   const loop = repeats.length ? repeats : playable(skin,seq?.loop)
+  const variants=playable(skin,seq?.variants)
+  // Duplicate entries are explicit weights. Unique lists avoid immediate repeats.
+  const weighted=new Set(variants).size<variants.length
   return {
     intro: playable(skin,seq?.start), loop,
-    pick: loop.length ? null : chooseLine(playable(skin,seq?.variants),last),
+    pick: loop.length ? null : chooseLine(variants,weighted?null:last),
     end: playable(skin,seq?.end)
   }
 }
@@ -90,8 +93,8 @@ export function Timeline({meta,setMeta,art,t}) {
   const phaseTitle=k=>t('seq.'+k)
   const phases=['start','loop','end','variants',...(event==='petted'?['repeat']:[])]
   const valid=normalizeMotion({sequences:meta.sequences}).sequences
-  return h('details',{className:'dp-community'},h('summary',null,t('seq.title')+' · '+Object.keys(valid||{}).length),
-    h('p',{className:'dp-note'},t('seq.hint')),
+  return h('details',{name:'dp-making',className:'dp-community'},h('summary',null,t('seq.title')+' · '+Object.keys(valid||{}).length),
+    h('p',{className:'dp-note'},t(phase==='variants'?'seq.weights':'seq.hint')),
     h('div',{className:'dp-actions'},
       select(t('bind.title'),poseKeys,event,v=>{setEvent(v);setPhase('start')},pose),
       select(t('seq.title'),phases,phase,setPhase,phaseTitle),

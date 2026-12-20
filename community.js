@@ -133,6 +133,13 @@ export async function submitPR({ manifest:m, entries, update }, request = gh) {
   const branch = 'skin-' + m.id + '-' + fingerprint.digest('hex').slice(0,16)
   const open = await request(api+'/pulls?state=open&head='+login+':'+branch+'&base=main')
   if (open.length) return {number:open[0].number,existing:true}
+  // Reuse identical submissions above. Do not open a second PR for the same ID.
+  for(let page=1;;page++) {
+    const pending=await request(api+'/pulls?state=open&base=main&per_page=100&page='+page)
+    requireValue(Array.isArray(pending),'github')
+    requireValue(!pending.some(pr=>pr.title?.trim().toLowerCase().split(/\s+/).slice(0,2).join(' ')==='skin: '+m.id),'pendingId')
+    if (pending.length<100) break
+  }
   const owner = login.toLowerCase() === 'caticat'
   const dest = owner ? api : 'repos/' + login + '/dsh-desk-pet-skins'
   if (!owner) {
@@ -232,7 +239,7 @@ export async function submissionRoute(req,res,root,send) {
     res.writeHead(200,{'Content-Type':'application/zip','Content-Disposition':'attachment; filename="'+pack.manifest.id+'.zip"','Cache-Control':'no-store'})
     res.end(bytes)
   } catch (err) {
-    const keys = ['changed','branch','conflict','cli','github','fork','login','owner','version','localOnly','id','busy','size']
+    const keys = ['pendingId','changed','branch','conflict','cli','github','fork','login','owner','version','localOnly','id','busy','size']
     send(res,400,{error:keys.includes(err.message) ? err.message : 'invalid'})
   } finally {
     if (locked) publishing = false

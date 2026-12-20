@@ -3,7 +3,7 @@ import { store } from './state.js'
 import { routeBase } from './skins.js'
 import { sessionEvents } from './sessions.js'
 
-function clipSummary(raw, maxLen) {
+export function clipSummary(raw, maxLen) {
   if (typeof raw !== 'string' || !raw.trim()) return ''
   // Strip fenced code blocks, tables, and common Markdown punctuation so the
   // toast shows clean conclusion prose rather than syntax noise.
@@ -33,7 +33,7 @@ function clipSummary(raw, maxLen) {
   var text = kept.join(' ').trim()
   if (!text) return ''
   var limit = maxLen || 110
-  return text.length > limit ? text.slice(0, limit - 1).trim() + '…' : text
+  return text.length > limit && [...text].length > limit ? [...text].slice(0, limit - 1).join('').trim() + '…' : text
 }
 
 function sessionTitleOf(sessionId) {
@@ -196,8 +196,7 @@ export function observeCompletions(sessions) {
   return list.subscribe(sync)
 }
 
-function completedTurn(id) {
-  var source = sessionEvents(id)
+export function completedTurn(id,source=sessionEvents(id)) {
   var snap = source && typeof source.getSnapshot === 'function' && source.getSnapshot()
   var entries = snap && snap.entries
   var kind = null

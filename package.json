@@ -21,6 +21,7 @@
   },
   "files": [
     "index.js",
+    "pet-models.js",
     "skin-files.js",
     "skin-pack.js",
     "image-format.js",
@@ -70,7 +71,7 @@
     "inspect:skin": "node scripts/inspect-skin.mjs",
     "build": "node scripts/build-client.mjs",
     "check:source": "node scripts/build-client.mjs --check",
-    "check": "node --check actions.js && node --check client.js && node --check index.js && node --check skin-files.js && node scripts/check-bundle.mjs",
+    "check": "node --check actions.js && node --check client.js && node --check index.js && node --check pet-models.js && node --check skin-files.js && node scripts/check-bundle.mjs",
     "test": "node smoke.mjs && node scripts/test-store.mjs && node scripts/test-community.mjs",
     "check:skins": "node scripts/check-skins.mjs"
   },

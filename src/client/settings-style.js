@@ -33,7 +33,9 @@ export const settingsCSS = `
 .dpet-settings .dp-persona button[data-action=save-role]:not(:disabled) {background:var(--accent);border-color:var(--accent);color:white}
 .dpet-settings .dp-persona .dp-prompt-field {display:grid;gap:6px;margin-top:10px}
 .dpet-settings .dp-persona .dp-review {padding:8px 0;border-bottom:1px solid var(--rule)}
-.dpet-settings .dp-persona .dp-line {grid-template-columns:minmax(68px,22%) minmax(0,1fr);align-items:start}
+.dpet-settings .dp-models {margin:0;border-top:1px solid var(--rule)}
+.dpet-settings .dp-models select {width:100%;min-width:0;max-width:100%;padding:6px;border:1px solid var(--rule);border-radius:6px;background:var(--surface);color:inherit;font:inherit}
+.dpet-settings .dp-models .dp-line,.dpet-settings .dp-persona .dp-line {grid-template-columns:minmax(68px,22%) minmax(0,1fr);align-items:start}
 .dpet-settings .dp-persona[open] {padding-bottom:12px}
 .dpet-settings .dp-line textarea {resize:vertical;line-height:1.4}
 .dpet-settings .dp-line textarea::placeholder {color:var(--muted);opacity:1}
@@ -90,7 +92,8 @@ export const settingsCSS = `
 .dpet-settings .dp-sections button {position:relative;min-width:0;border:none;border-radius:6px 6px 0 0;margin-bottom:-1px;color:var(--muted);padding:6px 10px 10px;font-size:13px}
 .dpet-settings .dp-sections button[aria-pressed=true] {color:var(--accent);font-weight:600}
 .dpet-settings .dp-sections button[aria-pressed=true]::after {content:"";position:absolute;bottom:0;left:6px;right:6px;height:2px;background:var(--accent);border-radius:3px}
-.dpet-settings .dp-sections [data-action=refresh-skins] {margin-left:auto;flex:none;padding:4px 7px;margin-bottom:4px;border-radius:7px}
+.dpet-settings .dp-sections [data-action=refresh-skins] {display:inline-flex;align-items:center;gap:4px;margin-left:auto;flex:none;padding:4px 7px;margin-bottom:4px;border-radius:7px}
+@container (max-width:420px){.dpet-settings .dp-sections [data-action=refresh-skins] span{display:none}}
 .dpet-settings .dp-count,.dpet-settings .dp-version {padding:1px 7px;border-radius:9px;background:var(--tint);color:var(--accent);font-size:11px;font-variant-numeric:tabular-nums}
 .dpet-settings .dp-feedback {background:var(--tint);padding:9px 12px;border-radius:8px;overflow-wrap:anywhere;font-size:13px}
 .dpet-settings .dp-contributions {display:grid;gap:12px;grid-template-columns:minmax(0,1fr)}
@@ -140,6 +143,8 @@ export const settingsCSS = `
 .dpet-settings .dp-detail {display:grid;grid-template-columns:minmax(0,1fr);overflow-wrap:anywhere;gap:10px;min-width:0;padding:14px;border:1px solid var(--rule);border-radius:12px;font-size:13px}
 .dpet-settings .dp-current {gap:0;padding:0 16px}
 .dpet-settings .dp-current>div,.dpet-settings :is(.dp-current,.dp-chat-area)>details,.dpet-settings .dp-current>.dp-profile {border-top:1px solid var(--rule);margin:0}
+.dpet-settings .dp-action-options summary{font-size:12px;cursor:pointer;color:var(--muted)}
+.dpet-settings .dp-action-options label{padding-top:6px}
 .dpet-settings .dp-current>.dp-local {padding-block:10px}
 .dpet-settings .dp-local .dp-head .dp-note {flex:1 1 190px;margin:0}
 .dpet-settings .dp-local .dp-actions {justify-content:flex-end}

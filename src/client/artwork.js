@@ -16,9 +16,14 @@ function heatLines(x) {
     strokeWidth:1.7,strokeLinecap:'round',shapeRendering:'geometricPrecision'})
 }
 
-function WorkingFx(props) {
+export function WorkingFx(props) {
   var level = props.level || 'calm'
   var pose = props.pose || ''
+  if (props.effect==='none') return null
+  if (props.effect) {
+    pose=({heart:'petted',surprise:'grabbed'})[props.effect]||''
+    level=({stars:'full',steam:'critical',sweat:'anxious'})[props.effect]||'calm'
+  }
   if (pose === 'celebrating') level = 'calm'
   if (pose === 'error') level = 'anxious'
   var shapes = []
@@ -137,7 +142,7 @@ function WorkingFx(props) {
     'svg',
     {
       className: 'dsh-desk-pet__fx',
-      'data-pet-fx': level,
+      'data-pet-fx': level, 'data-explicit':props.effect||undefined,
       viewBox: '0 0 100 100',
       focusable: 'false',
       role: 'presentation',
@@ -183,9 +188,11 @@ export function WhaleArt(props) {
   const meta = skinMeta(props.skin)
   const actual = Object.keys(meta?.poses || {}).find(key => meta.poses[key] === layers)
   const clip = meta?.motion?.strips?.[actual]
+  const effect=meta?.motion?.effects?.[props.event || pose]
 
   function layerImg(key, className, src, zIndex) {
     if (!src || broken.includes(src)) return null
+    if (effect && (meta?.motion?.decorations?.[actual]?.includes(key) || (actual==='celebrating' && (key==='fxL'||key==='fxR')))) return null
     const strip = clip?.layer === key
     const image = h('img', {
       onError: function () {
@@ -195,6 +202,7 @@ export function WhaleArt(props) {
       },
       key: key,
       className: className,
+      'data-decoration':meta?.motion?.decorations?.[actual]?.includes(key) ? 'true' : undefined,
       src: src,
       alt: '',
       width: size,
@@ -225,8 +233,9 @@ export function WhaleArt(props) {
     },
     spriteLayers.map(([key, css, z]) => layerImg(key, 'dsh-desk-pet__' + css, layers[key], z)),
     // Hand-drawn reactions already carry their own heart, sparkle or tears.
+    effect ? h(WorkingFx,{effect}) : (meta?.motion?.decorations?.[actual]?.some(key=>layers[key]) ||
     (pose === 'petted' || pose === 'celebrating' || pose === 'error') &&
-      meta?.poses?.[pose] && !Object.values(meta.poses).some(other => other !== layers && other.body === layers.body) ? null : h(WorkingFx, { level: level, pose: pose })
+      meta?.poses?.[pose] && !Object.values(meta.poses).some(other => other !== layers && other.body === layers.body)) ? null : h(WorkingFx, { level: level, pose: pose })
   )
 }
 

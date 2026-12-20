@@ -28,3 +28,9 @@ Enter the ID, version, bilingual names and descriptions, GitHub login, author, c
 My submissions queries the latest 50 public PRs for the specified login. Updates require the original account and a higher version. After review, merge and catalog publication, refresh the store. Downloads and updates are manual.
 
 The plugin checks the public prompt, installed revision and file contents before submission. If they change after confirmation, refresh the skin and review it again.
+
+## ID 冲突 / Duplicate IDs
+
+新皮肤请使用未占用的 ID。投稿前会检查目录与同 ID 的待审投稿。更新已有作品应保留作者身份并提高版本。仓库管理员需部署审核工作流并将审核设为受保护分支的必需检查，要求合并前同步目标分支，才能强制拦截冲突。
+
+Choose a unique ID. Updates must retain ownership and increase the version. To enforce this on GitHub, deploy the review workflow and require its check and an up-to-date branch before merging.

@@ -1495,7 +1495,7 @@ check('display, behavior, placement and notifications have separate groups',
   findAll(settingsTree, n => n.props?.className === 'dp-group').length === 4)
 const settingToggle = name => toggles.find(n => n.props['data-setting'] === name)
 for (const key of ['passThrough', 'snapToSurface', 'notifyOnComplete', 'notifyWhenFocused', 'autonomous', 'nap', 'pointerReaction', 'decorations', 'basicMode', 'chatter', 'physicsMotion']) {
-  check(key + ' default', settingToggle(key)?.props.checked === (!['basicMode', 'chatter'].includes(key)))
+  check(key + ' default', settingToggle(key)?.props.checked === (!['basicMode', 'chatter','notifyWhenFocused'].includes(key)))
 }
 const motionSelect = () => findAll(Settings.render({}),n=>n.props?.['data-setting']==='motionStyle')[0]
 const changeMotion = value => motionSelect().props.onChange({target:{value}})
@@ -1833,6 +1833,7 @@ console.log('optional skin download')
   action('tab-installed').props.onClick()
   await tick()
   action('preview-toggle').props.onClick()
+  check('action editor has no second skin selector',!action('preview-skin'))
   const options = findAll(action('preview-pose'), n => n.type === 'option')
   check('preview lists every action', options.length === 19)
   action('preview-pose').props.onChange({target:{value:'petted'}})
@@ -2255,10 +2256,13 @@ console.log('extended pet actions')
   send('tool/result', { message: { source: { callId: 'cmd' } } })
   expect('executing', 'short command interrupts a finished query immediately')
   row.running = false
+  local.storage.set('dsh-desk-pet.chats.v2',JSON.stringify([['whale',{id:'a',workspaceId:'pets'}]]))
+  send('assistant/message',{message:{content:[{type:'reasoning',text:'private'},{type:'text',text:'**Thanks for asking!**'}]}})
   send('turn/end', { reason: { kind: 'completed' } })
   expect('celebrating', 'only a live completion triggers celebration')
   const doneLine = speech()
-  check('live completion speaks', !!doneLine)
+  check('pet bubble quotes this turn only, without reasoning or canned replies',doneLine==='Thanks for asking!',doneLine)
+  local.storage.delete('dsh-desk-pet.chats.v2')
   advance(3000)
   expect('idle-calm', 'celebration ends after three seconds')
   send('turn/end', { reason: { kind: 'error' } })
@@ -2377,7 +2381,7 @@ console.log('dedicated pet chats')
     return {
       find, enter:()=>find(p=>p['data-action']==='pet-chat').props.onClick(),
       select:id=>find(p=>p['data-skin']===id && p.className==='dp-card').props.onClick(),
-      here:()=>find(p=>p['data-action']==='pet-chat').props.disabled,
+      here:()=>find(p=>p['data-action']==='pet-chat').props['aria-current'],
       switchTab:sessionId=>probe.render({sessionId})
     }
   }
@@ -2391,6 +2395,7 @@ console.log('dedicated pet chats')
     requests.length===1 && Object.keys(requests[0]).length===1 && requests[0].workspaceId==='pets' && opens.join()==='pet-1')
   view.switchTab('pet-1')
   check('pet chat recognizes its own active conversation',view.here())
+  check('right-click chat remains actionable in its current session',!view.find(p=>p['data-action']==='pet-chat').props.disabled)
   view.select('slime')
   check('changing appearance alone never creates a chat',!view.here() && requests.length===1)
   await view.enter()
@@ -2555,6 +2560,10 @@ console.log('dedicated pet chats')
     afterReset.favorites.includes('whale') && afterReset.size===160)
   check('reset keeps chat bindings and other pets',local.storage.get('dsh-desk-pet.chats.v2')===savedLinks &&
     otherRole && local.storage.get('dsh-desk-pet.role.slime')===otherRole)
+  updated.switchTab('pet-1')
+  sessions.summary.byId['pet-1'].archived=true
+  await updated.enter()
+  check('deleted active chat can immediately open a replacement',opens.at(-1)!=='pet-1' && requests.length===previousCount+2)
   restored.select('slime')
   const totalCreated=requests.length
   workspaces.create=async()=>{throw Error('no project')}
@@ -2671,10 +2680,11 @@ console.log('completion notifications')
           status: 200,
           json: () =>
             Promise.resolve({
-              seq: 6,
+              seq: 7,
               events: [
+                ...(pollStep===2?[{seq:6,kind:'completed',sessionId:'viewed',summary:'current session'}]:[]),
                 {
-                  seq: 6,
+                  seq: 7,
                   kind: 'completed',
                   sessionId: 'sess-notify-1',
                   summary: '### 完成结论\n\n```js\nconsole.log(1)\n```\n- 已修复通知并验证通过。',
@@ -2707,7 +2717,13 @@ console.log('completion notifications')
     check('initial notify poll establishes cursor without firing stale toasts',
       createdToasts.length === 0 && typeof pollFn === 'function', String(createdToasts.length))
 
-    // Second poll receives the new turn completion event.
+    const activeView=prepare(regs.find(r=>r.meta.id==='pet.session-probe').component)
+    localSessions.summary.byId.viewed={id:'viewed',title:'Viewing',running:false}
+    activeView.render({sessionId:'viewed'})
+    local.document.hidden=false
+    local.document.visibilityState='visible'
+    local.document.hasFocus=()=>true
+    // Second poll receives a foreground and a background turn together.
     pollFn()
     await new Promise((r) => setTimeout(r, 0))
     check('completion event fires a system notification with session title and cleaned summary',
@@ -2717,6 +2733,9 @@ console.log('completion notifications')
       createdToasts[0].opts.body.indexOf('console.log') === -1,
       createdToasts[0] ? JSON.stringify({ t: createdToasts[0].title, b: createdToasts[0].opts.body }) : 'none')
 
+    check('foreground chat stays silent while other chats still notify',createdToasts.length===1 && createdToasts[0].title==='桌宠开发会话')
+    local.document.hidden=true
+    local.document.hasFocus=()=>false
     // Clicking the notification jumps to the session and calls /reveal.
     createdToasts[0].onclick()
     await new Promise((r) => setTimeout(r, 0))

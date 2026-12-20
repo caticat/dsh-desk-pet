@@ -1,3 +1,4 @@
+import { PetModels } from './pet-models.js'
 import { routeBase, skinMeta } from './skins.js'
 import { React, h, services } from './runtime.js'
 import { store, useSnapshot, writeSettings } from './state.js'
@@ -81,21 +82,29 @@ function forgetChat(skin) {
   if (links.delete(skin)) save(links)
 }
 
+export function boundPet(sessionId) {
+  if (!sessionId) return null
+  for (const [skin,chat] of readLinks()) if(chat.id===sessionId) return skin
+  return null
+}
+
 async function petProject(projects,skin) {
   try {
     const res = await window.fetch(routeBase()+'/pet-project', {
       method:'POST', headers:{'x-dsh-desk-pet':'project','x-pet-skin':skin}
     })
-    if (res.ok) {
-      const {path,history=[]} = await res.json()
-      if (typeof path === 'string' && path) {
-        // DSH resolves an existing project by its canonical path, not by display name.
-        const project = await projects.create({path})
-        if (project?.workspaceId && Array.isArray(project.sessionIds) && Array.isArray(history)) return {...project,history}
-      }
-    }
-  } catch { /* Report a localized error without exposing host paths. */ }
-  throw Error('chat.project')
+    if (res.status===404 || res.status===405 || res.headers?.get?.('content-type')?.includes('text/html')) throw Error('chat.host')
+    if (res.status===403) throw Error('chat.denied')
+    if (!res.ok) throw Error((await res.json()).error==='directory'?'chat.directory':'chat.registry')
+    const {path,history=[],archived=[]} = await res.json()
+    if (typeof path!=='string'||!path) throw Error('chat.host')
+    const project=await projects.create({path})
+    if (!project?.workspaceId || !Array.isArray(project.sessionIds) || !Array.isArray(history)) throw Error('chat.registry')
+    return {...project,sessionIds:project.sessionIds.filter(id=>!archived.includes(id)),history}
+  } catch (error) {
+    if (['chat.host','chat.denied','chat.directory','chat.registry'].includes(error.message)) throw error
+    throw Error('chat.project')
+  }
 }
 
 function chatTitle(skin) {
@@ -123,14 +132,15 @@ function readRole(skin,t) {
   return preset(skin,t)
 }
 
-async function syncRole(skin,chat,role) {
+async function syncRole(skin,chat,role,open) {
   try {
     const response = await window.fetch(routeBase()+'/pet-role',{
       method:'POST',headers:{'content-type':'application/json','x-dsh-desk-pet':'role'},
-      body:JSON.stringify({skin,sessionId:chat.id,workspaceId:chat.workspaceId,
+      body:JSON.stringify({skin,open,sessionId:chat.id,workspaceId:chat.workspaceId,
         role:{name:role.name,address:role.address,prompt:role.prompt}})
     })
-    if (response.ok && (await response.json()).ok) return
+    const result=response.ok && await response.json()
+    if (result?.ok) return result
   } catch { /* Never include persona text in an error. */ }
   throw Error('role.error')
 }
@@ -147,10 +157,11 @@ function markSync(skin,id,failed) {
   save(links)
 }
 
-async function syncLinked(skin,chat,role) {
+async function syncLinked(skin,chat,role,open=false) {
   try {
-    await syncRole(skin,chat,role)
+    const result=await syncRole(skin,chat,role,open)
     markSync(skin,chat.id,false)
+    return result
   } catch (error) {
     markSync(skin,chat.id,true)
     throw error
@@ -211,7 +222,7 @@ function Persona({skin,t,manage,link}) {
   const changed=author && draft.approved && !approved
   const badge=invalid?'role.required':status==='role.dirty' || status==='role.saveFailed'?'role.dirty':
     status==='role.syncFailed'?'role.pending':''
-  return h('details',{className:'dp-lines dp-persona',onKeyDown:event=>{
+  return h('details',{className:'dp-lines dp-persona',name:'dp-installed',onKeyDown:event=>{
     if (event.key==='Enter' && (event.ctrlKey || event.metaKey) && !event.isComposing &&
         event.target?.hasAttribute('data-role-field')) {
       event.preventDefault()
@@ -240,7 +251,7 @@ function Persona({skin,t,manage,link}) {
       h('button',{type:'button','data-action':'save-role',disabled:busy || invalid,
         'aria-keyshortcuts':'Control+Enter Meta+Enter',title:t('role.shortcut'),onClick:()=>saveRole(draft)},t(status==='role.syncFailed'?'role.retry':'role.save')),
       h('button',{type:'button','data-action':'reset-role',disabled:busy,
-        onClick:()=>saveRole(approved ? {...defaults,prompt:author,approved:author} : defaults)},t('role.reset')),
+        onClick:()=>saveRole(approved ? {...defaults,prompt:author,approved:author} : defaults)},t(approved?'role.restoreAuthor':'role.reset')),
       (undo || drafts.has(skin)) && h('button',{type:'button','data-action':'undo-role',disabled:busy,onClick:()=>{
         if (drafts.has(skin)) { drafts.delete(skin);setDraft(readRole(skin,t));setStatus('') }
         else return saveRole(undo,true)
@@ -264,16 +275,17 @@ async function openChat(skin, token, origin,mode,target) {
   const {workspaceId,sessionIds,history} = await petProject(projects,skin)
   if (!active()) return false
   const rows = snapshot()
+  const usable=id=>Object.hasOwn(rows,id) && rows[id] && !rows[id].archived && !rows[id].deleted && !rows[id].unavailable
   let links = readLinks()
   let chat = links.get(skin)
   const shared = id => [...links].some(([other,value])=>other!==skin && value.id===id)
   if (mode==='new' || chat?.detached) chat=null
   if (mode==='attach' || (mode==='resume' && !links.get(skin)?.detached &&
-      (!chat || !sessionIds.includes(chat.id) || shared(chat.id)))) {
-    const id=mode==='attach' ? target : history.find(id=>sessionIds.includes(id) && !shared(id))
+      (!chat || shared(chat.id)))) {
+    const id=mode==='attach' ? target : history.find(id=>sessionIds.includes(id) && usable(id) && !shared(id))
     if (mode==='attach' && (!history.includes(id) || !sessionIds.includes(id) || shared(id))) throw Error('chat.missing')
     if (id) {
-      if (!Object.hasOwn(rows,id)) throw Error('chat.loading')
+      if (!usable(id)) throw Error('chat.missing')
       let keepHost=true
       try { keepHost=!window.localStorage.getItem(roleKey(skin)) } catch {}
       chat={id,workspaceId,keepHost}
@@ -281,11 +293,11 @@ async function openChat(skin, token, origin,mode,target) {
       save(links)
     }
   }
-  if (chat && sessionIds.includes(chat.id) && !Object.hasOwn(rows,chat.id)) throw Error('chat.loading')
   if (!chat || chat.workspaceId!==workspaceId || !sessionIds.includes(chat.id) ||
-      shared(chat.id) || !Object.hasOwn(rows,chat.id)) {
+      shared(chat.id) || !usable(chat.id)) {
     const existing = new Set([...Object.keys(rows),...sessionIds])
     if (store.get().sessionId) existing.add(store.get().sessionId)
+    if (chat?.id) existing.add(chat.id)
     const id = await sessions.create({workspaceId})
     if (!bound()) return false
     links = readLinks()
@@ -310,9 +322,10 @@ async function openChat(skin, token, origin,mode,target) {
     save(current)
   }
   if (!active()) return false
-  if (!chat.keepHost) await syncLinked(skin,chat,readRole(skin,services.t))
+  const sync=!chat.keepHost && await syncLinked(skin,chat,readRole(skin,services.t),true)
   if (!active()) return false
-  if (store.get().sessionId!==chat.id) await workspace.openSession(chat.id)
+  await workspace.openSession(chat.id)
+  if(sync?.modelUnavailable) throw Error('chat.modelUnavailable')
   return true
 }
 
@@ -325,7 +338,8 @@ export function PetChat({skin,t,close,resetVersion=0}) {
   const links = readLinks()
   const link = links.get(skin)
   const other = snapshot.sessionId && [...links].some(([owner,chat])=>owner!==skin && chat.id===snapshot.sessionId)
-  const here = !other && snapshot.sessionId && link?.id===snapshot.sessionId && !link?.needsTitle
+  const row=link?.id && services.sessions?.list?.getSnapshot?.()?.byId?.[link.id]
+  const here = !other && row && !row.archived && !row.deleted && !row.unavailable && link.id===snapshot.sessionId && !link.needsTitle
 
   async function enter(mode='resume',target) {
     if (pending.has(skin) || store.get().settings.skin!==skin) return
@@ -347,7 +361,7 @@ export function PetChat({skin,t,close,resetVersion=0}) {
           const project=await petProject(services.projects,skin)
           const list=services.sessions?.list?.getSnapshot?.()
           const rows=list?.byId
-          const options=project.history.filter(id=>project.sessionIds.includes(id))
+          const options=project.history.filter(id=>project.sessionIds.includes(id) && rows?.[id] && !rows[id].archived && !rows[id].deleted)
           if (!rows || (list.phase && list.phase!=='ready') || options.some(id=>!rows[id])) throw Error('chat.loading')
           const titles=options.map(id=>rows[id].title || rows[id].displayTitle || id)
           setChoice(options[0] || '')
@@ -362,7 +376,7 @@ export function PetChat({skin,t,close,resetVersion=0}) {
         }
       })
     } catch (err) {
-      setError(['chat.unavailable','chat.loading','chat.project','chat.title','chat.missing','role.error'].includes(err?.message) ? err.message : 'chat.failed')
+      setError(['chat.modelUnavailable','chat.host','chat.directory','chat.registry','chat.denied','chat.unavailable','chat.loading','chat.project','chat.title','chat.missing','role.error'].includes(err?.message) ? err.message : 'chat.failed')
     } finally {
       if (pending.get(skin)===token) pending.delete(skin)
       setBusy(false)
@@ -383,8 +397,9 @@ export function PetChat({skin,t,close,resetVersion=0}) {
     link?.keepHost ? 'chat.restored' : here ? 'chat.activeHint' : link?.id ? 'chat.resumeHint' : 'chat.hint'
   return h('div',{className:'dp-chat-area'},
     h('div', {className:'dp-chat'},
-      h('button',{type:'button','data-action':'pet-chat',disabled:!!here || busy,onClick:()=>enter(),title:t(hint)},t(label)),
+      h('button',{type:'button','data-action':'pet-chat',disabled:busy,'aria-current':!!here,onClick:()=>enter(),title:t(hint)},t(label)),
       (!close || error || other || volatileLinks || link?.needsSync) && h('span',{className:'dp-note',role:'status'},
         t(error || hint))),
-    !close && h(Persona,{key:'role-'+skin+'-'+resetVersion,skin,t,manage,link}))
+    !close && h(Persona,{key:'role-'+skin+'-'+resetVersion,skin,t,manage,link}),
+    !close && h(PetModels,{key:JSON.stringify([skin,link?.id,resetVersion]),skin,t,sessionId:link?.id,serialized}))
 }

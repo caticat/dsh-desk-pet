@@ -72,8 +72,17 @@ try {
   // Test the actual HTTP handler and DSH prompt hook with isolated workspace membership.
   const petProject={id:'pets',path:directory,sessionIds:['whale-chat','slime-chat','ordinary']}
   const hooks = new Map()
+  const selection={provider:'work',model:'flash',reasoningEffort:'max'}
+  const choices=new Map()
+  const services={
+    agentDefaultModel:{currentSelection:()=>selection,saveSelection:()=>assert.fail('global default must stay unchanged')},
+    llm:{listProviders:()=>[{id:'work',privateKey:'hidden'}],listModels:()=>[{id:'flash',secret:'hidden'}],
+      isModelInCatalog:(p,m)=>p==='work' && m==='flash',resolveCallConfig:async()=>({}),
+      resolveModelInfo:()=>({reasoning:{efforts:[{id:'low'},{id:'max'}],defaultEffort:'low'}})},
+    agents:{get:id=>({id,model:{current:()=>choices.get(id)||selection,select:next=>choices.set(id,next)}})}
+  }
   const ctx={
-    get:name=>name==='workspaceRegistry'?{resolveByPath:p=>p===directory?petProject:null,get:key=>key==='pets'?petProject:null}:null,
+    get:name=>name==='workspaceRegistry'?{resolveByPath:p=>p===directory?petProject:null,get:key=>key==='pets'?petProject:null}:services[name],
     webServer:{register(){}},on(name,fn){hooks.set(name,fn);return ()=>hooks.delete(name)}
   }
   apply(ctx)
@@ -115,6 +124,27 @@ try {
   assert.deepEqual(history,{path:directory,history:['whale-chat']})
   petProject.sessionIds.push('older-chat')
   await bind('older-chat','whale','Prior address')
+  assert.match((await assemble('whale-chat')).text,/Prior address/)
+  await bind('whale-chat','whale','New address')
+  assert.match((await assemble('older-chat')).text,/New address/)
+  async function model(op,choice,expected=200){
+    const req=Readable.from([Buffer.from(JSON.stringify({op,choice,skin:'whale',sessionId:'whale-chat'}))])
+    Object.assign(req,{url:'/dsh-desk-pet/pet-models',method:'POST',headers:{'x-dsh-desk-pet':'models'}})
+    let result
+    await handleDeskPetRequest(req,{writeHead(n){assert.equal(n,expected)},end(bytes){result=JSON.parse(bytes)}},ctx)
+    return result
+  }
+  const models=await model('list')
+  assert.deepEqual(models.defaults,selection)
+  assert.equal(JSON.stringify(models).includes('hidden'),false)
+  assert.deepEqual((await model('efforts',selection)).efforts,['low','max'])
+  await model('save',{...selection,reasoningEffort:'bad'},400)
+  assert.equal(choices.size,0)
+  const low={...selection,reasoningEffort:'low'}
+  assert.deepEqual((await model('save',low)).current,low)
+  assert.deepEqual(choices.get('older-chat'),low)
+  assert.equal(choices.has('slime-chat'),false)
+  assert.equal(selection.reasoningEffort,'max')
   async function resetPersona(extra={},expected=200) {
     const req=Readable.from([Buffer.from(JSON.stringify({skin:'whale',role:{name:'Whale',address:'',prompt:'Original preset'}}))])
     Object.assign(req,{url:'/dsh-desk-pet/pet-role/reset',method:'POST',headers:{'x-dsh-desk-pet':'reset-role',...extra}})
@@ -123,6 +153,7 @@ try {
   await resetPersona({'sec-fetch-site':'cross-site'},403)
   assert.match((await assemble('whale-chat')).text,/New address/)
   await resetPersona()
+  assert.deepEqual(choices.get('older-chat'),selection)
   for(const id of ['whale-chat','older-chat']) {
     const persona=(await assemble(id)).text
     assert.match(persona,/Original preset/)
@@ -134,7 +165,7 @@ try {
   assert.equal(await assemble('whale-chat'),undefined)
   console.log('Pet project, role persistence and model context isolation passed')
   const file = new File([image], 'original.png')
-  const draft = { id:'my-creation',persona:'## Public\nFriendly', speech:{zh:{hello:'你好'},en:{reading:'Page two!'}}, zh: '示例', en: 'Demo', personality: 'quiet', files: { 'idle-calm': file, reading: file } }
+  const draft = { id:'my-creation',effects:{reading:'heart'},persona:'## Public\nFriendly', speech:{zh:{hello:'你好'},en:{reading:'Page two!'}}, zh: '示例', en: 'Demo', personality: 'quiet', files: { 'idle-calm': file, reading: file } }
   const pack = await makeSkinPack({...draft,bindings:{waiting:'reading',executing:'reading',error:'thinking'}})
   const imported = (await call('/import', Buffer.from(await pack.arrayBuffer()), 'application/zip')).skin
   assert.deepEqual(imported.motion.bindings,{waiting:'reading',executing:'reading'})
@@ -143,6 +174,7 @@ try {
   await assert.rejects(makeSkinPack({...draft,persona:longPrompt}),/maker.manifestSize/)
   assert.equal(imported.name.zh, '示例')
   assert.equal(imported.motion.personality, 'quiet')
+  assert.equal(imported.motion.effects.reading,'heart')
   assert.equal(imported.poses.waiting.body, imported.poses['idle-calm'].body)
   assert.notEqual(imported.poses.reading.body, imported.poses.waiting.body)
   await assert.rejects(makeSkinPack({ ...draft, files: {} }), /maker.need/)

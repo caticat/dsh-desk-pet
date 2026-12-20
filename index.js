@@ -1,3 +1,4 @@
+import { petCatalog, validateChoice, currentModel, selectPetModel } from './pet-models.js'
 import { randomUUID } from 'node:crypto'
 import { metadata, submissionRoute } from './community.js'
 import { required, publicPersona, normalizeSpeech, normalizeMotion, spriteLayers } from './actions.js'
@@ -696,9 +697,11 @@ async function roleHistory(ctx, directory, skin) {
 }
 
 // Reset keeps the original session bindings and recovery order.
-async function clearRoles(skin,defaults) {
+async function clearRoles(ctx,skin,defaults) {
   if (!isValidSkinId(skin)) throw Error()
   if (defaults!==undefined && !['name','address','prompt'].every(k=>typeof defaults?.[k]==='string')) throw Error()
+  await setPetSelection(ctx,skin,null)
+  await fsp.rm(profileFile(skin),{force:true})
   const files = await fsp.readdir(ROLE_DIR).catch(err=>{if(err.code==='ENOENT')return [];throw err})
   for (const name of files) {
     if (!/^[a-f0-9]+[.]json$/.test(name)) continue
@@ -720,17 +723,69 @@ async function saveRole(ctx, data) {
   const previous = await readJsonFile(file)
   if (previous && previous.skin!==skin) throw Error()
   await fsp.mkdir(ROLE_DIR,{recursive:true,mode:0o700})
-  await writeRoleFile(file,{skin,workspaceId,savedAt:Date.now()},role)
+  await writeRoleFile(profileFile(skin),{skin,workspaceId},role)
+  await atomicPetFile(file,{skin,workspaceId,savedAt:Date.now()})
+  if (data.open) {
+    const choice=await readJsonFile(modelFile(skin))
+    if (choice) {
+      // A removed provider must not trap a user outside an existing conversation.
+      try { await selectPetModel(ctx,sessionId,await validateChoice(ctx,choice)) }
+      catch { return {modelUnavailable:true} }
+    }
+  }
 }
 
 async function writeRoleFile(file,binding,role) {
+  const {name,address,prompt}=role
+  return atomicPetFile(file,{...binding,name,address,prompt})
+}
+
+async function atomicPetFile(file,value) {
   const temp = file+'.'+randomUUID()+'.tmp'
   try {
-    const {name,address,prompt}=role
-    await fsp.writeFile(temp,JSON.stringify({...binding,name,address,prompt}),{flag:'wx',mode:0o600})
+    await fsp.writeFile(temp,JSON.stringify(value),{flag:'wx',mode:0o600})
     await fsp.rename(temp,file)
   } finally {
     await fsp.unlink(temp).catch(()=>{})
+  }
+}
+
+const profileFile=skin=>path.join(ROLE_DIR,'persona-'+skin+'.json')
+const modelFile=skin=>path.join(ROLE_DIR,'model-'+skin+'.json')
+
+async function linkedSession(ctx,skin,id) {
+  const file=roleFile(id)
+  if (!file) return false
+  const binding=await readJsonFile(file)
+  if (!binding || binding.skin!==skin) return false
+  const project=ctx.get('workspaceRegistry')?.get(binding.workspaceId)
+  return !!project?.sessionIds.includes(id) && !ctx.get('workspaceRegistry').archivedSessionIds?.includes(id) && project.path===await fsp.realpath(PET_PROJECT)
+}
+
+async function setPetSelection(ctx,skin,choice) {
+  const file=modelFile(skin)
+  if (!choice && !await readJsonFile(file)) return
+  const selected=choice ? await validateChoice(ctx,choice) : null
+  await fsp.mkdir(ROLE_DIR,{recursive:true,mode:0o700})
+  const ids=[]
+  for (const name of await fsp.readdir(ROLE_DIR)) {
+    if (!/^[0-9a-f]+[.]json$/.test(name)) continue
+    const id=Buffer.from(name.slice(0,-5),'hex').toString()
+    if (await linkedSession(ctx,skin,id)) ids.push(id)
+  }
+  const changes=[]
+  try {
+    for (const id of ids) {
+      const before=await selectPetModel(ctx,id,selected)
+      changes.push({id,before})
+    }
+    if (selected) await atomicPetFile(file,selected)
+    else await fsp.rm(file,{force:true})
+  } catch (error) {
+    for (const {id,before} of changes.reverse()) {
+      try { await selectPetModel(ctx,id,before) } catch { /* Report failure even if rollback is unavailable. */ }
+    }
+    throw error
   }
 }
 
@@ -741,8 +796,11 @@ function registerPetRoles(ctx) {
     const id = sessionIdOf(session)
     const file = roleFile(id)
     if (!file || !shouldNotifySession(session) || !Array.isArray(assembly.contexts)) return assembly
-    const role = await readJsonFile(file)
-    if (!role) return assembly
+    const binding=await readJsonFile(file)
+    if (!isValidSkinId(binding?.skin)) return assembly
+    const profile=await readJsonFile(profileFile(binding.skin))
+    const role=profile?.workspaceId===binding.workspaceId ? profile : binding
+    if (typeof role.prompt!=='string') return assembly
     const project = ctx.get('workspaceRegistry')?.get(role.workspaceId)
     if (!project?.sessionIds.includes(id)) return assembly
     const text = [
@@ -777,6 +835,27 @@ export async function handleDeskPetRequest(req, res, ctx) {
     return
   }
 
+  if (rest==='pet-models' && method==='POST') {
+    if (req.headers?.['x-dsh-desk-pet']!=='models' || req.headers?.['sec-fetch-site']==='cross-site') {
+      sendJson(res,403,{error:'forbidden'})
+      return
+    }
+    try {
+      const {skin,op,choice,sessionId}=JSON.parse((await readLimited(req,8192)).toString('utf8'))
+      if (!isValidSkinId(skin)) throw Error()
+      if (op==='save') {
+        if (choice!==null && !choice) throw Error()
+        await setPetSelection(ctx,skin,choice)
+      } else if (op==='efforts' && choice) {
+        sendJson(res,200,await petCatalog(ctx,choice))
+        return
+      } else if (op!=='list') throw Error()
+      const current=sessionId && await linkedSession(ctx,skin,sessionId) ? currentModel(ctx,sessionId) : null
+      sendJson(res,200,{...await petCatalog(ctx),current,selected:await readJsonFile(modelFile(skin))})
+    } catch { sendJson(res,400,{error:'Model unavailable'}) }
+    return
+  }
+
   if (rest === 'pet-role/reset' && method === 'POST') {
     if (req.headers?.['x-dsh-desk-pet']!=='reset-role' || req.headers?.['sec-fetch-site']==='cross-site') {
       sendJson(res,403,{error:'forbidden'})
@@ -785,7 +864,7 @@ export async function handleDeskPetRequest(req, res, ctx) {
     try {
       const {skin,role}=JSON.parse((await readLimited(req,65536)).toString('utf8'))
       if (!role || role.address!=='' || !role.name?.trim()) throw Error()
-      await clearRoles(skin,role)
+      await clearRoles(ctx,skin,role)
       sendJson(res,200,{ok:true})
     } catch {
       sendJson(res,400,{error:'Could not reset pet persona'})
@@ -799,8 +878,8 @@ export async function handleDeskPetRequest(req, res, ctx) {
       return
     }
     try {
-      await saveRole(ctx,JSON.parse((await readLimited(req, MAX_SKIN_BYTES)).toString('utf8')))
-      sendJson(res,200,{ok:true})
+      const result=await saveRole(ctx,JSON.parse((await readLimited(req, MAX_SKIN_BYTES)).toString('utf8')))
+      sendJson(res,200,{ok:true,...result})
     } catch {
       sendJson(res,400,{error:'Invalid pet role or workspace'})
     }
@@ -813,16 +892,19 @@ export async function handleDeskPetRequest(req, res, ctx) {
       sendJson(res, 403, { error: 'forbidden' })
       return
     }
+    let directory
     try {
       for (const dir of [path.dirname(PET_PROJECT),PET_PROJECT]) {
         try { await fsp.mkdir(dir, {mode:0o700}) } catch (err) { if (err.code !== 'EEXIST') throw err }
         if (!(await fsp.lstat(dir)).isDirectory()) throw Error('Invalid project directory')
       }
-      const directory=await fsp.realpath(PET_PROJECT)
+      directory=await fsp.realpath(PET_PROJECT)
       const history=await roleHistory(ctx,directory,req.headers['x-pet-skin'])
-      sendJson(res, 200, { path:directory, history })
+      const removed=ctx?.get?.('workspaceRegistry')?.archivedSessionIds || []
+      const archived=history.filter(id=>removed.includes(id))
+      sendJson(res, 200, { path:directory, history,...(archived.length ? {archived} : {}) })
     } catch {
-      sendJson(res, 500, { error:'Pet project unavailable' })
+      sendJson(res, 500, { error:directory?'registry':'directory' })
     }
     return
   }
@@ -956,7 +1038,7 @@ export async function handleDeskPetRequest(req, res, ctx) {
     }
     changing.add(id)
     try {
-      if (req.headers?.['x-dsh-desk-pet']==='clear-settings' && req.headers?.['sec-fetch-site']!=='cross-site') await clearRoles(id)
+      if (req.headers?.['x-dsh-desk-pet']==='clear-settings' && req.headers?.['sec-fetch-site']!=='cross-site') await clearRoles(ctx,id)
       await fsp.rm(target, { recursive: true, force: true })
       await fsp.rm(backupDir(id), {recursive:true,force:true})
     } finally { changing.delete(id) }
