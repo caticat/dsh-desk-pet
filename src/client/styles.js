@@ -13,7 +13,7 @@ export var CSS = [
   '[data-pet-animated="false"] *{animation:none!important;transition:none!important}',
   '@keyframes dsh-strip{from{transform:translateX(0)}to{transform:translateX(-100%)}}',
   '@media (prefers-reduced-motion: reduce){.dsh-desk-pet__strip img{animation:none!important}}',
-  '@media (prefers-reduced-motion: no-preference){[data-pet-attentive="true"] .dsh-desk-pet__float{rotate:var(--pet-lean,0deg);transition:rotate .24s ease-out}}',
+  '@media (prefers-reduced-motion: no-preference){[data-pet-attentive="true"] .dsh-desk-pet__float{rotate:calc(var(--pet-lean,0deg) * var(--pet-sway,1));transition:rotate .24s ease-out}}',
   '.dsh-desk-pet__float{animation:dsh-desk-pet-float 4.6s ease-in-out infinite}',
   '@media (prefers-reduced-motion:no-preference){[data-pet-skin-kind="slime"][data-pet-pose="petted"] .dsh-desk-pet__blob{animation:dsh-jelly-jump .65s ease-out 2}}',
   '@keyframes dsh-jelly-jump{0%,100%{transform:translateY(0)}14%{transform:scale(1.12,.86)}40%{transform:translateY(-13%) scale(.94,1.06)}74%{transform:scale(1.08,.9)}}',
@@ -31,9 +31,9 @@ export var CSS = [
   '[data-pet-skin-kind="layers"] .dsh-desk-pet__float{animation:none}',
   '[data-pet-skin-kind="layers"] .dsh-desk-pet__sprite-box{transform-origin:50% 86%}',
   '[data-pet-skin-kind="layers"][data-pet-pose="idle-calm"] .dsh-desk-pet__sprite-box{animation:dsh-whale-calm 3.4s ease-in-out infinite}',
-  '@keyframes dsh-whale-calm{0%,100%{transform:translateY(0) scale(1,1) rotate(0deg)}25%{transform:translateY(.5px) scale(1.03,0.97) rotate(-1.6deg)}50%{transform:translateY(-2.5px) scale(.985,1.02) rotate(1.6deg)}75%{transform:translateY(.5px) scale(1.025,0.975) rotate(-.8deg)}}',
+  '@keyframes dsh-whale-calm{0%,100%{transform:translateY(0) scale(1,1) rotate(calc(0deg * var(--pet-sway,1)))}25%{transform:translateY(.5px) scale(1.03,0.97) rotate(calc(-1.6deg * var(--pet-sway,1)))}50%{transform:translateY(-2.5px) scale(.985,1.02) rotate(calc(1.6deg * var(--pet-sway,1)))}75%{transform:translateY(.5px) scale(1.025,0.975) rotate(calc(-.8deg * var(--pet-sway,1)))}}',
   '[data-pet-skin-kind="layers"][data-pet-pose="idle-full"] .dsh-desk-pet__sprite-box{animation:dsh-whale-full 2.2s ease-in-out infinite}',
-  '@keyframes dsh-whale-full{0%,100%{transform:translateY(0) scale(1,1) rotate(0deg)}22%{transform:translateY(1px) scale(1.05,0.94) rotate(-2.2deg)}48%{transform:translateY(-3.5px) scale(.97,1.04) rotate(2.2deg)}74%{transform:translateY(.5px) scale(1.03,0.97) rotate(-1deg)}}',
+  '@keyframes dsh-whale-full{0%,100%{transform:translateY(0) scale(1,1) rotate(calc(0deg * var(--pet-sway,1)))}22%{transform:translateY(1px) scale(1.05,0.94) rotate(calc(-2.2deg * var(--pet-sway,1)))}48%{transform:translateY(-3.5px) scale(.97,1.04) rotate(calc(2.2deg * var(--pet-sway,1)))}74%{transform:translateY(.5px) scale(1.03,0.97) rotate(calc(-1deg * var(--pet-sway,1)))}}',
   '[data-pet-skin-kind="layers"][data-pet-pose="idle-anxious"] .dsh-desk-pet__sprite-box{animation:dsh-whale-anxious 1.15s ease-in-out infinite}',
   '@keyframes dsh-whale-anxious{0%,100%{transform:translate(0,0) scale(1,1)}25%{transform:translate(-1.2px,.5px) scale(1.04,0.96)}50%{transform:translate(1.2px,-1px) scale(.98,1.03)}75%{transform:translate(-.9px,.5px) scale(1.03,0.97)}}',
   '[data-pet-skin-kind="layers"][data-pet-pose="idle-critical"] .dsh-desk-pet__sprite-box{animation:dsh-whale-critical 1.5s ease-in-out infinite}',
@@ -41,7 +41,7 @@ export var CSS = [
   '[data-pet-skin-kind="layers"][data-pet-pose="thinking"] .dsh-desk-pet__sprite-box{animation:dsh-whale-think 2.8s ease-in-out infinite}',
   '[data-pet-skin-kind="layers"][data-pet-pose="thinking"][data-pet="anxious"] .dsh-desk-pet__sprite-box{animation-duration:1.8s}',
   '[data-pet-skin-kind="layers"][data-pet-pose="thinking"][data-pet="critical"] .dsh-desk-pet__sprite-box{animation-duration:1.3s}',
-  '@keyframes dsh-whale-think{0%,100%{transform:translateY(0) rotate(0deg) scale(1,1)}35%{transform:translateY(-2px) rotate(-3deg) scale(.99,1.015)}70%{transform:translateY(.5px) rotate(2deg) scale(1.02,0.98)}}',
+  '@keyframes dsh-whale-think{0%,100%{transform:translateY(0) rotate(calc(0deg * var(--pet-sway,1))) scale(1,1)}35%{transform:translateY(-2px) rotate(calc(-3deg * var(--pet-sway,1))) scale(.99,1.015)}70%{transform:translateY(.5px) rotate(calc(2deg * var(--pet-sway,1))) scale(1.02,0.98)}}',
   '[data-pet-skin-kind="layers"][data-pet-pose="waiting"] .dsh-desk-pet__sprite-box{animation:dsh-whale-wait 2.0s ease-in-out infinite}',
   '@keyframes dsh-whale-wait{0%,100%{transform:translateY(0) scale(1,1)}30%{transform:translateY(-3.5px) scale(.975,1.03)}55%{transform:translateY(.8px) scale(1.035,0.965)}80%{transform:translateY(-1.5px) scale(.99,1.015)}}',
   '[data-pet-skin-kind="layers"][data-pet-pose="working-calm"] .dsh-desk-pet__sprite-box{animation:dsh-whale-work 0.72s ease-in-out infinite}',
@@ -110,9 +110,9 @@ export var CSS = [
     [data-pet-motion="gentle"][data-pet-animated="true"][data-pet-pose="waiting"] .dsh-desk-pet__sprite-box{animation:dsh-ask calc(4s / var(--pet-tempo,1)) ease-in-out infinite}
     [data-pet-motion="gentle"][data-pet-animated="true"][data-pet-pose="celebrating"] .dsh-desk-pet__sprite-box{animation:dsh-yay .85s ease-in-out}
     [data-pet-motion="gentle"][data-pet-animated="true"][data-pet-pose="petted"] .dsh-desk-pet__sprite-box{animation:dsh-pat .85s ease-in-out}
-    @keyframes dsh-rest{50%{transform:scale(1.004,.992) rotate(.65deg)}}
+    @keyframes dsh-rest{50%{transform:scale(1.004,.992) rotate(calc(.65deg * var(--pet-sway,1)))}}
     @keyframes dsh-typing{40%{transform:translateY(1px) scale(1.006,.988) rotate(-.45deg)}}
-    @keyframes dsh-ask{70%,100%{transform:none}84%,90%{transform:translateY(-2px) rotate(2deg)}}
+    @keyframes dsh-ask{70%,100%{transform:none}84%,90%{transform:translateY(-2px) rotate(calc(2deg * var(--pet-sway,1)))}}
     @keyframes dsh-yay{15%{transform:scale(1.024,.96)}42%{transform:translateY(-7px) rotate(-2deg)}74%{transform:scale(1.015,.975)}}
     @keyframes dsh-pat{22%{transform:scale(1.025,.95) rotate(1.5deg)}57%{transform:translateY(-2px) rotate(-2deg)}80%{transform:rotate(.6deg)}}
   }

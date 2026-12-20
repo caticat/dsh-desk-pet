@@ -1,5 +1,5 @@
 import { completedTurn, clipSummary } from './notifications.js'
-import { boundPet } from './pet-chat.js'
+import { boundPet, sessionOwner } from './pet-chat.js'
 import { outcomes } from '../../actions.js'
 import { toolPose, priorityPose } from './policy.js'
 import { React, h, services } from './runtime.js'
@@ -204,7 +204,7 @@ function readActivity(sessionId, running, tracker) {
 
 // Only appended events can trigger a one-shot reaction. History loads,
 // scrolling back and switching conversations must never replay them.
-function reactToAppend(sessionId, source) {
+function reactToAppend(sessionId, source, membership) {
   var change = source.getSnapshot().change
   if (!change || change.kind !== 'append') return
   for (var item of change.entries) {
@@ -221,11 +221,17 @@ function reactToAppend(sessionId, source) {
       var pose = Object.hasOwn(outcomes, reason) ? outcomes[reason] : null
       const reaction=pose && cueFor(pose,sessionId)
       if (pose==='celebrating' && store.get().settings.chatter) {
-        const owner=boundPet(sessionId)
-        if (owner) {
+        const owner=boundPet(sessionId) || membership?.owner
+        if (owner || membership?.pending) {
           const turn=completedTurn(sessionId,source)
-          reaction.reply=owner===store.get().settings.skin && turn?.kind==='completed' &&
+          const skin=store.get().settings.skin
+          const excerpt=turn?.kind==='completed' &&
             (ev.data?.turn==null || turn.turn===ev.data.turn) ? clipSummary(turn.summary,42) : ''
+          reaction.reply=owner===skin ? excerpt : ''
+          if(!owner) membership.pending.then(id=>{
+            if(store.get().reaction!==reaction || store.get().settings.skin!==skin || store.get().sessionId!==sessionId)return
+            store.put({reaction:{...reaction,reply:id ? (id===skin ? excerpt : '') : undefined}})
+          })
         }
       }
       store.put({ toolCue: null, reaction })
@@ -310,9 +316,20 @@ export function SelectedSessionProbe(props) {
     var bindings = new Map()
     var frame = 0
 
+    const membership={}
+    function checkOwner() {
+      if(store.get().settings.chatter && !boundPet(sessionId) && !membership.checked){
+        membership.checked=true
+        membership.pending=sessionOwner(sessionId).then(owner=>{
+          membership.owner=owner
+          membership.pending=null
+          return owner
+        })
+      }
+    }
     function publish() {
-      if (disposed) return
-      if (activeProbe !== entry) return
+      if (disposed || activeProbe !== entry) return
+      checkOwner()
       var percent = readOccupancy(sessionId)
       var running = readRunning(sessionId)
       var activity = readActivity(sessionId, running, tracker)
@@ -404,7 +421,8 @@ export function SelectedSessionProbe(props) {
       var es = sessionEvents(sessionId)
       watch('events', es, function () {
         if (disposed || activeProbe !== entry) return
-        reactToAppend(sessionId, es)
+        checkOwner()
+        reactToAppend(sessionId, es, membership)
         publish()
       })
     }

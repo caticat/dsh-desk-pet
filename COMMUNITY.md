@@ -31,6 +31,6 @@ The plugin checks the public prompt, installed revision and file contents before
 
 ## ID 冲突 / Duplicate IDs
 
-新皮肤请使用未占用的 ID。投稿前会检查目录与同 ID 的待审投稿。更新已有作品应保留作者身份并提高版本。仓库管理员需部署审核工作流并将审核设为受保护分支的必需检查，要求合并前同步目标分支，才能强制拦截冲突。
+新皮肤请使用未占用的 ID。投稿前会检查目录与同 ID 的待审投稿。更新已有作品应保留作者身份并提高版本。皮肤仓库 main 已要求分支同步最新版本并通过 review 检查。自动目录提交也会核对变更范围和重新生成结果。
 
-Choose a unique ID. Updates must retain ownership and increase the version. To enforce this on GitHub, deploy the review workflow and require its check and an up-to-date branch before merging.
+Choose a unique ID. Updates must retain ownership and increase the version. The skin repository requires an up-to-date branch and a passing review check. Catalog publication verifies paths and reproducible output.

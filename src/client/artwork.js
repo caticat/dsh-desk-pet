@@ -1,3 +1,4 @@
+import { store } from './state.js'
 import { spriteLayers } from '../../actions.js'
 import { React, h } from './runtime.js'
 import { skinState, skinMeta, layersOf } from './skins.js'
@@ -188,7 +189,7 @@ export function WhaleArt(props) {
   const meta = skinMeta(props.skin)
   const actual = Object.keys(meta?.poses || {}).find(key => meta.poses[key] === layers)
   const clip = meta?.motion?.strips?.[actual]
-  const effect=meta?.motion?.effects?.[props.event || pose]
+  const effect=store.get().settings.effectOverrides[props.skin]?.[props.event || pose] || meta?.motion?.effects?.[props.event || pose]
 
   function layerImg(key, className, src, zIndex) {
     if (!src || broken.includes(src)) return null

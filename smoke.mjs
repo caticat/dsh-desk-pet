@@ -1847,6 +1847,13 @@ console.log('optional skin download')
   action('forget-pose').props.onClick()
   check('forget only clears the missing pose', !action('forget-pose') && !local.window.__DSH_DESK_PET__.settings().poseOverrides.whale.waiting)
   action('preview-pose').props.onChange({target:{value:'error'}})
+  action('pose-effect').props.onChange({target:{value:'stars'}})
+  check('local effect stays on the selected event',local.window.__DSH_DESK_PET__.settings().effectOverrides.whale.error==='stars')
+  action('reset-effect').props.onClick()
+  check('effect reset restores the skin effect',!local.window.__DSH_DESK_PET__.settings().effectOverrides.whale)
+  action('motion-seat').props.onChange({target:{value:'81'}})
+  action('motion-sway').props.onChange({target:{value:'0'}})
+  check('per-skin pivot and zero sway survive rerender',action('motion-seat').props.value===81 && action('motion-sway').props.value===0)
   check('restored pose also appears in the editor',action('pose-override').props.value==='reading' && !!action('preview-frame'))
   action('pose-override').props.onChange({target:{value:''}})
   action('preview-pose').props.onChange({target:{value:'celebrating'}})
@@ -2114,7 +2121,7 @@ console.log('extended pet actions')
     snap.change = { kind, entries: [entry] }
     for (const listener of listeners) listener()
   }
-  local.window.fetch = async () => ({ ok: true, json: async () => ({ skins: [
+  local.window.fetch = async url => url.endsWith('/pet-models') ? {ok:true,json:async()=>({owner:'whale'})} : ({ ok: true, json: async () => ({ skins: [
     { id: 'slime', kind:'slime' },
     { id: 'whale', motion: { sequences:{petted:{start:['thinking'],loop:['idle-full'],repeat:['idle-calm'],fps:4}}, pastimes: ['idle-full'], strips: { thinking: { layer: 'fxL', frames: 16, fps: 8 } },
       durations: { petted: 2100, reading: -10 } }, poses: { 'idle-full': { body: 'snack.png' }, 'idle-calm': { body: 'calm.png' }, thinking: { body: 'think.png', tail: 'tail.png', earL: 'l.png', earR: 'r.png', fxL: 'spark.png', fxR: 'drop.png' } } },
@@ -2257,14 +2264,21 @@ console.log('extended pet actions')
   expect('executing', 'short command interrupts a finished query immediately')
   row.running = false
   local.storage.set('dsh-desk-pet.chats.v2',JSON.stringify([['whale',{id:'a',workspaceId:'pets'}]]))
-  send('assistant/message',{message:{content:[{type:'reasoning',text:'private'},{type:'text',text:'**Thanks for asking!**'}]}})
+  send('assistant/message',{message:{content:[{type:'reasoning',text:'private'},{type:'text',text:'**Thanks for asking!**'},null,{type:'text',text:'pet_user_01'},{type:'text',text:'  '}]}})
   send('turn/end', { reason: { kind: 'completed' } })
   expect('celebrating', 'only a live completion triggers celebration')
   const doneLine = speech()
-  check('pet bubble quotes this turn only, without reasoning or canned replies',doneLine==='Thanks for asking!',doneLine)
+  check('pet bubble quotes this turn only, without reasoning or canned replies',doneLine==='Thanks for asking! pet_user_01',doneLine)
   local.storage.delete('dsh-desk-pet.chats.v2')
   advance(3000)
   expect('idle-calm', 'celebration ends after three seconds')
+  send('turn/start')
+  send('assistant/message',{message:{content:[{type:'text',text:'History restored'}]}})
+  send('turn/end',{reason:{kind:'completed'}})
+  await new Promise(r=>setTimeout(r,0))
+  expect('celebrating','history conversation responds to a new turn')
+  check('host ownership supports older unlinked chats',speech()==='History restored',speech())
+  advance(3000)
   send('turn/end', { reason: { kind: 'error' } })
   expect('error', 'error has its own expression')
   check('error speaks even immediately after completion', !!speech() && speech() !== doneLine)
@@ -2338,7 +2352,7 @@ console.log('dedicated pet chats')
   let authorText = '# Author preset\nUse a warm tone.'
   local.storage.set('dsh-desk-pet.settings',JSON.stringify({
     lines:{'whale:en:hello':'Hello','whale:zh:hello':'你好','slime:en:hello':'Other'},
-    favorites:['whale'],defaultActions:{whale:true,slime:true},poseOverrides:{whale:{reading:'idle-calm'}},size:160
+    movement:{whale:{seat:85,sway:0}},effectOverrides:{whale:{error:'none'}},favorites:['whale'],defaultActions:{whale:true,slime:true},poseOverrides:{whale:{reading:'idle-calm'}},size:160
   }))
   local.storage.set('dsh-desk-pet.chats.v1',JSON.stringify([['whale','work']]))
   const workspaces={create:async ({path})=>{paths.add(path);return {workspaceId:'pets',sessionIds:Object.keys(sessions.summary.byId).filter(id=>id!=='work')}}}
@@ -2556,11 +2570,14 @@ console.log('dedicated pet chats')
   const afterReset=savedPreferences()
   check('reset clears both languages and action choices but retains favorites and global size',
     !afterReset.lines['whale:en:hello'] && !afterReset.lines['whale:zh:hello'] && !afterReset.poseOverrides.whale &&
-    !afterReset.defaultActions.whale && afterReset.defaultActions.slime && afterReset.lines['slime:en:hello']==='Other' &&
+    !afterReset.movement.whale && !afterReset.effectOverrides.whale && !afterReset.defaultActions.whale && afterReset.defaultActions.slime && afterReset.lines['slime:en:hello']==='Other' &&
     afterReset.favorites.includes('whale') && afterReset.size===160)
   check('reset keeps chat bindings and other pets',local.storage.get('dsh-desk-pet.chats.v2')===savedLinks &&
     otherRole && local.storage.get('dsh-desk-pet.role.slime')===otherRole)
   updated.switchTab('pet-1')
+  sessions.summary.byId['pet-1'].unavailable=true
+  await updated.enter()
+  check('temporary unavailability retries the same session without creating a duplicate',opens.at(-1)==='pet-1' && requests.length===previousCount+1)
   sessions.summary.byId['pet-1'].archived=true
   await updated.enter()
   check('deleted active chat can immediately open a replacement',opens.at(-1)!=='pet-1' && requests.length===previousCount+2)

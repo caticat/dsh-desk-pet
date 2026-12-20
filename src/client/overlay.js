@@ -1,3 +1,4 @@
+import { motionStyle } from './state.js'
 import { useSequence } from './sequence.js'
 import { Quick, useVisibility } from './controls.js'
 import { settingsCSS } from './settings-style.js'
@@ -613,7 +614,7 @@ export function PetLayer() {
           top: 0,
           width: size,
           height: size,
-          '--pet-tempo': skinMeta(skin)?.motion?.tempo || 1,
+          ...motionStyle(skinMeta(skin)),
           // Positioning lives here and nowhere else: the idle float runs on
           // the inner wrapper so the two transforms never overwrite.
           transform: position
@@ -647,7 +648,7 @@ export function PetLayer() {
           style: {
             width: '100%',
             height: '100%',
-            transformOrigin: flight?.origin || (dragging ? '50% 8%' : '50% 76%'),
+            transformOrigin: flight?.origin || (dragging ? '50% 8%' : '50% var(--pet-seat,76%)'),
             transform: flight ? flight.transform : dragging && physics ? 'rotate(' + swayDeg + 'deg)' : undefined,
             transition: dragging && physics ? 'transform 90ms ease-out' : undefined,
           },

@@ -140,3 +140,7 @@ Set effects per event and mark decorative layers per pose. Omit effects for auto
       "decorations": { "celebrating": ["fxL", "fxR"] },
       "sequences": { "celebrating": { "variants": ["reading", "reading", "idle-calm"] } }
     } }
+
+可选的 motion.seat 指定从顶部算起的支点百分比（50–100，默认 76）。motion.sway 控制待机摆幅（0–2，默认 1）。本机调整优先于皮肤默认值。
+
+Optional motion.seat sets the pivot percentage from the top (50–100, default 76). motion.sway multiplies idle rotation (0–2, default 1). Local overrides take priority.

@@ -56,7 +56,7 @@ function clearLocal(skin,removeFavorite=false) {
   const settings=store.get().settings
   const patch={}
   if (removeFavorite) patch.favorites=settings.favorites.filter(id=>id!==skin)
-  for (const key of ['lines','personalities','poseOverrides','defaultActions']) {
+  for (const key of ['lines','personalities','poseOverrides','defaultActions','effectOverrides','movement']) {
     patch[key]=Object.fromEntries(Object.entries(settings[key]).filter(([id])=>id!==skin && !id.startsWith(skin+':')))
   }
   return writeSettings(patch)
@@ -80,6 +80,17 @@ function forgetChat(skin) {
   pending.delete(skin)
   const links = readLinks()
   if (links.delete(skin)) save(links)
+}
+
+export async function sessionOwner(sessionId) {
+  try {
+    const res=await window.fetch(routeBase()+'/pet-models',{
+      method:'POST',headers:{'content-type':'application/json','x-dsh-desk-pet':'models'},
+      body:JSON.stringify({op:'owner',skin:store.get().settings.skin,sessionId})
+    })
+    if(res.ok) return (await res.json()).owner || null
+  } catch {}
+  return null
 }
 
 export function boundPet(sessionId) {
@@ -279,6 +290,12 @@ async function openChat(skin, token, origin,mode,target) {
   let links = readLinks()
   let chat = links.get(skin)
   const shared = id => [...links].some(([other,value])=>other!==skin && value.id===id)
+  if (mode==='resume' && chat?.id && chat.workspaceId===workspaceId && !shared(chat.id) &&
+      sessionIds.includes(chat.id) && rows[chat.id]?.unavailable &&
+      !rows[chat.id].archived && !rows[chat.id].deleted) {
+    await workspace.openSession(chat.id)
+    return true
+  }
   if (mode==='new' || chat?.detached) chat=null
   if (mode==='attach' || (mode==='resume' && !links.get(skin)?.detached &&
       (!chat || shared(chat.id)))) {
@@ -398,8 +415,11 @@ export function PetChat({skin,t,close,resetVersion=0}) {
   return h('div',{className:'dp-chat-area'},
     h('div', {className:'dp-chat'},
       h('button',{type:'button','data-action':'pet-chat',disabled:busy,'aria-current':!!here,onClick:()=>enter(),title:t(hint)},t(label)),
+      row?.unavailable && !row.archived && !row.deleted && h('button',{type:'button',disabled:busy,'data-action':'chat-replace',onClick:()=>enter('new')},t('chat.newInstead')),
       (!close || error || other || volatileLinks || link?.needsSync) && h('span',{className:'dp-note',role:'status'},
         t(error || hint))),
+    !close && h('div',{className:'dp-note','data-action':'chat-status'},t('chat.status')+' · '+
+      t(!link?.id?'chat.none':row?.archived || row?.deleted?'chat.gone':!row || row.unavailable?'chat.retry':here?'chat.viewing':'chat.ready')),
     !close && h(Persona,{key:'role-'+skin+'-'+resetVersion,skin,t,manage,link}),
     !close && h(PetModels,{key:JSON.stringify([skin,link?.id,resetVersion]),skin,t,sessionId:link?.id,serialized}))
 }

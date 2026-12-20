@@ -25,6 +25,9 @@ export function metadata(m) {
   for (const key of ['poseCount','stripCount']) {
     if (Number.isInteger(m[key]) && m[key]>=0 && m[key]<=poseKeys.length) result[key]=m[key]
   }
+  if (m.fallbacks && typeof m.fallbacks==='object') {
+    result.fallbacks=Object.fromEntries(poseKeys.filter(k=>poseKeys.includes(m.fallbacks[k])).map(k=>[k,m.fallbacks[k]]))
+  }
   if (typeof m.minPluginVersion === 'string' && semver.valid(m.minPluginVersion)) result.minPluginVersion=m.minPluginVersion
   if (m.animatedPreview===true)result.animatedPreview=true
   result.updated = Number.isSafeInteger(m.updated) ? m.updated : 0

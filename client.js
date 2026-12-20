@@ -255,6 +255,8 @@ var deskPet = (() => {
       if (Object.values(seq).some((list) => list.length)) sequences[key] = seq;
     }
     if (Object.keys(sequences).length) motion.sequences = sequences;
+    if (Number.isFinite(raw?.seat) && raw.seat >= 50 && raw.seat <= 100) motion.seat = raw.seat;
+    if (Number.isFinite(raw?.sway) && raw.sway >= 0 && raw.sway <= 2) motion.sway = raw.sway;
     if (Number.isFinite(raw?.tempo) && raw.tempo >= 0.75 && raw.tempo <= 1.25) motion.tempo = raw.tempo;
     const durations = {};
     for (const key of poseKeys) {
@@ -323,6 +325,10 @@ var deskPet = (() => {
     const pool = value.filter((line) => line !== last);
     return pool.length ? pool[Math.floor(random() * pool.length)] : value[0];
   }
+  function replyText(content) {
+    if (!Array.isArray(content)) return "";
+    return content.filter((part) => part?.type === "text" && typeof part.text === "string").map((part) => part.text.trim()).filter(Boolean).join("\n");
+  }
 
   // src/client/state.js
   var STORAGE_KEY = "dsh-desk-pet.settings";
@@ -387,6 +393,8 @@ var deskPet = (() => {
       personalities: {},
       defaultActions: {},
       poseOverrides: {},
+      effectOverrides: {},
+      movement: {},
       favorites: [],
       contributor: "",
       snapToSurface: true,
@@ -410,6 +418,16 @@ var deskPet = (() => {
       if (typeof parsed.contributor === "string" && /^[a-z0-9-]{1,39}$/i.test(parsed.contributor)) next.contributor = parsed.contributor;
       for (const [id, value] of Object.entries(parsed.defaultActions || {})) {
         if (SKIN_ID_RE.test(id) && value === true) next.defaultActions[id] = true;
+      }
+      for (const [id, map] of Object.entries(parsed.effectOverrides || {})) {
+        if (!SKIN_ID_RE.test(id)) continue;
+        const keys = poseKeys.filter((key) => petEffects.includes(map?.[key]));
+        if (keys.length) next.effectOverrides[id] = Object.fromEntries(keys.map((key) => [key, map[key]]));
+      }
+      for (const [id, value] of Object.entries(parsed.movement || {})) {
+        if (!SKIN_ID_RE.test(id)) continue;
+        const { seat, sway } = normalizeMotion({ seat: value?.seat, sway: value?.sway });
+        if (seat != null || sway != null) next.movement[id] = { seat, sway };
       }
       for (const [id, map] of Object.entries(parsed.poseOverrides || {})) {
         if (!SKIN_ID_RE.test(id)) continue;
@@ -553,6 +571,14 @@ var deskPet = (() => {
     if (percent >= t.anxious) return "anxious";
     if (percent >= t.full) return "full";
     return "calm";
+  }
+  function movement(skin) {
+    const local = store.get().settings.movement[skin?.id];
+    return { seat: local?.seat ?? skin?.motion?.seat ?? 76, sway: local?.sway ?? skin?.motion?.sway ?? 1 };
+  }
+  function motionStyle(skin) {
+    const { seat, sway } = movement(skin);
+    return { "--pet-seat": seat + "%", "--pet-sway": String(sway), "--pet-tempo": skin?.motion?.tempo || 1 };
   }
 
   // src/client/skins.js
@@ -913,7 +939,7 @@ var deskPet = (() => {
       }
       if (inFence || !line) continue;
       if (/^\|[\s:|-]+\|$/.test(line)) continue;
-      line = line.replace(/^#{1,6}\s+/, "").replace(/^[-*+]\s+/, "").replace(/^\d+\.\s+/, "").replace(/!\[([^\]]*)\]\([^)]+\)/g, "$1").replace(/\[([^\]]+)\]\([^)]+\)/g, "$1").replace(/[`*_~]/g, "").replace(/\|/g, " ").replace(/\s+/g, " ").trim();
+      line = line.replace(/^#{1,6}\s+/, "").replace(/^[-*+]\s+/, "").replace(/^\d+\.\s+/, "").replace(/!\[([^\]]*)\]\([^)]+\)/g, "$1").replace(/\[([^\]]+)\]\([^)]+\)/g, "$1").replace(/(\*\*|~~|\x60)(.+?)\1/g, "$2").replace(/(^|\s)(_{1,2}|\*)(\S.*?)(?:\2)(?=$|[\s.,!?。，！？])/g, "$1$3").replace(/\|/g, " ").replace(/\s+/g, " ").trim();
       if (line) kept.push(line);
     }
     var text = kept.join(" ").trim();
@@ -1091,12 +1117,7 @@ var deskPet = (() => {
       }
       if (ev.type === "assistant/message") {
         var content = ev.data && ev.data.message && ev.data.message.content;
-        for (var j = Array.isArray(content) ? content.length - 1 : -1; j >= 0; j--) {
-          if (content[j].type === "text" && content[j].text) {
-            summary = content[j].text;
-            break;
-          }
-        }
+        summary = replyText(content);
         if (summary) break;
       }
     }
@@ -1216,6 +1237,17 @@ var deskPet = (() => {
     const [choice, setChoice] = React.useState(null);
     const [info, setInfo] = React.useState(null);
     const [status2, setStatus] = React.useState("");
+    const [summary, setSummary] = React.useState(null);
+    React.useEffect(() => {
+      let active = true;
+      request("status").then((data) => {
+        if (active) setSummary(data);
+      }).catch(() => {
+      });
+      return () => {
+        active = false;
+      };
+    }, [skin, sessionId]);
     const generation = React.useRef(0);
     const busy = status2 === "model.loading";
     async function request(op, choice2) {
@@ -1256,18 +1288,21 @@ var deskPet = (() => {
     );
     const option = (id, text) => h("option", { key: id, value: id }, text);
     const missing = choice && !catalog?.models.some((item) => idOf(item) === idOf(choice));
+    const live = (catalog || summary)?.current;
+    const selected = (catalog || summary)?.selected;
+    const caption = live ? label(live) + (live.reasoningEffort ? "" : " / " + t("model.auto")) : selected ? t("model.preferred") + " · " + label(selected) : "";
     return h(
       "details",
       { className: "dp-lines dp-models", name: "dp-installed", onToggle: (e) => {
         if (e.currentTarget.open && !catalog && !busy) change(null, "list");
       } },
-      h("summary", null, t("model.title")),
+      h("summary", null, t("model.title"), caption && h("span", { className: "dp-note", style: { overflowWrap: "anywhere" } }, " · " + caption)),
       h("p", { className: "dp-note" }, t("model.hint")),
       catalog && h(
         "div",
         null,
         catalog.defaults && h("div", { className: "dp-note" }, t("model.default") + " · " + label(catalog.defaults)),
-        catalog.current && h("div", { className: "dp-note" }, t("model.current") + " · " + label(catalog.current)),
+        h("div", { className: "dp-note" }, catalog.current ? t("model.current") + " · " + label(catalog.current) : t("model.inactive")),
         field(
           "pick",
           idOf(choice),
@@ -1343,7 +1378,7 @@ var deskPet = (() => {
     const settings = store.get().settings;
     const patch = {};
     if (removeFavorite) patch.favorites = settings.favorites.filter((id) => id !== skin);
-    for (const key of ["lines", "personalities", "poseOverrides", "defaultActions"]) {
+    for (const key of ["lines", "personalities", "poseOverrides", "defaultActions", "effectOverrides", "movement"]) {
       patch[key] = Object.fromEntries(Object.entries(settings[key]).filter(([id]) => id !== skin && !id.startsWith(skin + ":")));
     }
     return writeSettings(patch);
@@ -1366,6 +1401,18 @@ var deskPet = (() => {
     pending.delete(skin);
     const links = readLinks();
     if (links.delete(skin)) save(links);
+  }
+  async function sessionOwner(sessionId) {
+    try {
+      const res = await window.fetch(routeBase() + "/pet-models", {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-dsh-desk-pet": "models" },
+        body: JSON.stringify({ op: "owner", skin: store.get().settings.skin, sessionId })
+      });
+      if (res.ok) return (await res.json()).owner || null;
+    } catch {
+    }
+    return null;
   }
   function boundPet(sessionId) {
     if (!sessionId) return null;
@@ -1611,6 +1658,10 @@ var deskPet = (() => {
     let links = readLinks();
     let chat = links.get(skin);
     const shared = (id) => [...links].some(([other, value]) => other !== skin && value.id === id);
+    if (mode === "resume" && chat?.id && chat.workspaceId === workspaceId && !shared(chat.id) && sessionIds.includes(chat.id) && rows[chat.id]?.unavailable && !rows[chat.id].archived && !rows[chat.id].deleted) {
+      await workspace.openSession(chat.id);
+      return true;
+    }
     if (mode === "new" || chat?.detached) chat = null;
     if (mode === "attach" || mode === "resume" && !links.get(skin)?.detached && (!chat || shared(chat.id))) {
       const id = mode === "attach" ? target : history.find((id2) => sessionIds.includes(id2) && usable(id2) && !shared(id2));
@@ -1749,12 +1800,14 @@ var deskPet = (() => {
         "div",
         { className: "dp-chat" },
         h("button", { type: "button", "data-action": "pet-chat", disabled: busy, "aria-current": !!here, onClick: () => enter(), title: t(hint) }, t(label2)),
+        row?.unavailable && !row.archived && !row.deleted && h("button", { type: "button", disabled: busy, "data-action": "chat-replace", onClick: () => enter("new") }, t("chat.newInstead")),
         (!close || error || other || volatileLinks || link2?.needsSync) && h(
           "span",
           { className: "dp-note", role: "status" },
           t(error || hint)
         )
       ),
+      !close && h("div", { className: "dp-note", "data-action": "chat-status" }, t("chat.status") + " · " + t(!link2?.id ? "chat.none" : row?.archived || row?.deleted ? "chat.gone" : !row || row.unavailable ? "chat.retry" : here ? "chat.viewing" : "chat.ready")),
       !close && h(Persona, { key: "role-" + skin + "-" + resetVersion, skin, t, manage, link: link2 }),
       !close && h(PetModels, { key: JSON.stringify([skin, link2?.id, resetVersion]), skin, t, sessionId: link2?.id, serialized })
     );
@@ -2261,7 +2314,7 @@ var deskPet = (() => {
     if (tools.size) return priorityPose(...tools.values());
     return phase;
   }
-  function reactToAppend(sessionId, source) {
+  function reactToAppend(sessionId, source, membership) {
     var change = source.getSnapshot().change;
     if (!change || change.kind !== "append") return;
     for (var item of change.entries) {
@@ -2277,10 +2330,16 @@ var deskPet = (() => {
         var pose = Object.hasOwn(outcomes, reason) ? outcomes[reason] : null;
         const reaction = pose && cueFor(pose, sessionId);
         if (pose === "celebrating" && store.get().settings.chatter) {
-          const owner = boundPet(sessionId);
-          if (owner) {
+          const owner = boundPet(sessionId) || membership?.owner;
+          if (owner || membership?.pending) {
             const turn = completedTurn(sessionId, source);
-            reaction.reply = owner === store.get().settings.skin && turn?.kind === "completed" && (ev.data?.turn == null || turn.turn === ev.data.turn) ? clipSummary(turn.summary, 42) : "";
+            const skin = store.get().settings.skin;
+            const excerpt = turn?.kind === "completed" && (ev.data?.turn == null || turn.turn === ev.data.turn) ? clipSummary(turn.summary, 42) : "";
+            reaction.reply = owner === skin ? excerpt : "";
+            if (!owner) membership.pending.then((id) => {
+              if (store.get().reaction !== reaction || store.get().settings.skin !== skin || store.get().sessionId !== sessionId) return;
+              store.put({ reaction: { ...reaction, reply: id ? id === skin ? excerpt : "" : void 0 } });
+            });
           }
         }
         store.put({ toolCue: null, reaction });
@@ -2336,9 +2395,20 @@ var deskPet = (() => {
       var tracker = {};
       var bindings = /* @__PURE__ */ new Map();
       var frame = 0;
+      const membership = {};
+      function checkOwner() {
+        if (store.get().settings.chatter && !boundPet(sessionId) && !membership.checked) {
+          membership.checked = true;
+          membership.pending = sessionOwner(sessionId).then((owner) => {
+            membership.owner = owner;
+            membership.pending = null;
+            return owner;
+          });
+        }
+      }
       function publish() {
-        if (disposed) return;
-        if (activeProbe !== entry) return;
+        if (disposed || activeProbe !== entry) return;
+        checkOwner();
         var percent = readOccupancy(sessionId);
         var running = readRunning(sessionId);
         var activity = readActivity(sessionId, running, tracker);
@@ -2418,7 +2488,8 @@ var deskPet = (() => {
         var es = sessionEvents(sessionId);
         watch("events", es, function() {
           if (disposed || activeProbe !== entry) return;
-          reactToAppend(sessionId, es);
+          checkOwner();
+          reactToAppend(sessionId, es, membership);
           publish();
         });
       }
@@ -3468,7 +3539,7 @@ var deskPet = (() => {
     const meta = skinMeta(props.skin);
     const actual = Object.keys(meta?.poses || {}).find((key) => meta.poses[key] === layers);
     const clip = meta?.motion?.strips?.[actual];
-    const effect = meta?.motion?.effects?.[props.event || pose];
+    const effect = store.get().settings.effectOverrides[props.skin]?.[props.event || pose] || meta?.motion?.effects?.[props.event || pose];
     function layerImg(key, className, src, zIndex) {
       if (!src || broken.includes(src)) return null;
       if (effect && (meta?.motion?.decorations?.[actual]?.includes(key) || actual === "celebrating" && (key === "fxL" || key === "fxR"))) return null;
@@ -3741,7 +3812,7 @@ var deskPet = (() => {
     '[data-pet-animated="false"] *{animation:none!important;transition:none!important}',
     "@keyframes dsh-strip{from{transform:translateX(0)}to{transform:translateX(-100%)}}",
     "@media (prefers-reduced-motion: reduce){.dsh-desk-pet__strip img{animation:none!important}}",
-    '@media (prefers-reduced-motion: no-preference){[data-pet-attentive="true"] .dsh-desk-pet__float{rotate:var(--pet-lean,0deg);transition:rotate .24s ease-out}}',
+    '@media (prefers-reduced-motion: no-preference){[data-pet-attentive="true"] .dsh-desk-pet__float{rotate:calc(var(--pet-lean,0deg) * var(--pet-sway,1));transition:rotate .24s ease-out}}',
     ".dsh-desk-pet__float{animation:dsh-desk-pet-float 4.6s ease-in-out infinite}",
     '@media (prefers-reduced-motion:no-preference){[data-pet-skin-kind="slime"][data-pet-pose="petted"] .dsh-desk-pet__blob{animation:dsh-jelly-jump .65s ease-out 2}}',
     "@keyframes dsh-jelly-jump{0%,100%{transform:translateY(0)}14%{transform:scale(1.12,.86)}40%{transform:translateY(-13%) scale(.94,1.06)}74%{transform:scale(1.08,.9)}}",
@@ -3759,9 +3830,9 @@ var deskPet = (() => {
     '[data-pet-skin-kind="layers"] .dsh-desk-pet__float{animation:none}',
     '[data-pet-skin-kind="layers"] .dsh-desk-pet__sprite-box{transform-origin:50% 86%}',
     '[data-pet-skin-kind="layers"][data-pet-pose="idle-calm"] .dsh-desk-pet__sprite-box{animation:dsh-whale-calm 3.4s ease-in-out infinite}',
-    "@keyframes dsh-whale-calm{0%,100%{transform:translateY(0) scale(1,1) rotate(0deg)}25%{transform:translateY(.5px) scale(1.03,0.97) rotate(-1.6deg)}50%{transform:translateY(-2.5px) scale(.985,1.02) rotate(1.6deg)}75%{transform:translateY(.5px) scale(1.025,0.975) rotate(-.8deg)}}",
+    "@keyframes dsh-whale-calm{0%,100%{transform:translateY(0) scale(1,1) rotate(calc(0deg * var(--pet-sway,1)))}25%{transform:translateY(.5px) scale(1.03,0.97) rotate(calc(-1.6deg * var(--pet-sway,1)))}50%{transform:translateY(-2.5px) scale(.985,1.02) rotate(calc(1.6deg * var(--pet-sway,1)))}75%{transform:translateY(.5px) scale(1.025,0.975) rotate(calc(-.8deg * var(--pet-sway,1)))}}",
     '[data-pet-skin-kind="layers"][data-pet-pose="idle-full"] .dsh-desk-pet__sprite-box{animation:dsh-whale-full 2.2s ease-in-out infinite}',
-    "@keyframes dsh-whale-full{0%,100%{transform:translateY(0) scale(1,1) rotate(0deg)}22%{transform:translateY(1px) scale(1.05,0.94) rotate(-2.2deg)}48%{transform:translateY(-3.5px) scale(.97,1.04) rotate(2.2deg)}74%{transform:translateY(.5px) scale(1.03,0.97) rotate(-1deg)}}",
+    "@keyframes dsh-whale-full{0%,100%{transform:translateY(0) scale(1,1) rotate(calc(0deg * var(--pet-sway,1)))}22%{transform:translateY(1px) scale(1.05,0.94) rotate(calc(-2.2deg * var(--pet-sway,1)))}48%{transform:translateY(-3.5px) scale(.97,1.04) rotate(calc(2.2deg * var(--pet-sway,1)))}74%{transform:translateY(.5px) scale(1.03,0.97) rotate(calc(-1deg * var(--pet-sway,1)))}}",
     '[data-pet-skin-kind="layers"][data-pet-pose="idle-anxious"] .dsh-desk-pet__sprite-box{animation:dsh-whale-anxious 1.15s ease-in-out infinite}',
     "@keyframes dsh-whale-anxious{0%,100%{transform:translate(0,0) scale(1,1)}25%{transform:translate(-1.2px,.5px) scale(1.04,0.96)}50%{transform:translate(1.2px,-1px) scale(.98,1.03)}75%{transform:translate(-.9px,.5px) scale(1.03,0.97)}}",
     '[data-pet-skin-kind="layers"][data-pet-pose="idle-critical"] .dsh-desk-pet__sprite-box{animation:dsh-whale-critical 1.5s ease-in-out infinite}',
@@ -3769,7 +3840,7 @@ var deskPet = (() => {
     '[data-pet-skin-kind="layers"][data-pet-pose="thinking"] .dsh-desk-pet__sprite-box{animation:dsh-whale-think 2.8s ease-in-out infinite}',
     '[data-pet-skin-kind="layers"][data-pet-pose="thinking"][data-pet="anxious"] .dsh-desk-pet__sprite-box{animation-duration:1.8s}',
     '[data-pet-skin-kind="layers"][data-pet-pose="thinking"][data-pet="critical"] .dsh-desk-pet__sprite-box{animation-duration:1.3s}',
-    "@keyframes dsh-whale-think{0%,100%{transform:translateY(0) rotate(0deg) scale(1,1)}35%{transform:translateY(-2px) rotate(-3deg) scale(.99,1.015)}70%{transform:translateY(.5px) rotate(2deg) scale(1.02,0.98)}}",
+    "@keyframes dsh-whale-think{0%,100%{transform:translateY(0) rotate(calc(0deg * var(--pet-sway,1))) scale(1,1)}35%{transform:translateY(-2px) rotate(calc(-3deg * var(--pet-sway,1))) scale(.99,1.015)}70%{transform:translateY(.5px) rotate(calc(2deg * var(--pet-sway,1))) scale(1.02,0.98)}}",
     '[data-pet-skin-kind="layers"][data-pet-pose="waiting"] .dsh-desk-pet__sprite-box{animation:dsh-whale-wait 2.0s ease-in-out infinite}',
     "@keyframes dsh-whale-wait{0%,100%{transform:translateY(0) scale(1,1)}30%{transform:translateY(-3.5px) scale(.975,1.03)}55%{transform:translateY(.8px) scale(1.035,0.965)}80%{transform:translateY(-1.5px) scale(.99,1.015)}}",
     '[data-pet-skin-kind="layers"][data-pet-pose="working-calm"] .dsh-desk-pet__sprite-box{animation:dsh-whale-work 0.72s ease-in-out infinite}',
@@ -3838,9 +3909,9 @@ var deskPet = (() => {
     [data-pet-motion="gentle"][data-pet-animated="true"][data-pet-pose="waiting"] .dsh-desk-pet__sprite-box{animation:dsh-ask calc(4s / var(--pet-tempo,1)) ease-in-out infinite}
     [data-pet-motion="gentle"][data-pet-animated="true"][data-pet-pose="celebrating"] .dsh-desk-pet__sprite-box{animation:dsh-yay .85s ease-in-out}
     [data-pet-motion="gentle"][data-pet-animated="true"][data-pet-pose="petted"] .dsh-desk-pet__sprite-box{animation:dsh-pat .85s ease-in-out}
-    @keyframes dsh-rest{50%{transform:scale(1.004,.992) rotate(.65deg)}}
+    @keyframes dsh-rest{50%{transform:scale(1.004,.992) rotate(calc(.65deg * var(--pet-sway,1)))}}
     @keyframes dsh-typing{40%{transform:translateY(1px) scale(1.006,.988) rotate(-.45deg)}}
-    @keyframes dsh-ask{70%,100%{transform:none}84%,90%{transform:translateY(-2px) rotate(2deg)}}
+    @keyframes dsh-ask{70%,100%{transform:none}84%,90%{transform:translateY(-2px) rotate(calc(2deg * var(--pet-sway,1)))}}
     @keyframes dsh-yay{15%{transform:scale(1.024,.96)}42%{transform:translateY(-7px) rotate(-2deg)}74%{transform:scale(1.015,.975)}}
     @keyframes dsh-pat{22%{transform:scale(1.025,.95) rotate(1.5deg)}57%{transform:translateY(-2px) rotate(-2deg)}80%{transform:rotate(.6deg)}}
   }
@@ -4345,7 +4416,7 @@ var deskPet = (() => {
             top: 0,
             width: size,
             height: size,
-            "--pet-tempo": skinMeta(skin)?.motion?.tempo || 1,
+            ...motionStyle(skinMeta(skin)),
             // Positioning lives here and nowhere else: the idle float runs on
             // the inner wrapper so the two transforms never overwrite.
             transform: position ? "translate3d(" + position.x + "px," + position.y + "px,0)" : "translate3d(-9999px,-9999px,0)",
@@ -4377,7 +4448,7 @@ var deskPet = (() => {
             style: {
               width: "100%",
               height: "100%",
-              transformOrigin: flight?.origin || (dragging ? "50% 8%" : "50% 76%"),
+              transformOrigin: flight?.origin || (dragging ? "50% 8%" : "50% var(--pet-seat,76%)"),
               transform: flight ? flight.transform : dragging && physics ? "rotate(" + swayDeg + "deg)" : void 0,
               transition: dragging && physics ? "transform 90ms ease-out" : void 0
             }
@@ -5346,6 +5417,11 @@ var deskPet = (() => {
             else delete effects[effectEvent];
             setMeta({ ...meta, effects });
           } }, ["", ...petEffects].map((key) => h("option", { key, value: key }, t("fx." + (key || "auto"))))),
+          effect && h("button", { type: "button", disabled: locked, onClick: () => {
+            const effects = { ...meta.effects };
+            delete effects[effectEvent];
+            setMeta({ ...meta, effects });
+          } }, t("fx.reset")),
           h(
             "div",
             { style: { position: "relative", width: 104, height: 104 } },
@@ -5482,7 +5558,7 @@ var deskPet = (() => {
           "data-flight-preview": animated && size === 128 ? key : void 0,
           "data-pet-paused": paused ? "true" : "false",
           "data-pet": level,
-          style: { "--pet-tempo": skin.motion?.tempo || 1, width: size, height: size, position: "relative", flexShrink: 0 }
+          style: { ...motionStyle(skin), width: size, height: size, position: "relative", flexShrink: 0 }
         },
         h(layerSkin ? WhaleArt : PetArt, { level, event: key, pose: literal || key, literal: !!literal, size, skin: skin.id, preview: key, frame: size === 128 ? frameIndex : null })
       );
@@ -5505,6 +5581,32 @@ var deskPet = (() => {
       setPose(next);
     }
     const move = (step2) => selectPose(poseKeys[(poseKeys.indexOf(pose) + step2 + poseKeys.length) % poseKeys.length]);
+    const fx = settings.effectOverrides[skin.id] || {};
+    function setFx(value) {
+      const next = { ...fx }, effectOverrides = { ...settings.effectOverrides };
+      if (value) next[pose] = value;
+      else delete next[pose];
+      if (Object.keys(next).length) effectOverrides[skin.id] = next;
+      else delete effectOverrides[skin.id];
+      selectPose(pose);
+      writeSettings({ effectOverrides });
+    }
+    const tuning = movement(skin);
+    function setMovement(key, value) {
+      const next = { ...settings.movement };
+      if (key) next[skin.id] = { ...next[skin.id], [key]: value };
+      else delete next[skin.id];
+      writeSettings({ movement: next });
+    }
+    function slider(key, min, max, step2, scale) {
+      return h(
+        "label",
+        { className: "dp-size" },
+        t("motion." + key),
+        h("input", { type: "range", min, max, step: step2, value: tuning[key], "data-action": "motion-" + key, onChange: (e) => setMovement(key, Number(e.target.value)) }),
+        h("span", null, Math.round(tuning[key] * scale) + "%")
+      );
+    }
     function restoreActions() {
       const overrides = { ...settings.poseOverrides }, standard2 = { ...settings.defaultActions };
       delete overrides[skin.id];
@@ -5558,26 +5660,6 @@ var deskPet = (() => {
           h(
             "div",
             { style: { display: "grid", gap: 6 } },
-            !!custom && h(
-              "details",
-              { className: "dp-action-options" },
-              h("summary", null, t("bind.advanced")),
-              h(
-                "label",
-                { className: "dp-toggle" },
-                t("bind.useDefault"),
-                h("input", {
-                  type: "checkbox",
-                  role: "switch",
-                  "data-action": "default-actions",
-                  checked: standard,
-                  onChange: (e) => {
-                    selectPose(pose);
-                    writeSettings({ defaultActions: { ...settings.defaultActions, [skin.id]: e.target.checked } });
-                  }
-                })
-              )
-            ),
             missing && h(
               "div",
               { className: "dp-head", role: "status" },
@@ -5651,6 +5733,45 @@ var deskPet = (() => {
               onClick: () => setCompare(!compare)
             }, t("preview.all"))
           ),
+          (layerSkin || !!custom) && h(
+            "details",
+            { className: "dp-action-options" },
+            h("summary", null, t("bind.advanced")),
+            h(
+              "div",
+              { style: { display: "grid", gap: 8, paddingBlock: 8 } },
+              layerSkin && h(
+                "label",
+                { className: "dp-head" },
+                t("fx.title") + " · " + t("pose." + pose),
+                h(
+                  "select",
+                  { style: control, "data-action": "pose-effect", value: fx[pose] || "", onChange: (e) => setFx(e.target.value) },
+                  ["", ...petEffects].map((k) => h("option", { key: k, value: k }, k ? t("fx." + k) : t("bind.auto") + " · " + t("fx." + (skin.motion?.effects?.[pose] || "auto"))))
+                )
+              ),
+              !!fx[pose] && h("button", { type: "button", "data-action": "reset-effect", onClick: () => setFx("") }, t("fx.reset")),
+              layerSkin && (!animated || !settings.decorations) && h("span", { className: "dp-note" }, t("fx.disabled")),
+              layerSkin && slider("seat", 50, 100, 1, 1),
+              layerSkin && slider("sway", 0, 2, 0.05, 100),
+              settings.movement[skin.id] && h("button", { type: "button", onClick: () => setMovement() }, t("motion.reset")),
+              !!custom && h(
+                "label",
+                { className: "dp-toggle" },
+                t("bind.useDefault"),
+                h("input", {
+                  type: "checkbox",
+                  role: "switch",
+                  "data-action": "default-actions",
+                  checked: standard,
+                  onChange: (e) => {
+                    selectPose(pose);
+                    writeSettings({ defaultActions: { ...settings.defaultActions, [skin.id]: e.target.checked } });
+                  }
+                })
+              )
+            )
+          ),
           sample && h("span", { className: "dp-note" }, t("pose." + (sample.key || pose))),
           layerSkin && !selected && !sequence && !defined(pose) && actual !== skin.motion?.bindings?.[pose] && h("span", null, t("preview.fallback") + " " + fallbackName(pose))
         ),
@@ -5658,13 +5779,14 @@ var deskPet = (() => {
           "div",
           { style: { flexBasis: "100%" } },
           h("div", { style: { marginBottom: 8 } }, t("preview.coverage", { n: count, total: poseKeys.length })),
+          count < poseKeys.length && h("p", { className: "dp-note" }, poseKeys.filter((key) => !defined(key)).map((key) => t("pose." + key) + " → " + t("pose." + (localPose(settings, skin, key) || resolvePose(skin, key, standard)))).join(" · ")),
           h(
             "div",
             { style: { display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(103px,1fr))", gap: 6 } },
             poseKeys.map((key) => {
               const assigned = localPose(settings, skin, key) || !standard && skin.motion?.bindings?.[key];
               const body = skin.poses?.[key]?.body;
-              const shared = body && poseKeys.some((other) => other !== key && skin.poses?.[other]?.body === body);
+              const shared = body && poseKeys.find((other) => skin.poses?.[other]?.body === body);
               return h(
                 "button",
                 {
@@ -5685,7 +5807,7 @@ var deskPet = (() => {
                 },
                 picture(key, 88),
                 t("pose." + key),
-                assigned && defined(assigned) ? h("small", null, t("bind.show") + " · " + t("pose." + assigned)) : !defined(key) ? h("small", null, t("preview.fallback") + " " + fallbackName(key)) : shared ? h("small", null, t("preview.reused")) : null
+                assigned && defined(assigned) ? h("small", null, t("bind.show") + " · " + t("pose." + assigned)) : !defined(key) ? h("small", null, t("preview.fallback") + " " + fallbackName(key)) : shared && shared !== key ? h("small", null, t("preview.reuseFrom", { name: t("pose." + shared) })) : null
               );
             })
           )
@@ -6026,6 +6148,16 @@ var deskPet = (() => {
               skin.github && link("https://github.com/" + skin.github, t("skin.author", { author: skin.author || skin.github }))
             ),
             h("span", { className: "dp-note" }, skinText(skin.description)),
+            h(
+              "div",
+              { className: "dp-note", "data-action": "skin-overview" },
+              t("profile." + (settings.personalities[skin.id] || skinProfile(skin))) + " · " + (skin.kind === "slime" ? t("skin.slime") : t("pet.stats", {
+                n: poseKeys.filter((key) => skin.poses?.[key]?.body).length,
+                total: poseKeys.length,
+                clips: Object.keys(skin.motion?.strips || {}).length,
+                custom: Object.keys(settings.poseOverrides[skin.id] || {}).length + Object.keys(settings.effectOverrides[skin.id] || {}).length
+              }))
+            ),
             skin.minPluginVersion && h("span", { className: "dp-note" }, "DSH Desk Pet ≥ " + skin.minPluginVersion)
           ),
           h(PetChat, { key: "chat-" + skin.id, skin: skin.id, t, resetVersion }),
@@ -6132,6 +6264,11 @@ var deskPet = (() => {
           h("summary", null, t("skin.more")),
           item.minPluginVersion && h("span", { className: "dp-note" }, "DSH Desk Pet ≥ v" + item.minPluginVersion),
           !!item.poseCount && h("span", { className: "dp-note" }, t("skin.count", item)),
+          !!Object.keys(item.fallbacks || {}).length && h(
+            "span",
+            { className: "dp-note" },
+            Object.entries(item.fallbacks).map(([from, to]) => t("pose." + from) + " → " + t("pose." + to)).join(" · ")
+          ),
           item.tags?.length > 0 && h("span", { className: "dp-tags" }, item.tags.map((tag2) => "#" + tag2).join(" ")),
           item.license && link("https://github.com/caticat/dsh-desk-pet-skins/tree/" + (item.revision || "main") + "/" + id, item.license),
           canReinstall && action(t("v.reinstall"), "reinstall", () => run(downloadSkin(id, false), "v.done"), id)
@@ -6616,6 +6753,22 @@ var deskPet = (() => {
   // src/client/locale.js
   var NS = "dsh-desk-pet";
   var EN = {
+    "chat.viewing": "Viewing now",
+    "model.preferred": "Configured",
+    "chat.newInstead": "Start a new chat instead",
+    "motion.seat": "Pivot height from top",
+    "motion.sway": "Idle sway",
+    "motion.reset": "Reset movement",
+    "fx.reset": "Reset effect",
+    "fx.disabled": "Enable animation and decorations to preview effects.",
+    "pet.stats": "{n}/{total} poses · {clips} animations · {custom} local changes",
+    "chat.status": "Conversation",
+    "chat.gone": "Deleted or archived · reopen to create a chat",
+    "chat.retry": "Temporarily unavailable · retry",
+    "chat.ready": "Linked",
+    "chat.none": "No linked chat",
+    "model.inactive": "Open the chat to check its active model.",
+    "preview.reuseFrom": "Same image as {name}",
     "chat.modelUnavailable": "Chat opened, but your pet model is unavailable. Check the model before sending.",
     "sub.pendingId": "An open PR already uses this ID. Choose another ID or update that PR.",
     "fx.title": "Effects by event",
@@ -7081,6 +7234,22 @@ var deskPet = (() => {
     "section.title": "Desk Pet"
   };
   var ZH = {
+    "chat.viewing": "正在查看",
+    "model.preferred": "已指定",
+    "chat.newInstead": "另开新对话",
+    "motion.seat": "支点位置（从上往下）",
+    "motion.sway": "待机摆幅",
+    "motion.reset": "恢复支点与摆幅",
+    "fx.reset": "恢复该特效",
+    "fx.disabled": "开启角色动效和装饰特效后可预览。",
+    "pet.stats": "姿态 {n}/{total} · {clips} 组动画 · {custom} 项动作与特效修改",
+    "chat.status": "会话状态",
+    "chat.gone": "已删除或归档 · 再次打开会新建",
+    "chat.retry": "暂不可用 · 点击重试",
+    "chat.ready": "已关联",
+    "chat.none": "尚未关联",
+    "model.inactive": "打开会话后可查看实际模型。",
+    "preview.reuseFrom": "与「{name}」共用图片",
     "chat.modelUnavailable": "对话已打开，但指定模型不可用，请在发送前检查会话模型。",
     "sub.pendingId": "已有同 ID 的待审核投稿，请更换宠物 ID 或更新原 PR。",
     "fx.title": "场景特效",

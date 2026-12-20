@@ -134,6 +134,9 @@ try {
     await handleDeskPetRequest(req,{writeHead(n){assert.equal(n,expected)},end(bytes){result=JSON.parse(bytes)}},ctx)
     return result
   }
+  assert.deepEqual(await model('owner'),{owner:'whale'})
+  assert.equal((await model('status')).selected,null)
+
   const models=await model('list')
   assert.deepEqual(models.defaults,selection)
   assert.equal(JSON.stringify(models).includes('hidden'),false)

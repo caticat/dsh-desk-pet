@@ -51,6 +51,8 @@ export function normalizeMotion(raw) {
     if (Object.values(seq).some(list=>list.length)) sequences[key]=seq
   }
   if (Object.keys(sequences).length) motion.sequences=sequences
+  if(Number.isFinite(raw?.seat) && raw.seat>=50 && raw.seat<=100) motion.seat=raw.seat
+  if(Number.isFinite(raw?.sway) && raw.sway>=0 && raw.sway<=2) motion.sway=raw.sway
   if (Number.isFinite(raw?.tempo) && raw.tempo >= .75 && raw.tempo <= 1.25) motion.tempo = raw.tempo
   const durations = {}
   for (const key of poseKeys) {
@@ -127,4 +129,10 @@ export function chooseLine(value, last, random = Math.random) {
   if (!Array.isArray(value)) return value
   const pool = value.filter(line=>line!==last)
   return pool.length ? pool[Math.floor(random()*pool.length)] : value[0]
+}
+
+export function replyText(content) {
+  if (!Array.isArray(content)) return ''
+  return content.filter(part=>part?.type==='text' && typeof part.text==='string')
+    .map(part=>part.text.trim()).filter(Boolean).join('\n')
 }

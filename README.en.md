@@ -35,6 +35,8 @@ Press Ctrl + Enter (⌘ + Enter on Mac) to save. **Discard edits** restores the 
 
 **Chat and persona** lets you set a name, how the pet addresses you, and a personality prompt. Save to apply it on the next message in the bound session. Idle behavior and bubble presets remain independent. Sessions share tool permissions and a project directory. Each pet can select its own model and supported reasoning effort without changing DSH defaults. By default, existing chats retain their selection and new chats use the DSH default. Resetting an override applies the current DSH default. Reopening a deleted chat creates a replacement.
 
+Check the installed skin summary for pose coverage, animations and local edits. Compare poses to see fallback images. Advanced options let you adjust idle sway and pivot, override a single effect or restore its default. A temporarily unavailable conversation can be retried or replaced explicitly.
+
 When bubbles are enabled, the active pet chat shows a short excerpt from the latest assistant reply on completion. Work chats keep preset lines. By default, notifications are muted only while viewing the completed session in the focused window. Refresh checks the catalog without installing anything. Download again repairs installed assets.
 
 Persona preferences are stored in the browser and under `~/.dsh/desk-pet-chats/` on the host. They are sent to the selected model in pet chats and excluded from settings backups and skin submissions. Keep secrets out of these fields. Removing a skin retains its old conversation and persona.

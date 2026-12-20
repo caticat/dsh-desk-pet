@@ -237,6 +237,11 @@ export function SkinMaker({ t, busy, install, catalog=[], installed=[] }) {
           else delete effects[effectEvent]
           setMeta({...meta,effects})
         }},['',...petEffects].map(key=>h('option',{key,value:key},t('fx.'+(key||'auto'))))),
+        effect && h('button',{type:'button',disabled:locked,onClick:()=>{
+          const effects={...meta.effects}
+          delete effects[effectEvent]
+          setMeta({...meta,effects})
+        }},t('fx.reset')),
         h('div',{style:{position:'relative',width:104,height:104}},
           h('img',{width:104,height:104,alt:'',src:(art[meta.bindings?.[effectEvent]]||art[effectEvent]||art[actions[effectEvent]?.fallback]||art['idle-calm'])?.url}),
           h(WorkingFx,{effect,pose:effectEvent,level:actions[effectEvent].level})))),

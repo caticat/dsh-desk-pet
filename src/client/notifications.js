@@ -1,3 +1,4 @@
+import { replyText } from '../../actions.js'
 import { services } from './runtime.js'
 import { store } from './state.js'
 import { routeBase } from './skins.js'
@@ -24,7 +25,8 @@ export function clipSummary(raw, maxLen) {
       .replace(/^\d+\.\s+/, '')
       .replace(/!\[([^\]]*)\]\([^)]+\)/g, '$1')
       .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
-      .replace(/[`*_~]/g, '')
+      .replace(/(\*\*|~~|\x60)(.+?)\1/g, '$2')
+      .replace(/(^|\s)(_{1,2}|\*)(\S.*?)(?:\2)(?=$|[\s.,!?。，！？])/g,'$1$3')
       .replace(/\|/g, ' ')
       .replace(/\s+/g, ' ')
       .trim()
@@ -213,12 +215,7 @@ export function completedTurn(id,source=sessionEvents(id)) {
     }
     if (ev.type === 'assistant/message') {
       var content = ev.data && ev.data.message && ev.data.message.content
-      for (var j = Array.isArray(content) ? content.length - 1 : -1; j >= 0; j--) {
-        if (content[j].type === 'text' && content[j].text) {
-          summary = content[j].text
-          break
-        }
-      }
+      summary=replyText(content)
       if (summary) break
     }
   }

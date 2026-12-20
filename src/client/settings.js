@@ -6,7 +6,7 @@ import { settingsCSS } from './settings-style.js'
 import { LineEditor } from './line-editor.js'
 import { Speech, idleRange, phrase, skinProfile } from './personality.js'
 import { PosePreview } from './preview.js'
-import { required as BASE_POSES, optionalPoses as EXTRA_POSES } from '../../actions.js'
+import { poseKeys, required as BASE_POSES, optionalPoses as EXTRA_POSES } from '../../actions.js'
 import { React, h, services } from './runtime.js'
 import { store, behavior, behaviorDefaults, SIZE_MIN, SIZE_MAX, DEFAULT_THRESHOLDS, normalizeSkin, normalizeThresholds, clampSize, writeSettings, useSnapshot } from './state.js'
 import { skinMeta, BUILTIN_SKINS, routeBase, mountPath, loadSkins, downloadSkin, importError, importSkin, removeSkin, useSkins } from './skins.js'
@@ -266,6 +266,13 @@ function SkinPicker(props) {
         }),
         skin.github && link('https://github.com/'+skin.github,t('skin.author',{author:skin.author||skin.github}))),
       h('span',{className:'dp-note'},skinText(skin.description)),
+      h('div',{className:'dp-note','data-action':'skin-overview'},
+        t('profile.'+(settings.personalities[skin.id]||skinProfile(skin)))+' · '+
+        (skin.kind==='slime'?t('skin.slime'):t('pet.stats',{
+          n:poseKeys.filter(key=>skin.poses?.[key]?.body).length,total:poseKeys.length,
+          clips:Object.keys(skin.motion?.strips||{}).length,
+          custom:Object.keys(settings.poseOverrides[skin.id]||{}).length+Object.keys(settings.effectOverrides[skin.id]||{}).length
+        }))),
       skin.minPluginVersion && h('span',{className:'dp-note'},'DSH Desk Pet ≥ '+skin.minPluginVersion)),
 
       h(PetChat,{key:'chat-'+skin.id,skin:skin.id,t,resetVersion}),
@@ -327,6 +334,8 @@ function SkinPicker(props) {
         h('summary',null,t('skin.more')),
         item.minPluginVersion && h('span',{className:'dp-note'},'DSH Desk Pet ≥ v'+item.minPluginVersion),
         !!item.poseCount && h('span',{className:'dp-note'},t('skin.count',item)),
+        !!Object.keys(item.fallbacks||{}).length && h('span',{className:'dp-note'},
+          Object.entries(item.fallbacks).map(([from,to])=>t('pose.'+from)+' → '+t('pose.'+to)).join(' · ')),
         item.tags?.length > 0 && h('span',{className:'dp-tags'},item.tags.map(tag=>'#'+tag).join(' ')),
         item.license && link('https://github.com/caticat/dsh-desk-pet-skins/tree/'+(item.revision||'main')+'/'+id,item.license),
         canReinstall && action(t('v.reinstall'),'reinstall',()=>run(downloadSkin(id,false),'v.done'),id)),

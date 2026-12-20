@@ -1,4 +1,4 @@
-import { poseKeys, speechEvents } from '../../actions.js'
+import { poseKeys, petEffects, normalizeMotion, speechEvents } from '../../actions.js'
 import { React } from './runtime.js'
 
 var STORAGE_KEY = 'dsh-desk-pet.settings'
@@ -69,7 +69,7 @@ export function readSettings(backup) {
     lines: {},
     personalities: {},
     defaultActions: {},
-    poseOverrides: {},
+    poseOverrides: {}, effectOverrides:{}, movement:{},
     favorites: [],
     contributor: '',
     snapToSurface: true,
@@ -93,6 +93,16 @@ export function readSettings(backup) {
     if (typeof parsed.contributor === 'string' && /^[a-z0-9-]{1,39}$/i.test(parsed.contributor)) next.contributor = parsed.contributor
     for (const [id,value] of Object.entries(parsed.defaultActions || {})) {
       if (SKIN_ID_RE.test(id) && value === true) next.defaultActions[id] = true
+    }
+    for (const [id, map] of Object.entries(parsed.effectOverrides || {})) {
+      if (!SKIN_ID_RE.test(id)) continue
+      const keys=poseKeys.filter(key=>petEffects.includes(map?.[key]))
+      if(keys.length)next.effectOverrides[id]=Object.fromEntries(keys.map(key=>[key,map[key]]))
+    }
+    for (const [id,value] of Object.entries(parsed.movement || {})) {
+      if(!SKIN_ID_RE.test(id)) continue
+      const {seat,sway}=normalizeMotion({seat:value?.seat,sway:value?.sway})
+      if(seat!=null || sway!=null)next.movement[id]={seat,sway}
     }
     for (const [id, map] of Object.entries(parsed.poseOverrides || {})) {
       if (!SKIN_ID_RE.test(id)) continue
@@ -267,4 +277,13 @@ export function levelOf(percent, thresholds) {
   if (percent >= t.anxious) return 'anxious'
   if (percent >= t.full) return 'full'
   return 'calm'
+}
+
+export function movement(skin) {
+  const local=store.get().settings.movement[skin?.id]
+  return {seat:local?.seat ?? skin?.motion?.seat ?? 76,sway:local?.sway ?? skin?.motion?.sway ?? 1}
+}
+export function motionStyle(skin) {
+  const {seat,sway}=movement(skin)
+  return {'--pet-seat':seat+'%','--pet-sway':String(sway),'--pet-tempo':skin?.motion?.tempo||1}
 }

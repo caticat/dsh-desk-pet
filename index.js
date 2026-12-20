@@ -1,7 +1,7 @@
 import { petCatalog, validateChoice, currentModel, selectPetModel } from './pet-models.js'
 import { randomUUID } from 'node:crypto'
 import { metadata, submissionRoute } from './community.js'
-import { required, publicPersona, normalizeSpeech, normalizeMotion, spriteLayers } from './actions.js'
+import { replyText, required, publicPersona, normalizeSpeech, normalizeMotion, spriteLayers } from './actions.js'
 /**
  * Host half of dsh-desk-pet.
  *
@@ -63,15 +63,7 @@ function sessionIdOf(session) {
 function extractLastAssistantText(event) {
   if (!event || event.type !== 'assistant/message') return null
   const content = event.data && event.data.message && event.data.message.content
-  if (!Array.isArray(content)) return null
-  for (let i = content.length - 1; i >= 0; i -= 1) {
-    const block = content[i]
-    if (!block || block.type !== 'text' || typeof block.text !== 'string') continue
-    const text = block.text.trim()
-    if (!text) continue
-    return text.length > MAX_REPLY_TEXT ? text.slice(0, MAX_REPLY_TEXT) : text
-  }
-  return null
+  return replyText(content).slice(0,MAX_REPLY_TEXT) || null
 }
 
 function pushNotifyEvent(entry) {
@@ -843,6 +835,17 @@ export async function handleDeskPetRequest(req, res, ctx) {
     try {
       const {skin,op,choice,sessionId}=JSON.parse((await readLimited(req,8192)).toString('utf8'))
       if (!isValidSkinId(skin)) throw Error()
+      if (op==='status') {
+        const linked=sessionId && await linkedSession(ctx,skin,sessionId)
+        sendJson(res,200,{current:linked ? currentModel(ctx,sessionId) : null,selected:await readJsonFile(modelFile(skin))})
+        return
+      }
+      if (op==='owner') {
+        const file=roleFile(sessionId)
+        const id=file && (await readJsonFile(file))?.skin
+        sendJson(res,200,{owner:id && isValidSkinId(id) && await linkedSession(ctx,id,sessionId) ? id : null})
+        return
+      }
       if (op==='save') {
         if (choice!==null && !choice) throw Error()
         await setPetSelection(ctx,skin,choice)
