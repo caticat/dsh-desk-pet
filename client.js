@@ -2709,8 +2709,9 @@ var deskPet = (() => {
       const ending = old && old.skin === skin && old.sessionId === sessionId && pose.startsWith("idle-") && old.pose !== pose ? playable(skin, old.seq.end) : [];
       if (seq) prior.current = { skin, sessionId, seq, pose };
       if (!seq && !ending.length) return;
-      const { intro, loop, pick } = sequenceParts(skin, seq, pat?.repeat, last.current[pose]);
-      if (pick) last.current[pose] = pick;
+      const historyKey = skin.id + ":" + pose;
+      const { intro, loop, pick } = sequenceParts(skin, seq, pat?.repeat, last.current[historyKey]);
+      if (pick) last.current[historyKey] = pick;
       let timer, i = 0;
       function step() {
         let key, ms = 1e3 / (seq?.fps || 4);
@@ -6019,6 +6020,9 @@ var deskPet = (() => {
     if (!skin) return null;
     const layerSkin = skin.kind !== "slime";
     const defined = (key) => !layerSkin || !!skin.poses?.[key]?.body;
+    const alternatives = animated && !sequence?.loop?.some(defined) ? (sequence?.variants || []).filter(defined) : [];
+    const weights = /* @__PURE__ */ new Map();
+    for (const key of alternatives) weights.set(key, (weights.get(key) || 0) + 1);
     const count = poseKeys.filter(defined).length;
     const fallbackName = (key) => {
       const alternative = actions[key].fallback;
@@ -6202,6 +6206,11 @@ var deskPet = (() => {
                 h("option", { value: "" }, t("bind.auto") + (sequence ? " · " + t("bind.sequence") : !selected && actual && pose !== actual ? " · " + t("pose." + actual) : "")),
                 poseKeys.filter(defined).map((k) => h("option", { key: k, value: k }, t("pose." + k)))
               )
+            ),
+            weights.size > 1 && h(
+              "div",
+              { className: "dp-note", "data-action": "preview-choices" },
+              t(weights.size === alternatives.length ? "hub.rotate" : "hub.weighted") + " · " + [...weights].map(([key, n]) => t("pose." + key) + (n > 1 ? " ×" + n : "")).join(" / ")
             ),
             selected && h(
               "div",
@@ -7447,6 +7456,8 @@ var deskPet = (() => {
   // src/client/locale.js
   var NS = "dsh-desk-pet";
   var EN = {
+    "hub.rotate": "Random start, no consecutive repeats",
+    "hub.weighted": "Weighted random",
     "hub.manage": "Manage companion",
     "hub.search": "Search installed",
     "hub.compact": "Compact",
@@ -8017,6 +8028,8 @@ var deskPet = (() => {
     "section.title": "Companion"
   };
   var ZH = {
+    "hub.rotate": "首次随机，避免连续重复",
+    "hub.weighted": "按权重随机",
     "hub.manage": "管理当前伙伴",
     "hub.search": "搜索已安装伙伴",
     "hub.compact": "紧凑",

@@ -39,8 +39,9 @@ export function useSequence(skin,pose,snapshot,enabled) {
       old.pose!==pose ? playable(skin,old.seq.end) : []
     if(seq)prior.current={skin,sessionId,seq,pose}
     if(!seq && !ending.length)return
-    const {intro,loop,pick}=sequenceParts(skin,seq,pat?.repeat,last.current[pose])
-    if(pick)last.current[pose]=pick
+    const historyKey=skin.id+':'+pose
+    const {intro,loop,pick}=sequenceParts(skin,seq,pat?.repeat,last.current[historyKey])
+    if(pick)last.current[historyKey]=pick
     let timer,i=0
     function step(){
       let key,ms=1000/(seq?.fps||4)

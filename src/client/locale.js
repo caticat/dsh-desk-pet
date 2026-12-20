@@ -3,6 +3,8 @@ import { actions } from '../../actions.js'
 var NS = 'dsh-desk-pet'
 
 var EN = {
+  'hub.rotate': "Random start, no consecutive repeats",
+  'hub.weighted': "Weighted random",
   'hub.manage': "Manage companion",
   'hub.search': "Search installed",
   'hub.compact': "Compact",
@@ -562,6 +564,8 @@ var EN = {
 }
 
 var ZH = {
+  'hub.rotate': "首次随机，避免连续重复",
+  'hub.weighted': "按权重随机",
   'hub.manage': "管理当前伙伴",
   'hub.search': "搜索已安装伙伴",
   'hub.compact': "紧凑",

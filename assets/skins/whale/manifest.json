@@ -111,10 +111,10 @@
     "en": "Pixel Whale Maid"
   },
   "description": {
-    "zh": "女仆装与向日葵发饰，19 种姿态，支持读书、敲电脑、打盹和摸头。",
-    "en": "Maid outfit and sunflower · 19 poses including reading, typing, naps and head pats."
+    "zh": "女仆装与向日葵发饰，19 种姿态，轻点摸头会回应爱心或彩纸，连点还有特别反应。",
+    "en": "Maid outfit and sunflower · 19 poses. Pat for hearts or confetti, or pat again for a special reaction."
   },
-  "version": "2.1.0",
+  "version": "2.5.0",
   "builtin": true,
   "renderer": "layers",
   "overhang": 0.18,
@@ -265,7 +265,11 @@
       },
       "petted": {
         "fps": 3,
-        "loop": [
+        "variants": [
+          "petted",
+          "celebrating"
+        ],
+        "end": [
           "petted"
         ],
         "repeat": [

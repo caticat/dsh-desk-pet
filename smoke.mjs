@@ -1733,6 +1733,36 @@ console.log('skin registry')
 }
 
 console.log('')
+console.log('bundled whale pat alternatives')
+{
+  const local=makeEnv()
+  local.React=makeReact()
+  const whale=JSON.parse(fs.readFileSync(path.join(here,'assets/skins/whale/manifest.json'),'utf8'))
+  local.window.fetch=async()=>({ok:true,json:async()=>({skins:[{...whale,source:'bundled'}]})})
+  globalThis.window=local.window
+  globalThis.document=local.document
+  const app=applyPlugin(loadPlugin(local),local,makeSessions())
+  const panel=prepare(app.registrations.find(r=>r.slot==='settings.section').component)
+  const render=()=>expand(panel.render({}))
+  const action=key=>findAll(render(),n=>n.props?.['data-action']===key)[0]
+  render()
+  await new Promise(resolve=>setTimeout(resolve,0))
+  action('preview-toggle').props.onClick()
+  action('preview-pose').props.onChange({target:{value:'petted'}})
+  check('bundled pat shows alternatives and a repeat sequence',!!action('preview-choices') && !!action('preview-repeat'))
+  const frames=[]
+  for(let i=0;i<6;i++){
+    action('preview-sequence').props.onClick()
+    frames.push(findAll(render(),n=>n.props?.['data-pet-pose']==='petted')[0]?.props['data-pet-frame'])
+  }
+  check('six separate pats alternate hearts and confetti while retaining the pat event',
+    frames.every((key,i)=>['petted','celebrating'].includes(key) && key!==frames[i-1]),frames)
+  action('pose-override').props.onChange({target:{value:'reading'}})
+  check('fixed pat hides alternatives and repeat controls',!action('preview-choices')&&!action('preview-repeat'))
+  globalThis.window=env.window
+  globalThis.document=env.document
+}
+
 console.log('optional skin download')
 {
   const local = makeEnv()
@@ -2406,6 +2436,29 @@ console.log('extended pet actions')
   check('second skin has its own greeting',!!speech() && speech()!=='早上好')
   probe.render({sessionId:'b'})
   check('changing DSH chats cancels a pending test greeting',!speech())
+  const whale=JSON.parse(fs.readFileSync(path.join(here,'assets/skins/whale/manifest.json'),'utf8'))
+  local.window.fetch=async()=>({ok:true,json:async()=>({skins:[{...whale,source:'bundled'}]})})
+  detail('refresh-skins').props.onClick()
+  await new Promise(resolve=>setTimeout(resolve,0))
+  detail('preview-pose').props.onChange({target:{value:'petted'}})
+  detail('pose-override').props.onChange({target:{value:''}})
+  function tapWhale(){
+    const view=render()
+    view.props.onPointerDown(pointer)
+    view.props.onPointerUp(pointer)
+    render()
+    return render().props['data-pet-frame']
+  }
+  const one=tapWhale()
+  advance(2050)
+  render()
+  advance(400)
+  const two=tapWhale()
+  check('live bundled pat alternates after settling',[one,two].sort().join()==='celebrating,petted',[one,two])
+  tapWhale()
+  advance(350)
+  check('live rapid pat uses confetti in the middle of the loop',render().props['data-pet-frame']==='celebrating')
+
   globalThis.window = env.window
   globalThis.document = env.document
 }

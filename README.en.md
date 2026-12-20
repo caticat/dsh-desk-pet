@@ -6,6 +6,10 @@ Companion sits above the composer and follows the selected conversation. Pixel W
 
 The sidebar project is named 伙伴. Upgrades rename the old default title 宠物 in place, keeping the project path, chats and preferences. Custom titles and name conflicts are left alone. The plugin ID remains `dsh-desk-pet`.
 
+## Try two reactions to one event
+
+Pat Pixel Whale Maid while idle. Wait two seconds and pat again. The first pat picks hearts or confetti at random, then alternates. Pat again before the reaction finishes for a special loop. Both use the pat phrases. To preview, select Pat with the companion default and press Replay twice. Enable animations and sequences and turn off basic mode and reduced motion.
+
 ## New in 2.5.0
 
 - With five or more companions, search and sort the installed list or use compact cards. In the action editor, choose effects directly or play a routine without sending messages.

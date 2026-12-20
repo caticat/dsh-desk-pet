@@ -73,6 +73,10 @@ export function PosePreview({ skins, current, t, profile }) {
   if (!skin) return null
   const layerSkin = skin.kind !== 'slime'
   const defined = key => !layerSkin || !!skin.poses?.[key]?.body
+  const alternatives = animated && !sequence?.loop?.some(defined)
+    ? (sequence?.variants || []).filter(defined) : []
+  const weights = new Map()
+  for (const key of alternatives) weights.set(key,(weights.get(key)||0)+1)
   const count = poseKeys.filter(defined).length
   const fallbackName = key => {
     const alternative = actions[key].fallback
@@ -195,6 +199,9 @@ export function PosePreview({ skins, current, t, profile }) {
                 onChange:e => assign(e.target.value) },
                 h('option', { value:'' }, t('bind.auto') + (sequence?' · '+t('bind.sequence'):!selected && actual && pose!==actual ? ' · ' + t('pose.'+actual) : '')),
                 poseKeys.filter(defined).map(k => h('option',{ key:k, value:k },t('pose.'+k))))),
+            weights.size>1 && h('div',{className:'dp-note','data-action':'preview-choices'},
+              t(weights.size===alternatives.length?'hub.rotate':'hub.weighted')+' · '+
+              [...weights].map(([key,n])=>t('pose.'+key)+(n>1?' ×'+n:'')).join(' / ')),
             selected && h('div',{className:'dp-edited',role:'status'},
               t('bind.result',{event:t('pose.'+pose),pose:t('pose.'+selected)})),
             selected && skin.motion?.sequences?.[pose] && settings.routines && h('span',{className:'dp-note'},t('bind.manual')),
