@@ -91,6 +91,11 @@ export const settingsCSS = `
 .dpet-settings .dp-group>summary::-webkit-details-marker{display:none}
 .dpet-settings .dp-group>summary>.dp-heading{margin-right:auto}
 .dpet-settings .dp-group[open]>summary .dp-note{display:none}
+.dpet-settings .dp-tour{display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:8px;background:var(--tint);border-radius:9px;font-size:12px}
+.dpet-settings .dp-tour div{flex:1 1 84px;min-width:0;text-align:center}
+.dpet-settings .dp-tour progress{display:block;width:100%;height:6px;margin-top:4px;accent-color:var(--blue)}
+.dpet-settings .dp-selective{width:100%;display:grid;gap:8px;padding:10px;background:var(--soft);border-radius:8px;box-sizing:border-box}
+.dpet-settings .dp-selective .dp-toggle{min-height:30px}
 .dpet-settings .dp-restore{border:1px solid var(--rule);border-radius:8px;padding:10px}
 .dpet-settings .dp-restore :is(span,.dp-note){flex-basis:100%;overflow-wrap:anywhere}
 .dpet-settings .dp-group>summary::after{content:'';width:6px;height:6px;flex:none;border:solid var(--muted);border-width:0 1.5px 1.5px 0;transform:rotate(-45deg);margin-right:3px}

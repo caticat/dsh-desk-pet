@@ -45,20 +45,53 @@ export function Manager({skin,t,busy,run,catalog=[]}) {
 }
 
 // Single-companion files never carry global settings, links or other roles.
-export function companionPatch(settings,id,base={}){
+const fields=['personalities','poseOverrides','movement','defaultActions','effectOverrides','lines']
+const sections=[
+  ['profile.title',['personalities']],
+  ['hub.drawing',['poseOverrides']],
+  ['hub.posture',['movement']],
+  ['bind.useDefault',['defaultActions']],
+  ['fx.title',['effectOverrides']],
+  ['lines.title',['lines']]
+]
+export function companionPatch(settings,id,base={},selected=fields){
   const belongs=key=>key===id||key.startsWith(id+':')
   const out={}
-  for(const field of ['personalities','poseOverrides','movement','defaultActions','effectOverrides','lines']){
+  for(const field of selected){
     const keep=Object.entries(base[field]||{}).filter(([key])=>!belongs(key))
-    const take=Object.entries(settings[field]||{}).filter(([key])=>belongs(key))
+    const take=Object.entries(settings[field]||{}).filter(([key,value])=>belongs(key) && (field!=='defaultActions'||value===true))
     out[field]=Object.fromEntries([...keep,...take])
   }
   return out
 }
 
+// A missing category in a partial backup must never reset that category.
+export function backupSections(raw,normalized,current,id){
+  const before=companionPatch(current,id)
+  const after=companionPatch(normalized,id)
+  const canonical=value=>JSON.stringify(value,(_,v)=>v && typeof v==='object' && !Array.isArray(v)?
+    Object.fromEntries(Object.entries(v).sort(([a],[b])=>a.localeCompare(b))):v)
+  return sections.flatMap(([title,keys])=>{
+    const changed=keys.filter(key=>{
+      if(!Object.hasOwn(raw,key))return false
+      const map=raw[key]
+      if(!map || typeof map!=='object' || Array.isArray(map))throw Error('backup')
+      const items=Object.keys(map).filter(k=>k===id||k.startsWith(id+':'))
+      if(key==='defaultActions' && map[id]===false)return !!before[key][id]
+      if(!items.length && Object.keys(map).length)return false
+      if(items.length!==Object.keys(after[key]).length || items.some(k=>canonical(map[k])!==canonical(after[key][k])))throw Error('backup')
+      return canonical(before[key])!==canonical(after[key])
+    })
+    if(!changed.length)return []
+    const hasValues=changed.some(key=>Object.keys(after[key]).length)
+    return [{title,changed,hasValues}]
+  })
+}
+
 export function Maintenance({t,skinText,openInstalled}) {
   const snap=useSnapshot(), skins=useSkins()
   const readVersion=React.useRef(0)
+  const [choices,setChoices]=React.useState([])
   const [restore,setRestore]=React.useState(null)
   const [msg,setMsg]=React.useState('')
   const skin=skinMeta(snap.settings.skin)
@@ -90,8 +123,10 @@ export function Maintenance({t,skinText,openInstalled}) {
     } catch { setMsg('hub.backupFailed') } finally { setWorking(false) }
   }
   function applyBackup(){
+    const selected=restore.single?restore.sections.filter(s=>choices.includes(s.title)).flatMap(s=>s.changed):null
+    if(selected && !selected.length && !include)return
     const finish=failed=>{
-      const ok=writeSettings(restore.single?companionPatch(restore,restore.skin,store.get().settings):{...restore,skin:target,companionStats:store.get().settings.companionStats})
+      const ok=writeSettings(restore.single?companionPatch(restore,restore.skin,store.get().settings,selected):{...restore,skin:target,companionStats:store.get().settings.companionStats})
       setRestore(null)
       setMsg(failed.length?{failed}:ok?'v.done':'')
       setWorking(false)
@@ -117,7 +152,11 @@ export function Maintenance({t,skinText,openInstalled}) {
       if(data.plugin!=='dsh-desk-pet'||![1,2].includes(data.schema)||typeof data.settings?.skin!=='string'||
         !/^[a-z0-9][a-z0-9_-]{0,47}$/.test(data.settings.skin)||!single&&!Number.isFinite(data.settings.size))throw Error()
       const settings=readSettings(JSON.stringify(data.settings))
-      if(single)settings.single=true
+      if(single){
+        settings.single=true
+        settings.sections=backupSections(data.settings,settings,store.get().settings,settings.skin)
+        if(request===readVersion.current)setChoices(settings.sections.filter(s=>s.hasValues).map(s=>s.title))
+      }
       const rows=data.personal??[]
       if(!Array.isArray(rows) || new Set(rows.map(row=>row.id)).size!==rows.length)throw Error()
       const entries=rows.map(({id,role,model})=>{
@@ -144,11 +183,18 @@ export function Maintenance({t,skinText,openInstalled}) {
     restore && h('div',{className:'dp-actions dp-restore'},
       missing && h('span',{role:'alert','data-action':'missing-backup-companion'},t(restore.single?'hub.installFirst':'prefs.backupMissing',{id:restore.skin})),
       h('div',{className:'dp-note'},restore.single?t('hub.singleReview')+' · '+restore.skin:t('prefs.backupPreview',{name:skinText(skinMeta(target)?.name)||target,size:restore.size})),
+      restore.single && h('div',{className:'dp-selective','data-action':'restore-fields'},
+        h('strong',null,skinText(skinMeta(restore.skin)?.name)||restore.skin),
+        !restore.sections.length && h('p',{className:'dp-note'},t('hub.same')),
+        restore.sections.map(({title,hasValues})=>h('label',{className:'dp-toggle',key:title},
+          h('span',null,t(title),!hasValues && h('small',{className:'dp-note'},' · '+t('hub.toDefault'))),
+          h('input',{type:'checkbox',role:'switch','data-restore-field':title,checked:choices.includes(title),disabled:working,
+            onChange:e=>setChoices(e.target.checked?[...choices,title]:choices.filter(key=>key!==title))})))),
       privateData.length>0 && h('details',{style:{width:'100%'}},
         h('summary',null,t('hub.review')),
         privateData.map(({id,role,model})=>h('pre',{key:id,className:'dp-prompt'},[id,role?.name,role?.address,role?.prompt,model?.provider,model?.model,model?.reasoningEffort].filter(Boolean).join('\n'))),
         h('label',{className:'dp-toggle'},t('hub.trust'),h('input',{type:'checkbox',role:'switch',checked:include,disabled:working,'data-action':'include-private',onChange:e=>setInclude(e.target.checked)}))),
-      button(t(include?'hub.apply':'prefs.backupConfirm'),applyBackup,{disabled:working||!!(restore.single&&missing),'data-action':'restore-settings'}),
+      button(t(include?'hub.apply':restore.single?'hub.restorePicked':'prefs.backupConfirm'),applyBackup,{disabled:working||!!(restore.single&&(missing||!include&&!choices.length)),'data-action':'restore-settings'}),
       button(t('skin.cancel'),()=>setRestore(null),{disabled:working})),
     msg && h('p',{role:'status'},msg.failed?t('hub.partial')+' '+msg.failed.join(', '):t(msg)),
     h('h4',null,t('v.diagnostics')),

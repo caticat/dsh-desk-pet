@@ -83,6 +83,10 @@ export var CSS = [
   '@keyframes dsh-nod{35%{transform:translateY(-4%) rotate(-3deg)}65%{transform:scale(1.03,.96)}}',
   '@media (prefers-reduced-motion: reduce){.dsh-desk-pet__float,.dsh-desk-pet__blob,.dsh-desk-pet__face,.dsh-desk-pet__bubble,.dsh-desk-pet__shadow,.dsh-desk-pet__sprite-box,.dsh-desk-pet__fx-spark,.dsh-desk-pet__fx-sweat,.dsh-desk-pet__fx-steam,.dsh-desk-pet__ahoge,.dsh-desk-pet__blink,.dsh-desk-pet__fx-r{animation:none!important}}',
   `
+  @media (prefers-reduced-motion:no-preference){
+    [data-pet-animated="true"] .dsh-desk-pet__accent{animation:dsh-accent 1.35s ease-in-out infinite}
+    @keyframes dsh-accent{0%,100%{transform:translateY(0);opacity:.88}50%{transform:translateY(-2%);opacity:1}}
+  }
   [data-pet-fx-enabled="false"] :is(.dsh-desk-pet__fx,.dsh-desk-pet__bubble,[data-confetti="true"],[data-decoration="true"]){display:none!important}
   @media (prefers-reduced-motion:no-preference){
     [data-pet-animated="true"][data-pet-pose="landing"] .dsh-desk-pet__blink{animation:dsh-land-blink .28s step-end both}

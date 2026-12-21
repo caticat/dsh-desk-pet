@@ -2479,6 +2479,11 @@ console.log('extended pet actions')
     const item=whale.motion.reactions.petted.find(item=>item.start[0]===key)
     const fx=findAll(expand(render()),n=>n.props?.['data-explicit']===item?.effect)
     const text=speech()
+    const box=findAll(expand(render()),n=>n.props?.className==='dsh-desk-pet__sprite-box')[0]
+    const body=findAll(box,n=>n.props?.className==='dsh-desk-pet__sprite')[0]
+    check('pat isolates one original accent for '+key, fx.length===1 &&
+      fx[0].props.className==='dsh-desk-pet__accent' && !!fx[0].props.style.clipPath &&
+      !!body?.props.style.clipPath && !findAll(box,n=>n.props?.className==='dsh-desk-pet__fx'||n.props?.['data-confetti']==='true').length)
     check('matching effect and phrase for '+key,!!item && fx.length>0 && [item.zh,item.en].includes(text),[fx.length,text])
   }
   verifyBundle(one)
@@ -2491,6 +2496,9 @@ console.log('extended pet actions')
   tapWhale()
   advance(350)
   check('live rapid pat uses confetti in the middle of the loop',render().props['data-pet-frame']==='celebrating')
+  const burst=expand(render())
+  check('rapid pat shows confetti without extra corner art',findAll(burst,n=>n.props?.['data-confetti']==='true').length===1 &&
+    !findAll(burst,n=>n.props?.className==='dsh-desk-pet__accent').length)
   check('stats count pats per companion',JSON.parse(local.storage.get(statsKey)||'{}').pats===3)
   flushStats?.()
   check('foreground time counts elapsed milliseconds',JSON.parse(local.storage.get(statsKey)||'{}').ms>=2800)

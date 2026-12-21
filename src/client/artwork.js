@@ -177,6 +177,12 @@ var LAYER_STYLE = {
   imageRendering: 'auto',
 }
 
+// This boundary runs through transparent padding on both whale canvases.
+// Keep one hand-drawn accent across a sequence, even when the body changes.
+const boundary='0% 41%,16% 41%,22% 31%,22% 4%,70% 4%,70% 24%,83% 41%,100% 41%'
+const characterClip='polygon('+boundary+',100% 100%,0% 100%)'
+const accentClip='polygon('+boundary+',100% 0%,0% 0%)'
+
 export function WhaleArt(props) {
   var pose = props.pose || 'idle-calm'
   var level = props.level || 'calm'
@@ -191,6 +197,12 @@ export function WhaleArt(props) {
   const clip = meta?.motion?.strips?.[actual]
   const effect=store.get().settings.effectOverrides[props.skin]?.[props.event || pose] || props.reactionEffect || meta?.motion?.effects?.[props.event || pose]
 
+  const corners=meta?.motion?.whaleCorners ||
+    (meta?.builtin && ['whale','whale-hoodie'].includes(meta.id)?['petted','celebrating']:null)
+  const separate=corners?.includes(actual)
+  const donor=effect==='heart'?'petted':effect==='stars'?'celebrating':!effect && separate?actual:null
+  const accent=corners?.includes(donor) && meta.poses[donor]?.body
+  const confetti=!effect && actual==='celebrating' && layers?.fxL && !broken.includes(layers.fxL)
   function layerImg(key, className, src, zIndex) {
     if (!src || broken.includes(src)) return null
     if (effect && (meta?.motion?.decorations?.[actual]?.includes(key) || (actual==='celebrating' && (key==='fxL'||key==='fxR')))) return null
@@ -209,7 +221,7 @@ export function WhaleArt(props) {
       width: size,
       height: size,
       draggable: false,
-      style: { ...LAYER_STYLE, zIndex, ...(strip ? {
+      style: { ...LAYER_STYLE, zIndex, ...(separate && key==='body'?{clipPath:characterClip}:{}), ...(strip ? {
         width: (clip.frames * 100) + '%', maxWidth: 'none', objectFit: 'fill',
         ...(Number.isInteger(props.frame) ? {
           animation: 'none', transform: 'translateX(' + (-100 * props.frame / clip.frames) + '%)',
@@ -233,6 +245,8 @@ export function WhaleArt(props) {
       style: { position: 'relative', width: '100%', height: '100%', isolation: 'isolate' },
     },
     spriteLayers.map(([key, css, z]) => layerImg(key, 'dsh-desk-pet__' + css, layers[key], z)),
+    accent && !confetti ? h('img',{src:accent,alt:'',draggable:false,'data-decoration':'true','data-explicit':effect||undefined,
+      className:'dsh-desk-pet__accent',style:{...LAYER_STYLE,clipPath:accentClip,zIndex:5}}) :
     // Hand-drawn reactions already carry their own heart, sparkle or tears.
     effect ? h(WorkingFx,{effect}) : (meta?.motion?.decorations?.[actual]?.some(key=>layers[key]) ||
     (pose === 'petted' || pose === 'celebrating' || pose === 'error') &&

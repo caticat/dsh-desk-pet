@@ -211,6 +211,7 @@
     }
   },
   "motion": {
+    "whaleCorners": ["petted", "celebrating"],
     "personality": "playful",
     "strips": {
       "working-calm": {

@@ -1,6 +1,6 @@
 import {ReactionEditor} from './reactions.js'
 import { framesFrom, fromInstalled } from './frames.js'
-import { WorkingFx } from './artwork.js'
+import { WorkingFx,WhaleArt } from './artwork.js'
 import { idleDefaults,idleDuration } from './personality.js'
 import {idleActivities} from '../../actions.js'
 import { Timeline,timing,inspectMotion } from './sequence.js'
@@ -31,6 +31,9 @@ function bounds(img) {
   return {height:bottom-top+1,center:(left+right)/2,bottom,edge:left===0||right===127||top===0||bottom===127}
 }
 
+const slots=['current','2','3','4','5']
+// Keep only unsaved work in this window, including failed writes after unmount.
+const unsaved=new Map()
 export function SkinMaker(props) {
   const [slot,setSlot]=React.useState(()=>{
     try{
@@ -55,12 +58,13 @@ function Editor({ t, busy, install, catalog=[], installed=[],slot,switchSlot,kee
   const [fps,setFps]=React.useState(8)
   const [effectEvent,setEffectEvent]=React.useState('celebrating')
   const available = storageAvailable()
-  const [storage,setStorage] = React.useState(available ? 'loading' : 'temporary')
+  const [storage,setStorage] = React.useState('loading')
   const ready = storage !== 'loading'
   const baseline = React.useRef(null)
   const [savedAt,setSavedAt]=React.useState(0)
   const [retry,setRetry]=React.useState(0)
   const [discard,setDiscard]=React.useState('')
+  const [directory,setDirectory]=React.useState({})
   const [destination,setDestination]=React.useState('')
   const [status,setStatus] = React.useState(available ? 'draft.loading' : 'draft.error')
   const [reset,setReset] = React.useState(false)
@@ -83,39 +87,44 @@ function Editor({ t, busy, install, catalog=[], installed=[],slot,switchSlot,kee
   }
   React.useEffect(()=>{setSubmission(null);cancelConfirm()},[art,meta,draft])
   const urls = React.useRef(new Set())
+  React.useEffect(()=>{
+    if(!expanded || !available || storage==='loading')return
+    let active=true
+    Promise.all(slots.filter(key=>key!==slot).map(async key=>{
+      const saved=unsaved.get(key)||await draftStore(undefined,key)
+      const label=saved?.meta?.label || saved?.meta?.zh || saved?.meta?.en || saved?.meta?.id
+      return [key,saved?{label}:null]
+    })).then(entries=>{if(active)setDirectory(Object.fromEntries(entries))}).catch(()=>{})
+    return ()=>{active=false}
+  },[expanded,available,storage,slot])
   React.useEffect(() => () => {
     for (const url of urls.current) URL.revokeObjectURL(url)
     urls.current.clear()
   }, [])
   React.useEffect(()=>{
-    if (!available) return
-    let alive = true
-    function temporary() {
-      if (!alive) return
-      alive = false
-      setStorage('temporary')
-      setStatus('draft.error')
-    }
-    const timeout = window.setTimeout(temporary, 8000)
-    draftStore(undefined,slot).then(saved=>{
-      if (!alive) return
-      window.clearTimeout(timeout)
-      if (saved) {
-        const restored = {}
-        for (const [key,item] of Object.entries(saved.art)) {
-          const url = URL.createObjectURL(item.still||item.file)
-          urls.current.add(url)
-          restored[key] = {...item,url}
-        }
-        baseline.current = { meta:saved.meta, draft:saved.draft, art:restored }
-        setSavedAt(saved.savedAt||0)
-        setMeta(saved.meta)
+    let alive=true
+    function restore(saved,failed){
+      if(!alive)return
+      const recovery=unsaved.get(slot)
+      const data=recovery||saved
+      if(data){
+        const restored=Object.fromEntries(Object.entries(data.art).map(([key,item])=>[key,view(item)]))
+        baseline.current={meta:data.meta,draft:data.draft,art:restored}
+        setSavedAt(saved?.savedAt||0)
+        setMeta(data.meta)
+        setDraft(data.draft)
         setArt(restored)
-        setDraft(saved.draft)
-      } else baseline.current = { meta, draft, art }
-      setStatus(saved ? 'draft.saved' : '')
-      setStorage('ready')
-    }).catch(()=>{window.clearTimeout(timeout);temporary()})
+      } else baseline.current={meta,draft,art}
+      alive=false
+      setStatus(failed||recovery?'draft.error':saved?'draft.saved':'')
+      setStorage(failed||recovery?'temporary':'ready')
+    }
+    if(!available){restore(null,true);return}
+    const timeout=window.setTimeout(()=>restore(null,true),8000)
+    draftStore(undefined,slot).then(saved=>{
+      window.clearTimeout(timeout)
+      restore(saved,false)
+    }).catch(()=>{window.clearTimeout(timeout);restore(null,true)})
     return ()=>{alive=false;window.clearTimeout(timeout)}
   },[])
   function snapshot(){
@@ -125,6 +134,7 @@ function Editor({ t, busy, install, catalog=[], installed=[],slot,switchSlot,kee
   async function duplicate(){
     setWorking(true)
     try{
+      if(unsaved.has(destination))throw Error('hub.occupied')
       await draftStore(snapshot(),destination,true)
       setError('')
       switchSlot(destination)
@@ -133,16 +143,20 @@ function Editor({ t, busy, install, catalog=[], installed=[],slot,switchSlot,kee
   }
   React.useEffect(()=>{
     // Only a successful read followed by an edit may replace the existing draft.
-    if (storage !== 'ready') return
+    if (storage === 'loading') return
     const initial = baseline.current
     if (initial && initial.meta === meta && initial.art === art && initial.draft === draft) return
     baseline.current = null
     const data=snapshot()
     const empty = !Object.keys(art).length && !meta.label && !meta.id && !meta.en && !meta.zh &&
       !Object.keys(draft).length && !meta.persona && !meta.bindings && !meta.sequences && !meta.effects && !meta.reactions && !meta.pastimes && meta.personality==='playful'
+    if(empty)unsaved.delete(slot)
+    else unsaved.set(slot,data)
+    if(storage!=='ready')return
     let active = true
     setStatus('draft.saving')
     draftStore(empty ? null : data,slot).then(()=>{
+      if(unsaved.get(slot)===data)unsaved.delete(slot)
       if (active) {setSavedAt(empty?0:data.savedAt);setStatus(empty ? '' : 'draft.saved')}
     }).catch(()=>{if(active)setStatus('draft.error')})
     return ()=>{active=false}
@@ -163,12 +177,16 @@ function Editor({ t, busy, install, catalog=[], installed=[],slot,switchSlot,kee
       Math.abs(b.bottom-base.bottom)>13 || Math.abs(b.height-base.height)>base.height*.2))
   })
   const locked = busy || working || !ready
+  function replaced(prev,key){
+    if(!prev.motion?.whaleCorners?.includes(key))return prev
+    return {...prev,motion:{...prev.motion,whaleCorners:prev.motion.whaleCorners.filter(k=>k!==key)}}
+  }
   function remove(key) {
     const copy = { ...art }
     URL.revokeObjectURL(copy[key].url)
     urls.current.delete(copy[key].url)
     delete copy[key]
-    if(key==='idle-calm')setMeta(prev=>({...prev,preview:undefined}))
+    setMeta(prev=>({...replaced(prev,key),preview:key==='idle-calm'?undefined:prev.preview}))
     if (Object.values(meta.bindings || {}).includes(key)) {
       const bindings = Object.fromEntries(Object.entries(meta.bindings).filter(([,target])=>target!==key))
       setMeta(prev=>({...prev,bindings}))
@@ -222,7 +240,7 @@ function Editor({ t, busy, install, catalog=[], installed=[],slot,switchSlot,kee
         URL.revokeObjectURL(art[key].url)
         urls.current.delete(art[key].url)
       }
-      setMeta(prev=>({...prev,preview:key==='idle-calm'?undefined:prev.preview,bindings:{...prev.bindings,[key]:''}}))
+      setMeta(prev=>({...replaced(prev,key),preview:key==='idle-calm'?undefined:prev.preview,bindings:{...prev.bindings,[key]:''}}))
       setArt({...art,[key]:view(item)})
       setError('')
     }catch(err){setError(err.message==='skin.limits'?err.message:'maker.canvas')}
@@ -253,31 +271,40 @@ function Editor({ t, busy, install, catalog=[], installed=[],slot,switchSlot,kee
       setWorking(false)
     }
   }
-  const slots=['current','2','3','4','5']
+  const stills=Object.fromEntries(Object.entries(art).map(([key,item])=>[key,{body:item.url}]))
+  const shown=[meta.bindings?.[effectEvent],effectEvent,actions[effectEvent].fallback,'idle-calm'].find(k=>stills[k])
+  function slotName(key,i){
+    const title=t('hub.slot')+' '+(i+1)
+    const info=directory[key]
+    if(key===slot)return title+(meta.label?' · '+meta.label:'')
+    if(info===undefined)return title
+    return title+' · '+(info?info.label||t('hub.used'):t('hub.free'))
+  }
   const fast=[...new Set(allSequences.filter(([key,seq])=>timing(key,seq,meta.motion,idleActivities.includes(key)?idleDuration(meta.personality):null).compressed).map(([key])=>key))]
   const labels=keys=>keys.map(key=>t('pose.'+key)).join(' · ')
   return h('details', { name:'dp-import',className: 'dp-maker',open:keepOpen||undefined,onToggle:e=>{setExpanded(e.currentTarget.open);if(!e.currentTarget.open)cancelConfirm()} },
     h('summary', null, t('maker.title')+' · '+t('hub.slot')+' '+(slot==='current'?1:slot)+(meta.label?' · '+meta.label:'')),
     h('div',{className:'dp-actions dp-community'},
       available && h('select',{'aria-label':t('hub.slot'),'data-action':'draft-slot',value:slot,disabled:locked || status==='draft.saving',onChange:e=>status==='draft.error'?setDiscard(e.target.value):switchSlot(e.target.value)},
-        slots.map((s,i)=>h('option',{key:s,value:s},t('hub.slot')+' '+(i+1)))),
+        slots.map((s,i)=>h('option',{key:s,value:s},slotName(s,i)))),
       h('select',{value:source,disabled:locked,'data-action':'draft-source','aria-label':t('hub.copy'),onChange:e=>{setSource(e.target.value);setCopying(false)}},
         h('option',{value:''},t('hub.copy')),installed.filter(s=>s.poses && !s.needsRepair).map(s=>h('option',{key:s.id,value:s.id},s.name?.[services.language()]||s.name?.zh||s.name?.en||s.id))),
       source && h('button',{type:'button',disabled:locked,'data-action':'draft-import',onClick:()=>copying?copyExisting():(setReset(false),setCopying(true))},t(copying?'v.confirm':'hub.copy')),
       copying && h('button',{type:'button',disabled:locked,onClick:cancelConfirm},t('sub.cancel'))),
+    status==='draft.error' && unsaved.has(slot) && h('p',{className:'dp-warning'},t('hub.inMemory')),
     status==='draft.error' && available && h('div',{className:'dp-actions'},
       storage==='ready' && h('button',{type:'button',disabled:locked,onClick:()=>setRetry(n=>n+1)},t('v.retry')),
-      h('button',{type:'button',disabled:locked,onClick:()=>setDiscard(slot)},t('hub.reload')),
+      h('button',{type:'button',disabled:locked,'data-action':'draft-reload',onClick:()=>setDiscard(slot)},t('hub.reload')),
       discard && h('div',{className:'dp-warning',role:'alert'},t('hub.discard')+' '+(slots.indexOf(discard)+1),
-        h('button',{type:'button',disabled:locked,onClick:()=>switchSlot(discard)},t('v.confirm')),
+        h('button',{type:'button',disabled:locked,'data-action':'draft-discard',onClick:()=>{unsaved.delete(slot);switchSlot(discard)}},t('v.confirm')),
         h('button',{type:'button',onClick:()=>setDiscard('')},t('sub.cancel')))),
     available && h('details',{className:'dp-community'},
       h('summary',null,t('hub.organize')+(savedAt?' · '+new Date(savedAt).toLocaleString():'')),
       h('label',null,t('hub.label'),h('input',{type:'text',maxLength:32,disabled:locked,'data-action':'draft-name',value:meta.label||'',onChange:e=>setMeta({...meta,label:e.target.value})})),
       h('div',{className:'dp-actions'},
-        h('select',{value:destination,disabled:locked,'aria-label':t('hub.dest'),'data-action':'draft-target',onChange:e=>setDestination(e.target.value)},
-          h('option',{value:''},t('hub.dest')),slots.map((s,i)=>s!==slot && h('option',{key:s,value:s},t('hub.slot')+' '+(i+1)))),
-        h('button',{type:'button','data-action':'draft-copy',onClick:duplicate,disabled:locked||!destination||status==='draft.saving'},t('hub.duplicate'))),
+        h('select',{value:destination,disabled:locked,'aria-label':t('hub.dest'),'data-action':'draft-target',onChange:e=>{setDestination(e.target.value);setError('')}},
+          h('option',{value:''},t('hub.dest')),slots.map((s,i)=>s!==slot && h('option',{key:s,value:s,disabled:!!directory[s]},slotName(s,i)))),
+        h('button',{type:'button','data-action':'draft-copy',onClick:duplicate,disabled:locked||!destination||!!directory[destination]||status==='draft.saving'},t('hub.duplicate'))),
       error==='hub.occupied' && h('span',{role:'alert'},t(error))),
     copying && h('p',{role:'alert',className:'dp-warning'},t('hub.overwrite')),
     h('p', { className: 'dp-note' }, t('maker.hint')),
@@ -353,8 +380,9 @@ function Editor({ t, busy, install, catalog=[], installed=[],slot,switchSlot,kee
           setMeta({...meta,effects})
         }},t('fx.reset')),
         h('div',{style:{position:'relative',width:104,height:104}},
-          h('img',{width:104,height:104,alt:'',src:(art[meta.bindings?.[effectEvent]]||art[effectEvent]||art[actions[effectEvent]?.fallback]||art['idle-calm'])?.url}),
-          h(WorkingFx,{effect,pose:effectEvent,level:actions[effectEvent].level})))),
+          shown?h(WhaleArt,{draft:{poses:stills,motion:{effects:meta.effects,whaleCorners:meta.motion?.whaleCorners}},
+            pose:shown,event:effectEvent,size:104,level:actions[effectEvent].level}):
+            h(WorkingFx,{effect,pose:effectEvent,level:actions[effectEvent].level})))),
     ready && h(ReactionEditor,{meta,setMeta,art,t,locked,expanded}),
     ready && h(Timeline,{meta,setMeta,art,t,locked,expanded}),
     h('h4',null,t('hub.voice')),

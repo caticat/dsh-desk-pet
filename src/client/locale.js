@@ -3,6 +3,15 @@ import { actions } from '../../actions.js'
 var NS = 'dsh-desk-pet'
 
 var EN = {
+  'hub.same': "No changes to general preferences.",
+  'hub.posture': "Seat and sway",
+  'hub.toDefault': "Reset to default",
+  'hub.restorePicked': "Restore selected",
+  'hub.used': "In use",
+  'hub.free': "Empty",
+  'hub.inMemory': "Unsaved edits are held in this window. Copy to an empty slot or export before closing.",
+  'hub.endTour': "End tour",
+  'hub.editScene': "Edit scene",
   'chat.timeout': "Connection timed out. Check your chats before retrying.",
   'hub.fit': "Sped up to fit the opening and one loop.",
   'hub.occupied': "That draft is occupied. Pick an empty slot.",
@@ -17,7 +26,7 @@ var EN = {
   'hub.needId': "Enter a companion ID.",
   'hub.single': "Export private settings for",
   'hub.installFirst': "Install {id} before restoring preferences.",
-  'hub.singleReview': "Replace personality, motion, effects and lines for this ID only. Role and model are opt-in",
+  'hub.singleReview': "Only changed settings are shown. Turn a switch off to keep your local values. Role and model are opt-in",
   'hub.changes': "Changes and version comparison",
   'hub.noNotes': "No release notes provided.",
   'hub.roleOk': "Role synced",
@@ -624,6 +633,15 @@ var EN = {
 }
 
 var ZH = {
+  'hub.same': "可恢复的常规设置与本机相同。",
+  'hub.posture': "坐姿与摆幅",
+  'hub.toDefault': "恢复默认",
+  'hub.restorePicked': "恢复所选项",
+  'hub.used': "已占用",
+  'hub.free': "空槽位",
+  'hub.inMemory': "未保存的修改暂存在当前窗口。请在关闭窗口前复制到空槽位或导出。",
+  'hub.endTour': "结束演示",
+  'hub.editScene': "编辑此场景",
   'chat.timeout': "连接超时。请先检查会话列表，再重试。",
   'hub.fit': "已加快节奏，使开场和循环能播完。",
   'hub.occupied': "目标草稿已有内容，请选择空槽位。",
@@ -638,7 +656,7 @@ var ZH = {
   'hub.needId': "请填写伙伴 ID。",
   'hub.single': "导出当前伙伴私密配置",
   'hub.installFirst': "请先安装伙伴 {id}，再恢复配置。",
-  'hub.singleReview': "仅替换此伙伴的性格、动作、特效与台词。人设和模型需另行勾选",
+  'hub.singleReview': "只显示有变化的设置，关闭开关可保留本机设置。人设和模型需另行勾选",
   'hub.changes': "更新内容与版本差异",
   'hub.noNotes': "作者未提供更新说明。",
   'hub.roleOk': "人设已同步",

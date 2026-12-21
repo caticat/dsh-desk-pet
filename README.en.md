@@ -6,9 +6,9 @@ Companion sits above the composer and follows the selected conversation. Pixel W
 
 ## What's new in 2.9
 
-- Try Quiet, Natural (focused with normal sway), or Playful in the motion panel. Companion default resets idle personality and sway only. Preview layers and strips with event timing. Long openings speed up to fit one loop.
-- Name a draft, check its save time or copy it to an empty slot. Retry failed writes. Export your work before discarding unsaved edits.
-- Export one companion's private settings under Backup and diagnostics. Install the same ID on the destination first. Restore replaces only its motion, personality, effects and phrases. Inspect and opt in separately to apply included role and model data. Keep this plain-text file private. Artwork, drafts, statistics and chats are excluded.
+- Try Quiet, Natural (focused with normal sway), or Playful in the motion panel. Companion default resets idle personality and sway only. Preview layers and strips with event timing. Pause the tour to step between scenes and edit the current scene. Both whales display only one accent per pat. Long openings speed up to fit one loop.
+- Name a draft, check its save time or copy it to an empty slot. Retry failed writes. Unsaved edits survive tab changes in this window. Export before closing.
+- Export one companion's private settings under Backup and diagnostics. Install the same ID on the destination first. Restore lists changed categories. Pick which to apply. Resets are unchecked by default. Inspect and opt in separately to apply included role and model data. Keep this plain-text file private. Artwork, drafts, statistics and chats are excluded.
 - Right-click for ten minutes of focus in this window. Resume early from the menu. Check the session list before retrying a timed-out chat creation.
 
 The sidebar project is named 伙伴. Upgrades rename the old default title 宠物 in place, keeping the project path, chats and preferences. Custom titles and name conflicts are left alone. The plugin ID remains `dsh-desk-pet`.

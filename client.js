@@ -320,6 +320,10 @@ var deskPet = (() => {
     if (Object.keys(strips).length) motion.strips = strips;
     const effects = Object.fromEntries(poseKeys.filter((k) => petEffects.includes(raw?.effects?.[k])).map((k) => [k, raw.effects[k]]));
     if (Object.keys(effects).length) motion.effects = effects;
+    if (Array.isArray(raw?.whaleCorners)) {
+      const keys = ["petted", "celebrating"].filter((k) => raw.whaleCorners.includes(k));
+      if (keys.length) motion.whaleCorners = keys;
+    }
     const decorations = {};
     for (const key2 of poseKeys) {
       const layers = raw?.decorations?.[key2];
@@ -2591,8 +2595,8 @@ var deskPet = (() => {
       start = entries.length;
       while (start > 0) {
         var entry = entries[--start];
-        var boundary = (entry.event || entry).type;
-        if (boundary === "turn/start" || boundary === "turn/end") break;
+        var boundary2 = (entry.event || entry).type;
+        if (boundary2 === "turn/start" || boundary2 === "turn/end") break;
       }
       Object.assign(tracker, { tools: /* @__PURE__ */ new Map(), approvals: 0, compacting: false, phase: "working" });
     }
@@ -3242,19 +3246,49 @@ var deskPet = (() => {
       )
     );
   }
-  function companionPatch(settings, id, base = {}) {
+  var fields = ["personalities", "poseOverrides", "movement", "defaultActions", "effectOverrides", "lines"];
+  var sections = [
+    ["profile.title", ["personalities"]],
+    ["hub.drawing", ["poseOverrides"]],
+    ["hub.posture", ["movement"]],
+    ["bind.useDefault", ["defaultActions"]],
+    ["fx.title", ["effectOverrides"]],
+    ["lines.title", ["lines"]]
+  ];
+  function companionPatch(settings, id, base = {}, selected = fields) {
     const belongs = (key2) => key2 === id || key2.startsWith(id + ":");
     const out = {};
-    for (const field of ["personalities", "poseOverrides", "movement", "defaultActions", "effectOverrides", "lines"]) {
+    for (const field of selected) {
       const keep = Object.entries(base[field] || {}).filter(([key2]) => !belongs(key2));
-      const take = Object.entries(settings[field] || {}).filter(([key2]) => belongs(key2));
+      const take = Object.entries(settings[field] || {}).filter(([key2, value]) => belongs(key2) && (field !== "defaultActions" || value === true));
       out[field] = Object.fromEntries([...keep, ...take]);
     }
     return out;
   }
+  function backupSections(raw, normalized, current, id) {
+    const before = companionPatch(current, id);
+    const after = companionPatch(normalized, id);
+    const canonical = (value) => JSON.stringify(value, (_, v) => v && typeof v === "object" && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => a.localeCompare(b))) : v);
+    return sections.flatMap(([title, keys]) => {
+      const changed = keys.filter((key2) => {
+        if (!Object.hasOwn(raw, key2)) return false;
+        const map = raw[key2];
+        if (!map || typeof map !== "object" || Array.isArray(map)) throw Error("backup");
+        const items = Object.keys(map).filter((k) => k === id || k.startsWith(id + ":"));
+        if (key2 === "defaultActions" && map[id] === false) return !!before[key2][id];
+        if (!items.length && Object.keys(map).length) return false;
+        if (items.length !== Object.keys(after[key2]).length || items.some((k) => canonical(map[k]) !== canonical(after[key2][k]))) throw Error("backup");
+        return canonical(before[key2]) !== canonical(after[key2]);
+      });
+      if (!changed.length) return [];
+      const hasValues = changed.some((key2) => Object.keys(after[key2]).length);
+      return [{ title, changed, hasValues }];
+    });
+  }
   function Maintenance({ t, skinText: skinText2, openInstalled }) {
     const snap = useSnapshot(), skins = useSkins();
     const readVersion = React.useRef(0);
+    const [choices, setChoices] = React.useState([]);
     const [restore, setRestore] = React.useState(null);
     const [msg, setMsg] = React.useState("");
     const skin = skinMeta(snap.settings.skin);
@@ -3293,8 +3327,10 @@ var deskPet = (() => {
       }
     }
     function applyBackup() {
+      const selected = restore.single ? restore.sections.filter((s) => choices.includes(s.title)).flatMap((s) => s.changed) : null;
+      if (selected && !selected.length && !include) return;
       const finish = (failed) => {
-        const ok = writeSettings(restore.single ? companionPatch(restore, restore.skin, store.get().settings) : { ...restore, skin: target, companionStats: store.get().settings.companionStats });
+        const ok = writeSettings(restore.single ? companionPatch(restore, restore.skin, store.get().settings, selected) : { ...restore, skin: target, companionStats: store.get().settings.companionStats });
         setRestore(null);
         setMsg(failed.length ? { failed } : ok ? "v.done" : "");
         setWorking(false);
@@ -3322,7 +3358,11 @@ var deskPet = (() => {
         if (data.scope !== void 0 && !single) throw Error();
         if (data.plugin !== "dsh-desk-pet" || ![1, 2].includes(data.schema) || typeof data.settings?.skin !== "string" || !/^[a-z0-9][a-z0-9_-]{0,47}$/.test(data.settings.skin) || !single && !Number.isFinite(data.settings.size)) throw Error();
         const settings = readSettings(JSON.stringify(data.settings));
-        if (single) settings.single = true;
+        if (single) {
+          settings.single = true;
+          settings.sections = backupSections(data.settings, settings, store.get().settings, settings.skin);
+          if (request === readVersion.current) setChoices(settings.sections.filter((s) => s.hasValues).map((s) => s.title));
+        }
         const rows = data.personal ?? [];
         if (!Array.isArray(rows) || new Set(rows.map((row) => row.id)).size !== rows.length) throw Error();
         const entries = rows.map(({ id, role, model }) => {
@@ -3362,6 +3402,25 @@ var deskPet = (() => {
         { className: "dp-actions dp-restore" },
         missing && h("span", { role: "alert", "data-action": "missing-backup-companion" }, t(restore.single ? "hub.installFirst" : "prefs.backupMissing", { id: restore.skin })),
         h("div", { className: "dp-note" }, restore.single ? t("hub.singleReview") + " · " + restore.skin : t("prefs.backupPreview", { name: skinText2(skinMeta(target)?.name) || target, size: restore.size })),
+        restore.single && h(
+          "div",
+          { className: "dp-selective", "data-action": "restore-fields" },
+          h("strong", null, skinText2(skinMeta(restore.skin)?.name) || restore.skin),
+          !restore.sections.length && h("p", { className: "dp-note" }, t("hub.same")),
+          restore.sections.map(({ title, hasValues }) => h(
+            "label",
+            { className: "dp-toggle", key: title },
+            h("span", null, t(title), !hasValues && h("small", { className: "dp-note" }, " · " + t("hub.toDefault"))),
+            h("input", {
+              type: "checkbox",
+              role: "switch",
+              "data-restore-field": title,
+              checked: choices.includes(title),
+              disabled: working,
+              onChange: (e) => setChoices(e.target.checked ? [...choices, title] : choices.filter((key2) => key2 !== title))
+            })
+          ))
+        ),
         privateData.length > 0 && h(
           "details",
           { style: { width: "100%" } },
@@ -3369,7 +3428,7 @@ var deskPet = (() => {
           privateData.map(({ id, role, model }) => h("pre", { key: id, className: "dp-prompt" }, [id, role?.name, role?.address, role?.prompt, model?.provider, model?.model, model?.reasoningEffort].filter(Boolean).join("\n"))),
           h("label", { className: "dp-toggle" }, t("hub.trust"), h("input", { type: "checkbox", role: "switch", checked: include, disabled: working, "data-action": "include-private", onChange: (e) => setInclude(e.target.checked) }))
         ),
-        button(t(include ? "hub.apply" : "prefs.backupConfirm"), applyBackup, { disabled: working || !!(restore.single && missing), "data-action": "restore-settings" }),
+        button(t(include ? "hub.apply" : restore.single ? "hub.restorePicked" : "prefs.backupConfirm"), applyBackup, { disabled: working || !!(restore.single && (missing || !include && !choices.length)), "data-action": "restore-settings" }),
         button(t("skin.cancel"), () => setRestore(null), { disabled: working })
       ),
       msg && h("p", { role: "status" }, msg.failed ? t("hub.partial") + " " + msg.failed.join(", ") : t(msg)),
@@ -3593,6 +3652,11 @@ var deskPet = (() => {
 .dpet-settings .dp-group>summary::-webkit-details-marker{display:none}
 .dpet-settings .dp-group>summary>.dp-heading{margin-right:auto}
 .dpet-settings .dp-group[open]>summary .dp-note{display:none}
+.dpet-settings .dp-tour{display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:8px;background:var(--tint);border-radius:9px;font-size:12px}
+.dpet-settings .dp-tour div{flex:1 1 84px;min-width:0;text-align:center}
+.dpet-settings .dp-tour progress{display:block;width:100%;height:6px;margin-top:4px;accent-color:var(--blue)}
+.dpet-settings .dp-selective{width:100%;display:grid;gap:8px;padding:10px;background:var(--soft);border-radius:8px;box-sizing:border-box}
+.dpet-settings .dp-selective .dp-toggle{min-height:30px}
 .dpet-settings .dp-restore{border:1px solid var(--rule);border-radius:8px;padding:10px}
 .dpet-settings .dp-restore :is(span,.dp-note){flex-basis:100%;overflow-wrap:anywhere}
 .dpet-settings .dp-group>summary::after{content:'';width:6px;height:6px;flex:none;border:solid var(--muted);border-width:0 1.5px 1.5px 0;transform:rotate(-45deg);margin-right:3px}
@@ -4224,6 +4288,9 @@ var deskPet = (() => {
     // Keep 256px 2x-supersampled sprite crisp across 32px–128px.
     imageRendering: "auto"
   };
+  var boundary = "0% 41%,16% 41%,22% 31%,22% 4%,70% 4%,70% 24%,83% 41%,100% 41%";
+  var characterClip = "polygon(" + boundary + ",100% 100%,0% 100%)";
+  var accentClip = "polygon(" + boundary + ",100% 0%,0% 0%)";
   function WhaleArt(props) {
     var pose = props.pose || "idle-calm";
     var level = props.level || "calm";
@@ -4236,6 +4303,11 @@ var deskPet = (() => {
     const actual = Object.keys(meta?.poses || {}).find((key2) => meta.poses[key2] === layers);
     const clip = meta?.motion?.strips?.[actual];
     const effect = store.get().settings.effectOverrides[props.skin]?.[props.event || pose] || props.reactionEffect || meta?.motion?.effects?.[props.event || pose];
+    const corners = meta?.motion?.whaleCorners || (meta?.builtin && ["whale", "whale-hoodie"].includes(meta.id) ? ["petted", "celebrating"] : null);
+    const separate = corners?.includes(actual);
+    const donor = effect === "heart" ? "petted" : effect === "stars" ? "celebrating" : !effect && separate ? actual : null;
+    const accent2 = corners?.includes(donor) && meta.poses[donor]?.body;
+    const confetti = !effect && actual === "celebrating" && layers?.fxL && !broken.includes(layers.fxL);
     function layerImg(key2, className, src, zIndex) {
       if (!src || broken.includes(src)) return null;
       if (effect && (meta?.motion?.decorations?.[actual]?.includes(key2) || actual === "celebrating" && (key2 === "fxL" || key2 === "fxR"))) return null;
@@ -4254,7 +4326,7 @@ var deskPet = (() => {
         width: size,
         height: size,
         draggable: false,
-        style: { ...LAYER_STYLE, zIndex, ...strip ? {
+        style: { ...LAYER_STYLE, zIndex, ...separate && key2 === "body" ? { clipPath: characterClip } : {}, ...strip ? {
           width: clip.frames * 100 + "%",
           maxWidth: "none",
           objectFit: "fill",
@@ -4282,8 +4354,18 @@ var deskPet = (() => {
         style: { position: "relative", width: "100%", height: "100%", isolation: "isolate" }
       },
       spriteLayers.map(([key2, css, z]) => layerImg(key2, "dsh-desk-pet__" + css, layers[key2], z)),
-      // Hand-drawn reactions already carry their own heart, sparkle or tears.
-      effect ? h(WorkingFx, { effect }) : meta?.motion?.decorations?.[actual]?.some((key2) => layers[key2]) || (pose === "petted" || pose === "celebrating" || pose === "error") && meta?.poses?.[pose] && !Object.values(meta.poses).some((other) => other !== layers && other.body === layers.body) ? null : h(WorkingFx, { level, pose })
+      accent2 && !confetti ? h("img", {
+        src: accent2,
+        alt: "",
+        draggable: false,
+        "data-decoration": "true",
+        "data-explicit": effect || void 0,
+        className: "dsh-desk-pet__accent",
+        style: { ...LAYER_STYLE, clipPath: accentClip, zIndex: 5 }
+      }) : (
+        // Hand-drawn reactions already carry their own heart, sparkle or tears.
+        effect ? h(WorkingFx, { effect }) : meta?.motion?.decorations?.[actual]?.some((key2) => layers[key2]) || (pose === "petted" || pose === "celebrating" || pose === "error") && meta?.poses?.[pose] && !Object.values(meta.poses).some((other) => other !== layers && other.body === layers.body) ? null : h(WorkingFx, { level, pose })
+      )
     );
   }
   var PALETTE = {
@@ -4578,6 +4660,10 @@ var deskPet = (() => {
     "@keyframes dsh-nod{35%{transform:translateY(-4%) rotate(-3deg)}65%{transform:scale(1.03,.96)}}",
     "@media (prefers-reduced-motion: reduce){.dsh-desk-pet__float,.dsh-desk-pet__blob,.dsh-desk-pet__face,.dsh-desk-pet__bubble,.dsh-desk-pet__shadow,.dsh-desk-pet__sprite-box,.dsh-desk-pet__fx-spark,.dsh-desk-pet__fx-sweat,.dsh-desk-pet__fx-steam,.dsh-desk-pet__ahoge,.dsh-desk-pet__blink,.dsh-desk-pet__fx-r{animation:none!important}}",
     `
+  @media (prefers-reduced-motion:no-preference){
+    [data-pet-animated="true"] .dsh-desk-pet__accent{animation:dsh-accent 1.35s ease-in-out infinite}
+    @keyframes dsh-accent{0%,100%{transform:translateY(0);opacity:.88}50%{transform:translateY(-2%);opacity:1}}
+  }
   [data-pet-fx-enabled="false"] :is(.dsh-desk-pet__fx,.dsh-desk-pet__bubble,[data-confetti="true"],[data-decoration="true"]){display:none!important}
   @media (prefers-reduced-motion:no-preference){
     [data-pet-animated="true"][data-pet-pose="landing"] .dsh-desk-pet__blink{animation:dsh-land-blink .28s step-end both}
@@ -5332,7 +5418,7 @@ var deskPet = (() => {
     const speech = include ? personal : skin.speech || {};
     const previous = target;
     const original = previous || skin;
-    const [fields, setFields] = React.useState(() => ({
+    const [fields2, setFields] = React.useState(() => ({
       id: original.id,
       github: account || original.github || "",
       author: original.author || "",
@@ -5356,10 +5442,10 @@ var deskPet = (() => {
     const [busy, setBusy] = React.useState(false);
     const [message, setMessage] = React.useState("");
     const [url, setUrl] = React.useState("");
-    const name = fields.github.trim();
+    const name = fields2.github.trim();
     const valid = login.test(name);
     function change2(key2, value) {
-      setFields({ ...fields, [key2]: value });
+      setFields({ ...fields2, [key2]: value });
       setConfirm(null);
       setMessage("");
       setUrl("");
@@ -5372,7 +5458,7 @@ var deskPet = (() => {
         h(key2.startsWith("desc") ? "textarea" : "input", {
           "data-submission": key2,
           readOnly: key2 === "id" && !!previous,
-          value: fields[key2],
+          value: fields2[key2],
           maxLength,
           rows: 3,
           onChange: (e) => change2(key2, e.target.value)
@@ -5381,10 +5467,10 @@ var deskPet = (() => {
     }
     async function send(publish) {
       if (busy) return;
-      if (!previous && catalog.some((item) => item.id === fields.id.trim())) return setMessage("sub.conflict");
+      if (!previous && catalog.some((item) => item.id === fields2.id.trim())) return setMessage("sub.conflict");
       if (previous && previous.github?.toLowerCase() !== name.toLowerCase()) return setMessage("sub.owner");
-      if (previous && fields.version.trim().localeCompare(previous.version, "en", { numeric: true }) <= 0) return setMessage("sub.badVersion");
-      if (!valid || !fields.rightsConfirmed || ["author", "zh", "en", "descZh", "descEn", "license"].some((k) => !fields[k].trim()))
+      if (previous && fields2.version.trim().localeCompare(previous.version, "en", { numeric: true }) <= 0) return setMessage("sub.badVersion");
+      if (!valid || !fields2.rightsConfirmed || ["author", "zh", "en", "descZh", "descEn", "license"].some((k) => !fields2[k].trim()))
         return setMessage("sub.invalid");
       const checking = publish && !confirm;
       setBusy(true);
@@ -5396,19 +5482,19 @@ var deskPet = (() => {
           fingerprint: confirmedContent?.fingerprint,
           publicPrompt: skin.persona,
           sourceRevision: skin.revision,
-          id: fields.id.trim(),
+          id: fields2.id.trim(),
           update: !!previous,
           localId: skin.id,
           speech,
           github: name,
-          author: fields.author.trim(),
-          description: { zh: fields.descZh.trim(), en: fields.descEn.trim() },
-          name: { zh: fields.zh.trim(), en: fields.en.trim() },
-          tags: [...new Set(fields.tags.split(/[,，]/).map((v) => v.trim()).filter(Boolean))],
-          rightsConfirmed: fields.rightsConfirmed,
-          license: fields.license.trim(),
-          version: fields.version.trim(),
-          category: fields.category
+          author: fields2.author.trim(),
+          description: { zh: fields2.descZh.trim(), en: fields2.descEn.trim() },
+          name: { zh: fields2.zh.trim(), en: fields2.en.trim() },
+          tags: [...new Set(fields2.tags.split(/[,，]/).map((v) => v.trim()).filter(Boolean))],
+          rightsConfirmed: fields2.rightsConfirmed,
+          license: fields2.license.trim(),
+          version: fields2.version.trim(),
+          category: fields2.category
         }));
         if (pack) form.append("pack", pack, "source.zip");
         const res = await window.fetch(routeBase() + "/skins/submission", {
@@ -5436,7 +5522,7 @@ var deskPet = (() => {
         } else {
           const a = document.createElement("a");
           a.href = URL.createObjectURL(await res.blob());
-          a.download = fields.id + ".zip";
+          a.download = fields2.id + ".zip";
           a.click();
           window.setTimeout(() => URL.revokeObjectURL(a.href), 3e4);
           setMessage("sub.saved");
@@ -5464,18 +5550,18 @@ var deskPet = (() => {
         field("github", 39),
         field("author", 48),
         field("license", 120),
-        h("label", null, t("sub.category"), selector(t("sub.category"), categories, fields.category, (v) => change2("category", v), (k) => t("skin." + k), "submit-category")),
+        h("label", null, t("sub.category"), selector(t("sub.category"), categories, fields2.category, (v) => change2("category", v), (k) => t("skin." + k), "submit-category")),
         field("tags", 126)
       ),
       !review && h("button", { type: "button", "data-action": "review-submission", onClick: () => setReview(true) }, t("sub.next")),
       review && h(
         "div",
         null,
-        h("strong", null, fields.id + " · " + fields.version + " · @" + name),
-        h("p", null, fields.zh + " / " + fields.en),
-        h("p", null, fields.descZh),
-        h("p", null, fields.descEn),
-        h("p", null, fields.author + " · " + fields.license + " · " + t("skin." + fields.category) + " · " + fields.tags),
+        h("strong", null, fields2.id + " · " + fields2.version + " · @" + name),
+        h("p", null, fields2.zh + " / " + fields2.en),
+        h("p", null, fields2.descZh),
+        h("p", null, fields2.descEn),
+        h("p", null, fields2.author + " · " + fields2.license + " · " + t("skin." + fields2.category) + " · " + fields2.tags),
         h("button", { type: "button", onClick: () => {
           setReview(false);
           change2("rightsConfirmed", false);
@@ -5513,7 +5599,7 @@ var deskPet = (() => {
         ),
         h("label", { className: "dp-consent" }, h("input", {
           type: "checkbox",
-          checked: fields.rightsConfirmed,
+          checked: fields2.rightsConfirmed,
           onChange: (e) => change2("rightsConfirmed", e.target.checked)
         }), t("sub.rights")),
         confirm && h("strong", null, t("sub.public", { user: name })),
@@ -5522,10 +5608,10 @@ var deskPet = (() => {
           { className: "dp-actions" },
           !url && h(
             "button",
-            { type: "button", "data-action": "submit-pr", disabled: !fields.rightsConfirmed, onClick: () => send(true) },
+            { type: "button", "data-action": "submit-pr", disabled: !fields2.rightsConfirmed, onClick: () => send(true) },
             t(busy ? "sub.wait" : confirm ? "sub.confirm" : "sub.cliButton")
           ),
-          confirm ? h("button", { type: "button", onClick: () => setConfirm(null) }, t("sub.cancel")) : h("button", { type: "button", "data-action": "submit-zip", disabled: !fields.rightsConfirmed, onClick: () => send(false) }, t("sub.export")),
+          confirm ? h("button", { type: "button", onClick: () => setConfirm(null) }, t("sub.cancel")) : h("button", { type: "button", "data-action": "submit-zip", disabled: !fields2.rightsConfirmed, onClick: () => send(false) }, t("sub.export")),
           url && link(url, t("sub.done"))
         ),
         message && h("span", { role: "status", className: "dp-note" }, t(message)),
@@ -5534,13 +5620,13 @@ var deskPet = (() => {
           null,
           h("summary", null, t("sub.manual")),
           h("p", null, t("sub.steps")),
-          h("code", null, "companion: " + fields.id + " v" + fields.version),
+          h("code", null, "companion: " + fields2.id + " v" + fields2.version),
           h(
             "div",
             { className: "dp-actions" },
             link(home + "/fork", t("sub.forkLink")),
             valid && link("https://github.com/" + name + "/dsh-desk-pet-skins/upload/main", t("sub.upload")),
-            valid && link(home + "/compare/main..." + name + ":dsh-desk-pet-skins:main?expand=1&title=" + encodeURIComponent("companion: " + fields.id + " v" + fields.version), t("sub.compare"))
+            valid && link(home + "/compare/main..." + name + ":dsh-desk-pet-skins:main?expand=1&title=" + encodeURIComponent("companion: " + fields2.id + " v" + fields2.version), t("sub.compare"))
           )
         )
       )
@@ -6018,6 +6104,8 @@ var deskPet = (() => {
     }
     return { height: bottom - top + 1, center: (left + right) / 2, bottom, edge: left === 0 || right === 127 || top === 0 || bottom === 127 };
   }
+  var slots = ["current", "2", "3", "4", "5"];
+  var unsaved = /* @__PURE__ */ new Map();
   function SkinMaker(props) {
     const [slot, setSlot] = React.useState(() => {
       try {
@@ -6046,12 +6134,13 @@ var deskPet = (() => {
     const [fps, setFps] = React.useState(8);
     const [effectEvent, setEffectEvent] = React.useState("celebrating");
     const available = storageAvailable();
-    const [storage, setStorage] = React.useState(available ? "loading" : "temporary");
+    const [storage, setStorage] = React.useState("loading");
     const ready = storage !== "loading";
     const baseline = React.useRef(null);
     const [savedAt, setSavedAt] = React.useState(0);
     const [retry, setRetry] = React.useState(0);
     const [discard, setDiscard] = React.useState("");
+    const [directory, setDirectory] = React.useState({});
     const [destination, setDestination] = React.useState("");
     const [status2, setStatus] = React.useState(available ? "draft.loading" : "draft.error");
     const [reset, setReset] = React.useState(false);
@@ -6076,41 +6165,54 @@ var deskPet = (() => {
       cancelConfirm();
     }, [art, meta, draft]);
     const urls = React.useRef(/* @__PURE__ */ new Set());
+    React.useEffect(() => {
+      if (!expanded || !available || storage === "loading") return;
+      let active = true;
+      Promise.all(slots.filter((key2) => key2 !== slot).map(async (key2) => {
+        const saved = unsaved.get(key2) || await draftStore(void 0, key2);
+        const label2 = saved?.meta?.label || saved?.meta?.zh || saved?.meta?.en || saved?.meta?.id;
+        return [key2, saved ? { label: label2 } : null];
+      })).then((entries) => {
+        if (active) setDirectory(Object.fromEntries(entries));
+      }).catch(() => {
+      });
+      return () => {
+        active = false;
+      };
+    }, [expanded, available, storage, slot]);
     React.useEffect(() => () => {
       for (const url of urls.current) URL.revokeObjectURL(url);
       urls.current.clear();
     }, []);
     React.useEffect(() => {
-      if (!available) return;
       let alive = true;
-      function temporary() {
+      function restore(saved, failed) {
         if (!alive) return;
-        alive = false;
-        setStorage("temporary");
-        setStatus("draft.error");
-      }
-      const timeout = window.setTimeout(temporary, 8e3);
-      draftStore(void 0, slot).then((saved) => {
-        if (!alive) return;
-        window.clearTimeout(timeout);
-        if (saved) {
-          const restored = {};
-          for (const [key2, item] of Object.entries(saved.art)) {
-            const url = URL.createObjectURL(item.still || item.file);
-            urls.current.add(url);
-            restored[key2] = { ...item, url };
-          }
-          baseline.current = { meta: saved.meta, draft: saved.draft, art: restored };
-          setSavedAt(saved.savedAt || 0);
-          setMeta(saved.meta);
+        const recovery = unsaved.get(slot);
+        const data = recovery || saved;
+        if (data) {
+          const restored = Object.fromEntries(Object.entries(data.art).map(([key2, item]) => [key2, view(item)]));
+          baseline.current = { meta: data.meta, draft: data.draft, art: restored };
+          setSavedAt(saved?.savedAt || 0);
+          setMeta(data.meta);
+          setDraft(data.draft);
           setArt(restored);
-          setDraft(saved.draft);
         } else baseline.current = { meta, draft, art };
-        setStatus(saved ? "draft.saved" : "");
-        setStorage("ready");
+        alive = false;
+        setStatus(failed || recovery ? "draft.error" : saved ? "draft.saved" : "");
+        setStorage(failed || recovery ? "temporary" : "ready");
+      }
+      if (!available) {
+        restore(null, true);
+        return;
+      }
+      const timeout = window.setTimeout(() => restore(null, true), 8e3);
+      draftStore(void 0, slot).then((saved) => {
+        window.clearTimeout(timeout);
+        restore(saved, false);
       }).catch(() => {
         window.clearTimeout(timeout);
-        temporary();
+        restore(null, true);
       });
       return () => {
         alive = false;
@@ -6124,6 +6226,7 @@ var deskPet = (() => {
     async function duplicate() {
       setWorking(true);
       try {
+        if (unsaved.has(destination)) throw Error("hub.occupied");
         await draftStore(snapshot(), destination, true);
         setError("");
         switchSlot(destination);
@@ -6134,15 +6237,19 @@ var deskPet = (() => {
       }
     }
     React.useEffect(() => {
-      if (storage !== "ready") return;
+      if (storage === "loading") return;
       const initial = baseline.current;
       if (initial && initial.meta === meta && initial.art === art && initial.draft === draft) return;
       baseline.current = null;
       const data = snapshot();
       const empty = !Object.keys(art).length && !meta.label && !meta.id && !meta.en && !meta.zh && !Object.keys(draft).length && !meta.persona && !meta.bindings && !meta.sequences && !meta.effects && !meta.reactions && !meta.pastimes && meta.personality === "playful";
+      if (empty) unsaved.delete(slot);
+      else unsaved.set(slot, data);
+      if (storage !== "ready") return;
       let active = true;
       setStatus("draft.saving");
       draftStore(empty ? null : data, slot).then(() => {
+        if (unsaved.get(slot) === data) unsaved.delete(slot);
         if (active) {
           setSavedAt(empty ? 0 : data.savedAt);
           setStatus(empty ? "" : "draft.saved");
@@ -6169,12 +6276,16 @@ var deskPet = (() => {
       return b && (b.shift || b.edge || b.height <= 0 || base && (Math.abs(b.center - base.center) > 13 || Math.abs(b.bottom - base.bottom) > 13 || Math.abs(b.height - base.height) > base.height * 0.2));
     });
     const locked = busy || working || !ready;
+    function replaced(prev, key2) {
+      if (!prev.motion?.whaleCorners?.includes(key2)) return prev;
+      return { ...prev, motion: { ...prev.motion, whaleCorners: prev.motion.whaleCorners.filter((k) => k !== key2) } };
+    }
     function remove(key2) {
       const copy = { ...art };
       URL.revokeObjectURL(copy[key2].url);
       urls.current.delete(copy[key2].url);
       delete copy[key2];
-      if (key2 === "idle-calm") setMeta((prev) => ({ ...prev, preview: void 0 }));
+      setMeta((prev) => ({ ...replaced(prev, key2), preview: key2 === "idle-calm" ? void 0 : prev.preview }));
       if (Object.values(meta.bindings || {}).includes(key2)) {
         const bindings = Object.fromEntries(Object.entries(meta.bindings).filter(([, target]) => target !== key2));
         setMeta((prev) => ({ ...prev, bindings }));
@@ -6230,7 +6341,7 @@ var deskPet = (() => {
           URL.revokeObjectURL(art[key2].url);
           urls.current.delete(art[key2].url);
         }
-        setMeta((prev) => ({ ...prev, preview: key2 === "idle-calm" ? void 0 : prev.preview, bindings: { ...prev.bindings, [key2]: "" } }));
+        setMeta((prev) => ({ ...replaced(prev, key2), preview: key2 === "idle-calm" ? void 0 : prev.preview, bindings: { ...prev.bindings, [key2]: "" } }));
         setArt({ ...art, [key2]: view(item) });
         setError("");
       } catch (err) {
@@ -6264,7 +6375,15 @@ var deskPet = (() => {
         setWorking(false);
       }
     }
-    const slots = ["current", "2", "3", "4", "5"];
+    const stills = Object.fromEntries(Object.entries(art).map(([key2, item]) => [key2, { body: item.url }]));
+    const shown = [meta.bindings?.[effectEvent], effectEvent, actions[effectEvent].fallback, "idle-calm"].find((k) => stills[k]);
+    function slotName(key2, i) {
+      const title = t("hub.slot") + " " + (i + 1);
+      const info = directory[key2];
+      if (key2 === slot) return title + (meta.label ? " · " + meta.label : "");
+      if (info === void 0) return title;
+      return title + " · " + (info ? info.label || t("hub.used") : t("hub.free"));
+    }
     const fast = [...new Set(allSequences.filter(([key2, seq]) => timing(key2, seq, meta.motion, idleActivities.includes(key2) ? idleDuration(meta.personality) : null).compressed).map(([key2]) => key2))];
     const labels = (keys) => keys.map((key2) => t("pose." + key2)).join(" · ");
     return h(
@@ -6280,7 +6399,7 @@ var deskPet = (() => {
         available && h(
           "select",
           { "aria-label": t("hub.slot"), "data-action": "draft-slot", value: slot, disabled: locked || status2 === "draft.saving", onChange: (e) => status2 === "draft.error" ? setDiscard(e.target.value) : switchSlot(e.target.value) },
-          slots.map((s, i) => h("option", { key: s, value: s }, t("hub.slot") + " " + (i + 1)))
+          slots.map((s, i) => h("option", { key: s, value: s }, slotName(s, i)))
         ),
         h(
           "select",
@@ -6294,16 +6413,20 @@ var deskPet = (() => {
         source && h("button", { type: "button", disabled: locked, "data-action": "draft-import", onClick: () => copying ? copyExisting() : (setReset(false), setCopying(true)) }, t(copying ? "v.confirm" : "hub.copy")),
         copying && h("button", { type: "button", disabled: locked, onClick: cancelConfirm }, t("sub.cancel"))
       ),
+      status2 === "draft.error" && unsaved.has(slot) && h("p", { className: "dp-warning" }, t("hub.inMemory")),
       status2 === "draft.error" && available && h(
         "div",
         { className: "dp-actions" },
         storage === "ready" && h("button", { type: "button", disabled: locked, onClick: () => setRetry((n) => n + 1) }, t("v.retry")),
-        h("button", { type: "button", disabled: locked, onClick: () => setDiscard(slot) }, t("hub.reload")),
+        h("button", { type: "button", disabled: locked, "data-action": "draft-reload", onClick: () => setDiscard(slot) }, t("hub.reload")),
         discard && h(
           "div",
           { className: "dp-warning", role: "alert" },
           t("hub.discard") + " " + (slots.indexOf(discard) + 1),
-          h("button", { type: "button", disabled: locked, onClick: () => switchSlot(discard) }, t("v.confirm")),
+          h("button", { type: "button", disabled: locked, "data-action": "draft-discard", onClick: () => {
+            unsaved.delete(slot);
+            switchSlot(discard);
+          } }, t("v.confirm")),
           h("button", { type: "button", onClick: () => setDiscard("") }, t("sub.cancel"))
         )
       ),
@@ -6317,11 +6440,14 @@ var deskPet = (() => {
           { className: "dp-actions" },
           h(
             "select",
-            { value: destination, disabled: locked, "aria-label": t("hub.dest"), "data-action": "draft-target", onChange: (e) => setDestination(e.target.value) },
+            { value: destination, disabled: locked, "aria-label": t("hub.dest"), "data-action": "draft-target", onChange: (e) => {
+              setDestination(e.target.value);
+              setError("");
+            } },
             h("option", { value: "" }, t("hub.dest")),
-            slots.map((s, i) => s !== slot && h("option", { key: s, value: s }, t("hub.slot") + " " + (i + 1)))
+            slots.map((s, i) => s !== slot && h("option", { key: s, value: s, disabled: !!directory[s] }, slotName(s, i)))
           ),
-          h("button", { type: "button", "data-action": "draft-copy", onClick: duplicate, disabled: locked || !destination || status2 === "draft.saving" }, t("hub.duplicate"))
+          h("button", { type: "button", "data-action": "draft-copy", onClick: duplicate, disabled: locked || !destination || !!directory[destination] || status2 === "draft.saving" }, t("hub.duplicate"))
         ),
         error === "hub.occupied" && h("span", { role: "alert" }, t(error))
       ),
@@ -6480,8 +6606,13 @@ var deskPet = (() => {
           h(
             "div",
             { style: { position: "relative", width: 104, height: 104 } },
-            h("img", { width: 104, height: 104, alt: "", src: (art[meta.bindings?.[effectEvent]] || art[effectEvent] || art[actions[effectEvent]?.fallback] || art["idle-calm"])?.url }),
-            h(WorkingFx, { effect, pose: effectEvent, level: actions[effectEvent].level })
+            shown ? h(WhaleArt, {
+              draft: { poses: stills, motion: { effects: meta.effects, whaleCorners: meta.motion?.whaleCorners } },
+              pose: shown,
+              event: effectEvent,
+              size: 104,
+              level: actions[effectEvent].level
+            }) : h(WorkingFx, { effect, pose: effectEvent, level: actions[effectEvent].level })
           )
         )
       ),
@@ -6535,6 +6666,7 @@ var deskPet = (() => {
   }
 
   // src/client/preview.js
+  var tourEvents = ["idle-calm", "thinking", "reading", "executing", "waiting", "celebrating", "idle-full", "petted", "grabbed", "falling", "landing", "error"];
   function PosePreview({ skins, current, t, profile }) {
     const [undo, setUndo] = React.useState(null);
     const [compare, setCompare] = React.useState(false);
@@ -6560,7 +6692,7 @@ var deskPet = (() => {
     const last = React.useRef({});
     function tour() {
       const frames = [];
-      for (const event of ["idle-calm", "thinking", "reading", "executing", "waiting", "celebrating", "idle-full", "petted", "grabbed", "falling", "landing", "error"]) {
+      for (const event of tourEvents) {
         const custom2 = localPose(settings, skin, event);
         const bundle = !idleActivities.includes(event) && !standard && !custom2 && settings.routines && pickReaction(event, availableReactions(skin, event));
         const seq = bundle || !standard && !custom2 && settings.routines && skin.motion?.sequences?.[event];
@@ -6591,11 +6723,22 @@ var deskPet = (() => {
     }
     React.useEffect(() => setStep(-1), [skin?.id, pose, opened, standard, selected, animated, sequence]);
     const sample = timeline[step];
+    const scene = tourEvents.indexOf(sample?.event);
+    const remaining = React.useRef(null);
     React.useEffect(() => {
       if (!sample?.ms || !opened || paused || !window.setTimeout) return;
-      const timer = window.setTimeout(() => setStep(step + 1), sample.ms);
-      return () => window.clearTimeout(timer);
+      const ms = remaining.current?.sample === sample ? remaining.current.ms : sample.ms;
+      const started = Date.now();
+      const timer = window.setTimeout(() => setStep(step + 1), ms);
+      return () => {
+        window.clearTimeout(timer);
+        remaining.current = { sample, ms: Math.max(1, ms - (Date.now() - started)) };
+      };
     }, [step, sample, opened, paused]);
+    function jumpTo(index) {
+      const start = timeline.findIndex((item) => item.event === tourEvents[index]);
+      if (start >= 0) setStep(start);
+    }
     if (!skin) return null;
     const layerSkin = skin.kind !== "slime";
     const defined = (key2) => !layerSkin || !!skin.poses?.[key2]?.body;
@@ -6919,7 +7062,7 @@ var deskPet = (() => {
             "div",
             { style: { display: "flex", flexWrap: "wrap", gap: 5 } },
             animated && h("button", { type: "button", "data-action": "preview-sequence", title: t("bind.testing"), onClick: () => replay(false) }, t("preview.try")),
-            animated && h("button", { type: "button", "data-action": "preview-tour", onClick: tour }, t("hub.tour")),
+            animated && h("button", { type: "button", "data-action": "preview-tour", onClick: scene >= 0 ? () => selectPose(pose) : tour }, t(scene >= 0 ? "hub.endTour" : "hub.tour")),
             animated && pose === "petted" && sequence?.repeat?.length > 0 && h("button", { type: "button", "data-action": "preview-repeat", onClick: () => replay(true) }, t("preview.again")),
             (animated || frame) && !sample?.rest && h("button", {
               type: "button",
@@ -6938,6 +7081,19 @@ var deskPet = (() => {
               "aria-expanded": compare,
               onClick: () => setCompare(!compare)
             }, t("preview.all"))
+          ),
+          scene >= 0 && h(
+            "div",
+            { className: "dp-tour", "data-action": "tour-progress" },
+            h("button", { type: "button", "data-action": "tour-prev", disabled: scene === 0, "aria-label": t("preview.prev"), onClick: () => jumpTo(scene - 1) }, "‹"),
+            h(
+              "div",
+              null,
+              h("span", null, scene + 1 + " / " + tourEvents.length + " · " + t("pose." + sample.event)),
+              h("progress", { max: tourEvents.length, value: scene + 1, "aria-label": t("hub.tour") })
+            ),
+            h("button", { type: "button", "data-action": "tour-next", disabled: scene === tourEvents.length - 1, "aria-label": t("preview.next"), onClick: () => jumpTo(scene + 1) }, "›"),
+            h("button", { type: "button", "data-action": "tour-edit", onClick: () => selectPose(sample.event) }, t("hub.editScene"))
           ),
           (layerSkin || !!custom) && h(
             "details",
@@ -6963,7 +7119,7 @@ var deskPet = (() => {
               )
             )
           ),
-          sample && h("span", { className: "dp-note" }, t("pose." + (sample.rest ? "idle-calm" : sample.event || sample.key || actual || pose))),
+          sample && scene < 0 && h("span", { className: "dp-note" }, t("pose." + (sample.rest ? "idle-calm" : sample.event || sample.key || actual || pose))),
           layerSkin && !selected && !sequence && !defined(pose) && actual !== skin.motion?.bindings?.[pose] && h("span", null, t("preview.fallback") + " " + fallbackName(pose))
         ),
         compare && h(
@@ -8109,6 +8265,15 @@ var deskPet = (() => {
   // src/client/locale.js
   var NS = "dsh-desk-pet";
   var EN = {
+    "hub.same": "No changes to general preferences.",
+    "hub.posture": "Seat and sway",
+    "hub.toDefault": "Reset to default",
+    "hub.restorePicked": "Restore selected",
+    "hub.used": "In use",
+    "hub.free": "Empty",
+    "hub.inMemory": "Unsaved edits are held in this window. Copy to an empty slot or export before closing.",
+    "hub.endTour": "End tour",
+    "hub.editScene": "Edit scene",
     "chat.timeout": "Connection timed out. Check your chats before retrying.",
     "hub.fit": "Sped up to fit the opening and one loop.",
     "hub.occupied": "That draft is occupied. Pick an empty slot.",
@@ -8123,7 +8288,7 @@ var deskPet = (() => {
     "hub.needId": "Enter a companion ID.",
     "hub.single": "Export private settings for",
     "hub.installFirst": "Install {id} before restoring preferences.",
-    "hub.singleReview": "Replace personality, motion, effects and lines for this ID only. Role and model are opt-in",
+    "hub.singleReview": "Only changed settings are shown. Turn a switch off to keep your local values. Role and model are opt-in",
     "hub.changes": "Changes and version comparison",
     "hub.noNotes": "No release notes provided.",
     "hub.roleOk": "Role synced",
@@ -8741,6 +8906,15 @@ var deskPet = (() => {
     "section.title": "Companion"
   };
   var ZH = {
+    "hub.same": "可恢复的常规设置与本机相同。",
+    "hub.posture": "坐姿与摆幅",
+    "hub.toDefault": "恢复默认",
+    "hub.restorePicked": "恢复所选项",
+    "hub.used": "已占用",
+    "hub.free": "空槽位",
+    "hub.inMemory": "未保存的修改暂存在当前窗口。请在关闭窗口前复制到空槽位或导出。",
+    "hub.endTour": "结束演示",
+    "hub.editScene": "编辑此场景",
     "chat.timeout": "连接超时。请先检查会话列表，再重试。",
     "hub.fit": "已加快节奏，使开场和循环能播完。",
     "hub.occupied": "目标草稿已有内容，请选择空槽位。",
@@ -8755,7 +8929,7 @@ var deskPet = (() => {
     "hub.needId": "请填写伙伴 ID。",
     "hub.single": "导出当前伙伴私密配置",
     "hub.installFirst": "请先安装伙伴 {id}，再恢复配置。",
-    "hub.singleReview": "仅替换此伙伴的性格、动作、特效与台词。人设和模型需另行勾选",
+    "hub.singleReview": "只显示有变化的设置，关闭开关可保留本机设置。人设和模型需另行勾选",
     "hub.changes": "更新内容与版本差异",
     "hub.noNotes": "作者未提供更新说明。",
     "hub.roleOk": "人设已同步",

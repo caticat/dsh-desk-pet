@@ -213,6 +213,7 @@
     }
   },
   "motion": {
+    "whaleCorners": ["petted", "celebrating"],
     "personality": "focused",
     "strips": {
       "working-calm": {

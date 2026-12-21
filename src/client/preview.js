@@ -6,6 +6,8 @@ import { idleActivities,rotateChoice,petEffects, poseKeys, actions, resolvePose 
 import { React, h, services } from './runtime.js'
 import { PetArt, WhaleArt } from './artwork.js'
 
+const tourEvents=['idle-calm','thinking','reading','executing','waiting','celebrating','idle-full','petted','grabbed','falling','landing','error']
+
 // Local controls only. Never dispatch a session event or change the active skin.
 export function PosePreview({ skins, current, t, profile }) {
   const [undo,setUndo]=React.useState(null)
@@ -31,7 +33,7 @@ export function PosePreview({ skins, current, t, profile }) {
   const last = React.useRef({})
   function tour(){
     const frames=[]
-    for(const event of ['idle-calm','thinking','reading','executing','waiting','celebrating','idle-full','petted','grabbed','falling','landing','error']){
+    for(const event of tourEvents){
       const custom=localPose(settings,skin,event)
       const bundle=!idleActivities.includes(event) && !standard && !custom && settings.routines && pickReaction(event,availableReactions(skin,event))
       const seq=bundle || (!standard && !custom && settings.routines && skin.motion?.sequences?.[event])
@@ -58,11 +60,22 @@ export function PosePreview({ skins, current, t, profile }) {
   }
   React.useEffect(()=>setStep(-1),[skin?.id,pose,opened,standard,selected,animated,sequence])
   const sample=timeline[step]
+  const scene=tourEvents.indexOf(sample?.event)
+  const remaining=React.useRef(null)
   React.useEffect(()=>{
     if(!sample?.ms || !opened || paused || !window.setTimeout)return
-    const timer=window.setTimeout(()=>setStep(step+1),sample.ms)
-    return ()=>window.clearTimeout(timer)
+    const ms=remaining.current?.sample===sample?remaining.current.ms:sample.ms
+    const started=Date.now()
+    const timer=window.setTimeout(()=>setStep(step+1),ms)
+    return ()=>{
+      window.clearTimeout(timer)
+      remaining.current={sample,ms:Math.max(1,ms-(Date.now()-started))}
+    }
   },[step,sample,opened,paused])
+  function jumpTo(index){
+    const start=timeline.findIndex(item=>item.event===tourEvents[index])
+    if(start>=0)setStep(start)
+  }
   if (!skin) return null
   const layerSkin = skin.kind !== 'slime'
   const defined = key => !layerSkin || !!skin.poses?.[key]?.body
@@ -270,12 +283,18 @@ export function PosePreview({ skins, current, t, profile }) {
             onKeyDown: e => { if (e.key === 'Home') scrub(0) } }))),
         h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 5 } },
           animated && h('button',{type:'button','data-action':'preview-sequence',title:t('bind.testing'),onClick:()=>replay(false)},t('preview.try')),
-          animated && h('button',{type:'button','data-action':'preview-tour',onClick:tour},t('hub.tour')),
+          animated && h('button',{type:'button','data-action':'preview-tour',onClick:scene>=0?()=>selectPose(pose):tour},t(scene>=0?'hub.endTour':'hub.tour')),
           animated && pose==='petted' && sequence?.repeat?.length>0 && h('button',{type:'button','data-action':'preview-repeat',onClick:()=>replay(true)},t('preview.again')),
           (animated || frame) && !sample?.rest && h('button', { type: 'button', style: button, 'data-action': 'preview-pause', 'aria-pressed': paused,
             onClick: () => { setFrame(null); setPaused(!paused) } }, t(paused ? 'preview.play' : 'preview.pause')),
           h('button', { type: 'button', style: button, 'data-action': 'preview-all', 'aria-expanded': compare,
             onClick: () => setCompare(!compare) }, t('preview.all'))),
+        scene>=0 && h('div',{className:'dp-tour','data-action':'tour-progress'},
+          h('button',{type:'button','data-action':'tour-prev',disabled:scene===0,'aria-label':t('preview.prev'),onClick:()=>jumpTo(scene-1)},'‹'),
+          h('div',null,h('span',null,(scene+1)+' / '+tourEvents.length+' · '+t('pose.'+sample.event)),
+            h('progress',{max:tourEvents.length,value:scene+1,'aria-label':t('hub.tour')})),
+          h('button',{type:'button','data-action':'tour-next',disabled:scene===tourEvents.length-1,'aria-label':t('preview.next'),onClick:()=>jumpTo(scene+1)},'›'),
+          h('button',{type:'button','data-action':'tour-edit',onClick:()=>selectPose(sample.event)},t('hub.editScene'))),
         (layerSkin || !!custom) && h('details',{className:'dp-action-options'},
           h('summary',null,layerSkin?t('bind.advancedTitle'):t('bind.advanced')),
           h('div',{style:{display:'grid',gap:8,paddingBlock:8}},
@@ -285,7 +304,7 @@ export function PosePreview({ skins, current, t, profile }) {
             !!custom && h('label',{className:'dp-toggle'},t('bind.useDefault'),
               h('input',{type:'checkbox',role:'switch','data-action':'default-actions',checked:standard,
                 onChange:e=>pauseActions(e.target.checked)})))),
-        sample && h('span',{className:'dp-note'},t('pose.'+(sample.rest?'idle-calm':sample.event || sample.key || actual || pose))),
+        sample && scene<0 && h('span',{className:'dp-note'},t('pose.'+(sample.rest?'idle-calm':sample.event || sample.key || actual || pose))),
         layerSkin && !selected && !sequence && !defined(pose) && actual !== skin.motion?.bindings?.[pose] && h('span', null, t('preview.fallback') + ' ' +
           fallbackName(pose))),
       compare && h('div', { style: { flexBasis: '100%' } },

@@ -124,6 +124,11 @@ export function normalizeMotion(raw) {
   // Only independent effect layers may be hidden. Props stay visible.
   const effects=Object.fromEntries(poseKeys.filter(k=>petEffects.includes(raw?.effects?.[k])).map(k=>[k,raw.effects[k]]))
   if(Object.keys(effects).length) motion.effects=effects
+  // Opt-in only for the bundled whales' artwork layout and unmodified copies.
+  if(Array.isArray(raw?.whaleCorners)){
+    const keys=['petted','celebrating'].filter(k=>raw.whaleCorners.includes(k))
+    if(keys.length)motion.whaleCorners=keys
+  }
   const decorations={}
   for (const key of poseKeys) {
     const layers=raw?.decorations?.[key]
