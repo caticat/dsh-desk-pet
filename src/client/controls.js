@@ -1,6 +1,7 @@
 import { validNewSkinId } from '../../skin-pack.js'
 import { notificationAccess } from './notifications.js'
 import { activityPose } from './policy.js'
+import {photoSettings} from './photo-settings.js'
 import { Moment } from './moment.js'
 import { PetChat, checkCompanion, exportPrivate, importPrivate } from './pet-chat.js'
 import {inspectMotion} from './sequence.js'
@@ -277,7 +278,7 @@ export function Quick({point,close}) {
       h('select',{value:settings.skin,'aria-label':t('skin.label'),onChange:e=>writeSettings({skin:e.target.value})},
         (list||[]).map(item=>h('option',{key:item.id,value:item.id},typeof item.name?.[services.language()]==='string'?item.name[services.language()]:item.id))),
       h(PetChat,{key:settings.skin,skin:settings.skin,t,close}),
-      button(t('photo.ask'),()=>setPanel({photoFor:settings.skin}),{'data-action':'moment'}),
+      button(t('photo.ask')+(photoSettings(settings.skin).mode==='local'?'':' · '+t('photo.paid')),()=>setPanel({photoFor:settings.skin}),{'data-action':'moment'}),
       h('div',{className:'dp-head'},button('−',()=>writeSettings({size:clampSize(settings.size-8)})),settings.size+' px',
         button('+',()=>writeSettings({size:clampSize(settings.size+8)}))),
       settings.basicMode || settings.focusMode ?

@@ -1,3 +1,4 @@
+import { clearPhotoSettings } from './photo-settings.js'
 import { bounded,hostRequest } from './deadline.js'
 import { clearStats } from './stats.js'
 import { PetModels, clearModelDraft } from './pet-models.js'
@@ -61,6 +62,7 @@ export function deletePet(skin,clear,remove) {
 }
 
 function clearLocal(skin,removeFavorite=false) {
+  clearPhotoSettings(skin)
   if(!removeFavorite)window.localStorage.removeItem(roleKey(skin))
   drafts.delete(skin)
   clearModelDraft(skin)
@@ -102,6 +104,11 @@ export async function sessionOwner(sessionId) {
     if(res.ok) return (await res.json()).owner || null
   } catch {}
   return null
+}
+
+export function companionSession(skin){
+  const id=readLinks().get(skin)?.id
+  return id && boundPet(id)===skin?id:null
 }
 
 export function boundPet(sessionId) {

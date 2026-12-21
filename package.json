@@ -22,6 +22,7 @@
   "files": [
     "index.js",
     "pet-models.js",
+    "pet-photos.js",
     "skin-files.js",
     "skin-pack.js",
     "image-format.js",

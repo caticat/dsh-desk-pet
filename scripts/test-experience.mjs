@@ -107,3 +107,56 @@ await assert.rejects(body,/chat.timeout/)
 window.fetch=async()=>({ok:true,json:async()=>42})
 assert.equal(await (await hostRequest('/test',{})).json(),42)
 console.log('Idle reuse, playback, diagnostics, scoped restore, temporary focus and deadlines passed')
+
+const {recentTopic}=await import('../src/client/moment.js')
+const message=text=>({event:{type:'user/message',data:{content:[{type:'text',text}]}}})
+assert.equal(recentTopic([message('机密内容 今天弹钢琴')]),'music')
+assert.equal(recentTopic([message('reading'),...Array(6).fill(message('hello'))]),undefined)
+assert.equal(recentTopic([{type:'tool/result',data:message('reading').event.data}]),undefined)
+const noon=new Date(2026,0,1,12)
+assert.equal(takeMoment(null,noon,()=>0,'quiet','music').key,'music')
+assert.notEqual(takeMoment('music',noon,()=>0,'quiet','music').key,'music')
+assert.equal(takeMoment(null,noon,()=>0.999,'quiet',null,'sakiko').key,'music')
+assert.equal(takeMoment(null,noon,()=>0.999,'focused').key,'sketch')
+
+const {imageService,generatePhoto}=await import('../pet-photos.js')
+const cfg={DSH_PET_IMAGE_API_KEY:'test-key',DSH_PET_IMAGE_MODELS:'draw-v1,draw-v2'}
+const service=imageService(cfg)
+assert.equal(imageService({}),null)
+assert.equal(imageService({...cfg,DSH_PET_IMAGE_BASE_URL:'http://example.com'}),null)
+const input={mode:'auto',model:'draw-v2',profile:'quiet',key:'music',period:2,prompt:'PRIVATE_TEXT'}
+const {writePng}=await import('./png.mjs')
+const {tmpdir}=await import('node:os')
+const photoDir=fs.mkdtempSync(tmpdir()+'/desk-pet-photo-')
+const file=photoDir+'/test.png'
+try{
+  writePng(file,{width:720,height:530,data:Buffer.alloc(720*530*4)})
+  input.reference=fs.readFileSync(file).toString('base64')
+}finally{
+  fs.rmSync(file,{force:true})
+  fs.rmdirSync(photoDir)
+}
+let calls=0
+const mockImage=async(endpoint,options)=>{
+  calls++
+  assert.equal(endpoint.href,'https://api.openai.com/v1/images/edits')
+  assert.equal(options.redirect,'error')
+  assert.equal(options.body.get('model'),calls===1?'draw-v1':'draw-v2')
+  assert.match(options.body.get('prompt'),/piano/)
+  assert.doesNotMatch(options.body.get('prompt'),/PRIVATE_TEXT/)
+  assert.equal(options.body.get('image').type,'image/png')
+  return Response.json({data:[{b64_json:input.reference}]})
+}
+const runPhoto=(request,model,transport=mockImage)=>generatePhoto(service,request,model,undefined,transport)
+assert.equal(await runPhoto(input,'chat-only'),null)
+assert.equal(await runPhoto({...input,mode:'local'},'draw-v1'),null)
+assert.equal(calls,0)
+assert.equal(await runPhoto(input,'draw-v1'),input.reference)
+assert.equal(await runPhoto({...input,mode:'custom'},'chat-only'),input.reference)
+assert.equal(calls,2)
+await assert.rejects(runPhoto({...input,key:'unknown'},'draw-v1'))
+await assert.rejects(runPhoto(input,'draw-v1',async()=>Response.json({data:[{url:'https://example.com'}]})))
+let failures=0
+await assert.rejects(runPhoto(input,'draw-v1',async()=>{failures++;return new Response('',{status:429})}))
+assert.equal(failures,1)
+console.log('Local activity hints, model selection, image reference and no-retry fallback passed')

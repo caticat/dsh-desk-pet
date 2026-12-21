@@ -11,7 +11,7 @@ const groups={
 }
 const destinations=[
   ['installed','.dp-persona','role.title role.prompt role.address'],
-  ['installed','.dp-models','model.title'],
+  ['installed','.dp-models','model.title photo.mode photo.context'],
   ['installed','[data-action="preview-toggle"]','preview.open profile.title fx.title'],
   ['installed','.dp-current details.dp-lines:not(.dp-models,.dp-persona)','lines.title'],
   ['store','.dp-search','skin.store updateAlerts.label'],

@@ -32,7 +32,7 @@ export function skinProfile(skin) {
   return skin?.motion?.personality ?? (skin?.id === 'sakiko' ? 'quiet' : 'playful')
 }
 
-function profileName(skin) {
+export function profileName(skin) {
   const choices = store.get().settings.personalities
   if (skin && Object.hasOwn(choices, skin.id)) return choices[skin.id]
   return skinProfile(skin)

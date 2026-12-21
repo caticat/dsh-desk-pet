@@ -1,3 +1,4 @@
+import { photoRoute } from './pet-photos.js'
 import { petCatalog, validateChoice, currentModel, selectPetModel } from './pet-models.js'
 import { randomUUID } from 'node:crypto'
 import { metadata, submissionRoute } from './community.js'
@@ -873,6 +874,15 @@ export async function handleDeskPetRequest(req, res, ctx) {
     res.end(png)
     return
   }
+
+  if(rest==='pet-photo')return photoRoute(req,res,sendJson,async({skin,sessionId,mode})=>{
+    if(!isValidSkinId(skin))throw Error()
+    if(mode!=='auto')return
+    if(sessionId && !await linkedSession(ctx,skin,sessionId))throw Error()
+    const current=sessionId && currentModel(ctx,sessionId)
+    const choice=current || await readJsonFile(modelFile(skin)) || ctx.get('agentDefaultModel')?.currentSelection()
+    return choice?.model
+  })
 
   if (rest==='pet-models' && method==='POST') {
     if (req.headers?.['x-dsh-desk-pet']!=='models' || req.headers?.['sec-fetch-site']==='cross-site') {

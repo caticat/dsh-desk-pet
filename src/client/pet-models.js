@@ -1,3 +1,4 @@
+import {PhotoSettings} from './photo-settings.js'
 import {hostRequest} from './deadline.js'
 import { React,h } from './runtime.js'
 import { routeBase } from './skins.js'
@@ -109,5 +110,6 @@ export function PetModels({skin,sessionId,t,serialized}) {
         }catch{setDiagnosis('model.failed')}
       }},t('hub.check')),
       diagnosis && h('span',{className:'dp-note',role:'status'},t(diagnosis)),
-      message && h('span',{className:'dp-note',role:'status'},t(message))))
+      message && h('span',{className:'dp-note',role:'status'},t(message))),
+    h(PhotoSettings,{key:skin,skin,t,model:(live||selected||catalog?.defaults)?.model}))
 }

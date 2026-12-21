@@ -1,12 +1,19 @@
-import {spriteLayers} from '../../actions.js'
+import {profileName} from './personality.js'
+import {sessionEvents} from './sessions.js'
+import {photoSettings} from './photo-settings.js'
+import {spriteLayers,replyText} from '../../actions.js'
 import {React,h,services} from './runtime.js'
-import {skinMeta,layersOf} from './skins.js'
-import {companionName,openMomentChat} from './pet-chat.js'
+import {routeBase,skinMeta,layersOf} from './skins.js'
+import {companionName,openMomentChat,companionSession} from './pet-chat.js'
 import {publishMoment} from './moment-dock.js'
 import {store} from './state.js'
 import {PetArt} from './artwork.js'
 
 const moments={
+  music:['working-calm','在练习喜欢的旋律。','Practicing a favorite melody.'],
+  tea:['idle-full','刚好到了喝茶的时间。','Taking a tea break.'],
+  sketch:['thinking','正在构思一幅小画。','Planning a little drawing.'],
+  snack:['idle-full','想来一份甜点。','Thinking about a pastry.'],
   morning:['idle-calm','在窗边晒一会儿太阳。','Catching some morning sun.'],
   book:['reading','刚翻到故事最精彩的地方。','Just got to the best part of the story.'],
   work:['working-calm','正在整理今天的灵感。','Putting today’s ideas in order.'],
@@ -15,11 +22,52 @@ const moments={
   stars:['idle-calm','在窗边数星星。','Counting stars by the window.'],
   dream:['thinking','想一想明天要做的事。','Thinking about tomorrow.']
 }
-export function takeMoment(previous,date=new Date(),random=Math.random){
+// Map a few recent messages to fixed tokens. Never interpolate raw conversation
+// text, the user's role prompt or a downloaded companion's text into an API call.
+const topics=[
+  ['music',/钢琴|音乐|弹琴|听歌|\b(piano|music|song)\b/i],
+  ['book',/看书|读书|小说|阅读|\b(book|novel|reading)\b/i],
+  ['tea',/咖啡|喝茶|下午茶|\b(tea|coffee)\b/i],
+  ['snack',/蛋糕|点心|甜品|\b(cake|pastry)\b/i],
+  ['sketch',/绘画|画画|素描|\b(sketch|painting)\b/i],
+  ['rest',/午睡|睡觉|晚安|\b(nap|sleep)\b/i],
+  ['work',/工作|编程|写代码|\b(coding|work)\b/i]
+]
+export function recentTopic(entries){
+  let seen=0
+  for(let i=(entries?.length||0)-1;i>=0 && seen<6 && i>=entries.length-60;i--){
+    const ev=entries[i]?.event||entries[i]
+    if(!['user/message','assistant/message'].includes(ev?.type))continue
+    seen++
+    const text=replyText(ev.data?.message?.content||ev.data?.content).slice(0,1200)
+    const match=topics.find(([,pattern])=>pattern.test(text))
+    if(match)return match[0]
+  }
+}
+
+function newScene(id,previous){
+  const prefs=photoSettings(id)
+  const sessionId=companionSession(id)
+  const profile=profileName(skinMeta(id))
+  let topic
+  if(prefs.context && sessionId){
+    try{topic=recentTopic(sessionEvents(sessionId)?.getSnapshot()?.entries)}catch{}
+  }
+  const moment=takeMoment(previous,new Date(),Math.random,profile,topic,id)
+  return {...moment,profile,prefs,sessionId,origin:store.get().speechScope,lang:services.language()}
+}
+
+export function takeMoment(previous,date=new Date(),random=Math.random,profile='playful',topic,id){
   const hour=date.getHours()
   const period=hour<6?3:hour<11?0:hour<17?1:hour<20?2:3
   const pool=[['morning','book','clouds'],['work','book','clouds','rest'],['clouds','book','dream'],['rest','stars','dream']][period].filter(key=>key!==previous)
-  return {key:pool[Math.floor(random()*pool.length)],period,time:date.toTimeString().slice(0,5)}
+  const favorites={playful:['snack','clouds','sketch'],focused:['book','work','sketch'],quiet:['tea','book','music']}
+  const choices=[...(favorites[profile]||favorites.playful)]
+  if(id==='sakiko')choices.push('music','music')
+  const eligible=key=>key!==previous && !(period===3 && ['work','clouds','snack'].includes(key))
+  const weighted=[...pool,...choices.filter(eligible)]
+  const related=topic && eligible(topic) && random()<0.7
+  return {key:related?topic:weighted[Math.floor(random()*weighted.length)],period,time:date.toTimeString().slice(0,5),related:!!related}
 }
 
 async function renderPhoto(id,moment,caption,svg){
@@ -89,6 +137,14 @@ async function renderPhoto(id,moment,caption,svg){
       ctx.drawImage(img,0,0,img.width/frames,img.height,130,65,460,460)
     })
   }
+  let reference
+  if(moment.prefs.mode!=='local'){
+    const crop=document.createElement('canvas')
+    crop.width=720
+    crop.height=530
+    crop.getContext('2d').drawImage(canvas,0,0)
+    reference=crop.toDataURL('image/png').split(',')[1]
+  }
   ctx.fillStyle='#fffaf3'
   ctx.fillRect(0,530,720,110)
   ctx.fillStyle='#443951'
@@ -98,16 +154,31 @@ async function renderPhoto(id,moment,caption,svg){
   ctx.fillText(time,610,570)
   ctx.font='24px sans-serif'
   ctx.fillText(caption,32,610,656)
-  return canvas.toDataURL('image/png')
+  return {url:canvas.toDataURL('image/png'),reference}
+}
+
+async function requestPhoto(skin,scene,reference,signal){
+  const {key,profile,period,sessionId,prefs:{mode,origin,model}}=scene
+  const response=await window.fetch(routeBase()+'/pet-photo',{
+    method:'POST',signal,headers:{'content-type':'application/json','x-dsh-desk-pet':'photo'},
+    body:JSON.stringify({skin,key,profile,period,sessionId,mode,origin,model,reference})
+  })
+  if(!response.ok)return null
+  const {png}=await response.json()
+  if(!png || typeof png!=='string' || png.length>12000000)return null
+  const img=new Image()
+  img.src='data:image/png;base64,'+png
+  await img.decode()
+  return img.src
 }
 
 export function Moment({id,t}){
-  const [scene,setScene]=React.useState(()=>takeMoment())
+  const [scene,setScene]=React.useState(()=>newScene(id))
   const [result,setResult]=React.useState(null)
   const [status,setStatus]=React.useState('')
   const ref=React.useRef(null)
   const [pose,zh,en]=moments[scene.key]
-  const line=services.language()==='zh'?zh:en
+  const line=scene.lang==='zh'?zh:en
   const sent=React.useRef(null)
   const mounted=React.useRef(null)
   async function send(photo){
@@ -121,19 +192,30 @@ export function Moment({id,t}){
   }
   React.useEffect(()=>{
     mounted.current=scene
-    const origin=store.get().speechScope
+    const origin=scene.origin
     const name=companionName(id)
     let active=true
-    renderPhoto(id,scene,line,ref.current?.querySelector('svg')).then(url=>{
-      if(!active)return
+    const controller=new AbortController()
+    let timer
+    setStatus('')
+    renderPhoto(id,scene,line,ref.current?.querySelector('svg')).then(async({url,reference})=>{
+      if(!active || sent.current===scene)return
+      sent.current=scene
       const photo={scene,url,line,origin,name}
-      setResult(photo)
-      if(sent.current!==scene){
-        sent.current=scene
-        send(photo)
+      if(reference){
+        setResult({...photo,generating:true})
+        timer=setTimeout(()=>controller.abort(),125000)
+        try{
+          const generated=await requestPhoto(id,scene,reference,controller.signal)
+          if(generated){photo.url=generated;photo.ai=true}
+        }catch{ /* Retain the local card. Never automatically repeat a paid request. */ }
+        finally{clearTimeout(timer)}
       }
+      if(!active)return
+      setResult(photo)
+      send(photo)
     },()=>{if(active)setResult({scene,line})})
-    return ()=>{active=false;mounted.current=null}
+    return ()=>{active=false;mounted.current=null;clearTimeout(timer);controller.abort()}
   },[id,scene,line])
   const ready=result?.scene===scene && result.line===line
   const url=ready && result.url
@@ -141,12 +223,15 @@ export function Moment({id,t}){
     skinMeta(id)?.kind==='slime' && h('div',{ref,hidden:true},h(PetArt,{preview:'moment',pose,level:'calm',size:420})),
     url?h('img',{src:url,alt:line,style:{width:'100%',borderRadius:12}}):
       h('div',{role:'status'},t(ready?'photo.error':'skin.loading')),
+    url && scene.prefs.mode!=='local' && h('div',{className:'dp-note',role:'status'},
+      t(result.generating?'photo.generating':result.ai?'photo.generated':'photo.fallback')),
+    url && scene.related && h('div',{className:'dp-note'},t('photo.related')),
     h('div',{className:'dp-actions'},
-      h('button',{type:'button',onClick:()=>setScene(takeMoment(scene.key))},t('photo.again')),
+      h('button',{type:'button',disabled:!ready || !!result?.generating,onClick:()=>setScene(newScene(id,scene.key))},t(scene.prefs.mode==='local'?'photo.again':'photo.againAI')),
       url && h('a',{download:id+'-'+scene.time.replace(':','')+'.png',href:url},t('photo.save'))),
     url && status && h('div',{role:'status',className:'dp-note'},t(status),
       status==='photo.failed' && h('button',{type:'button',onClick:()=>send({...result,origin:store.get().speechScope})},t('photo.retry'))),
-    url && h('details',null,h('summary',null,t('photo.prompt')),
+    url && !result.ai && !result.generating && h('details',null,h('summary',null,t('photo.prompt')),
       h('p',{className:'dp-note'},t('photo.hint')),
       h('textarea',{readOnly:true,rows:4,style:{width:'100%'},onFocus:e=>e.target.select(),
         value:t('photo.draw',{time:scene.time,line})})))
