@@ -1358,6 +1358,32 @@ var deskPet = (() => {
       listeners.add(notify);
       return () => listeners.delete(notify);
     }, []);
+    const totals = React.useRef(null);
+    React.useEffect(() => {
+      const section = totals.current?.closest?.("details");
+      if (!section) return;
+      let timer;
+      function sync() {
+        if (timer != null) window.clearInterval(timer);
+        timer = null;
+        if (!section.open || document.hidden) {
+          setConfirm(false);
+          return;
+        }
+        refresh((n) => n + 1);
+        if (enabled) timer = window.setInterval(() => {
+          if (clock?.id === id) refresh((n) => n + 1);
+        }, 1e3);
+      }
+      section.addEventListener("toggle", sync);
+      document.addEventListener("visibilitychange", sync);
+      sync();
+      return () => {
+        if (timer != null) window.clearInterval(timer);
+        section.removeEventListener("toggle", sync);
+        document.removeEventListener("visibilitychange", sync);
+      };
+    }, [enabled, id]);
     const record = read(id);
     if (!enabled && !record.ms && !record.pats && !record.drags) return null;
     const seconds = Math.floor((record.ms + (clock?.id === id ? Math.max(0, Math.min(3e4, now() - clock.since)) : 0)) / 1e3);
@@ -1365,7 +1391,7 @@ var deskPet = (() => {
     return h(
       "div",
       { className: "dp-actions" },
-      h("span", { className: "dp-note", "data-action": "companion-totals" }, name + " · " + t("hub.totals", { time, pats: record.pats, drags: record.drags })),
+      h("span", { className: "dp-note", ref: totals, "data-action": "companion-totals" }, name + " · " + t("hub.totals", { time, pats: record.pats, drags: record.drags })),
       h("button", { type: "button", "data-action": "clear-stats", onClick: () => {
         if (!confirm) return setConfirm(true);
         try {
@@ -2129,6 +2155,9 @@ var deskPet = (() => {
     focused: { hello: "Ready to work!", petted: "Thanks for the boost!", celebrating: "All done!", waiting: "Ready for review." },
     quiet: { hello: "I’m here.", petted: "Mm…", celebrating: "There we go.", waiting: "Still there?", "idle-full": "Tea time." }
   };
+  function idleDefaults(name) {
+    return (profiles[name] || profiles.playful).choices;
+  }
   function skinProfile(skin) {
     return skin?.motion?.personality ?? (skin?.id === "sakiko" ? "quiet" : "playful");
   }
@@ -2885,7 +2914,7 @@ var deskPet = (() => {
     const live = active && frame?.pose === pose && frame.skin === skin && frame.sessionId === sessionId && frame.pat === pat && frame.event === event ? frame : null;
     return { frame: selected || live?.key, bundle: live?.bundle, pending: options.length > 0 && !live };
   }
-  function Timeline({ meta, setMeta, art, t }) {
+  function Timeline({ meta, setMeta, art, t, locked, expanded }) {
     const [event, setEvent] = React.useState("reading");
     const [phase, setPhase] = React.useState("start");
     const [playing, setPlaying] = React.useState(false);
@@ -2899,6 +2928,9 @@ var deskPet = (() => {
       const timer = window.setTimeout(() => setIndex((index + 1) % frames.length), 1e3 / source.fps);
       return () => window.clearTimeout(timer);
     }, [index, playing, frames, source.fps]);
+    React.useEffect(() => {
+      reset();
+    }, [locked, expanded, art, meta.sequences]);
     function reset() {
       setIndex(0);
       setPlaying(false);
@@ -2928,35 +2960,43 @@ var deskPet = (() => {
     const valid = normalizeMotion({ sequences: meta.sequences }).sequences;
     return h(
       "details",
-      { name: "dp-making", className: "dp-community" },
+      { name: "dp-making", className: "dp-community", onToggle: (e) => {
+        if (!e.currentTarget.open) reset();
+      } },
       h("summary", null, t("seq.title") + " · " + Object.keys(valid || {}).length),
-      h("p", { className: "dp-note" }, t(phase === "variants" ? "seq.weights" : "seq.hint")),
       h(
-        "div",
-        { className: "dp-actions" },
-        select(t("bind.title"), poseKeys, event, (v) => {
-          setEvent(v);
-          setPhase("start");
-        }, pose),
-        select(t("seq.title"), phases, phase, setPhase, phaseTitle),
-        select(t("seq.add"), ["", ...poseKeys.filter((k) => art[k])], "", (k) => {
-          if (k && frames.length < 24) change2({ [phase]: [...frames, k] });
-        }, (k) => k ? pose(k) : t("seq.add")),
-        h("label", null, source.fps + " fps ", h("input", { type: "range", min: 1, max: 12, value: source.fps, onChange: (e) => change2({ fps: Number(e.target.value) }) }))
-      ),
-      frames.map((key2, i) => h(
-        "div",
-        { key: i, className: "dp-actions" },
-        h("span", { style: { flex: 1 } }, i + 1 + " · " + pose(key2) + (art[key2] ? "" : " ⚠")),
-        ...[-1, 1].map((dir) => h("button", { key: dir, type: "button", disabled: i + dir < 0 || i + dir >= frames.length, onClick: () => shift(i, i + dir) }, dir < 0 ? "↑" : "↓")),
-        h("button", { type: "button", onClick: () => change2({ [phase]: frames.filter((_, n) => i !== n) }) }, "×")
-      )),
-      frames.length > 0 && h(
-        "div",
-        { className: "dp-actions" },
-        url && h("img", { src: url, width: 88, height: 88, alt: pose(current) }),
-        h("button", { type: "button", onClick: () => setPlaying(!playing) }, t(playing ? "preview.pause" : "preview.play")),
-        h("button", { type: "button", onClick: () => change2({ [phase]: [] }) }, t("seq.clear"))
+        "fieldset",
+        { disabled: locked, style: { border: 0, minWidth: 0, padding: 0, margin: 0 } },
+        meta.reactions?.[event]?.length > 0 && h("p", { className: "dp-note" }, t("hub.routeWins")),
+        phase === "variants" && source.loop?.length > 0 && h("p", { className: "dp-warning" }, t("hub.loopWins")),
+        h("p", { className: "dp-note" }, t(phase === "variants" ? "seq.weights" : "seq.hint")),
+        h(
+          "div",
+          { className: "dp-actions" },
+          select(t("bind.title"), poseKeys, event, (v) => {
+            setEvent(v);
+            setPhase("start");
+          }, pose),
+          select(t("seq.title"), phases, phase, setPhase, phaseTitle),
+          select(t("seq.add"), ["", ...poseKeys.filter((k) => art[k])], "", (k) => {
+            if (k && frames.length < 24) change2({ [phase]: [...frames, k] });
+          }, (k) => k ? pose(k) : t("seq.add")),
+          h("label", null, source.fps + " fps ", h("input", { type: "range", min: 1, max: 12, value: source.fps, onChange: (e) => change2({ fps: Number(e.target.value) }) }))
+        ),
+        frames.map((key2, i) => h(
+          "div",
+          { key: i, className: "dp-actions" },
+          h("span", { style: { flex: 1 } }, i + 1 + " · " + pose(key2) + (art[key2] ? "" : " ⚠")),
+          ...[-1, 1].map((dir) => h("button", { key: dir, type: "button", disabled: i + dir < 0 || i + dir >= frames.length, onClick: () => shift(i, i + dir) }, dir < 0 ? "↑" : "↓")),
+          h("button", { type: "button", onClick: () => change2({ [phase]: frames.filter((_, n) => i !== n) }) }, "×")
+        )),
+        frames.length > 0 && h(
+          "div",
+          { className: "dp-actions" },
+          url && h("img", { src: url, width: 88, height: 88, alt: pose(current) }),
+          h("button", { type: "button", onClick: () => setPlaying(!playing) }, t(playing ? "preview.pause" : "preview.play")),
+          h("button", { type: "button", onClick: () => change2({ [phase]: [] }) }, t("seq.clear"))
+        )
       )
     );
   }
@@ -5545,18 +5585,64 @@ var deskPet = (() => {
   }
 
   // src/client/reactions.js
-  function ReactionEditor({ meta, setMeta, art, t, locked }) {
+  function RoutePreview({ event, current, art, effect, t, locked }) {
+    const [step, setStep] = React.useState(-1);
+    const loop = current.loop || [];
+    const frames = [...current.start || [], ...loop, ...current.end || []];
+    const missing = !loop.length || frames.some((k) => !art[k]);
+    const key2 = frames[step];
+    React.useEffect(() => setStep(-1), [current, event, art, locked]);
+    React.useEffect(() => {
+      if (step < 0) return;
+      const timer = window.setTimeout(
+        () => setStep(step + 1 < frames.length ? step + 1 : -1),
+        step === frames.length - 1 ? Math.max(900, 1e3 / current.fps) : 1e3 / current.fps
+      );
+      return () => window.clearTimeout(timer);
+    }, [step, current, frames.length]);
+    return h(
+      "div",
+      null,
+      h(
+        "div",
+        { className: "dp-actions" },
+        h("button", {
+          type: "button",
+          "data-action": "reaction-preview",
+          disabled: locked || missing,
+          onClick: () => setStep(step < 0 ? 0 : -1)
+        }, t(step < 0 ? "hub.trySet" : "hub.stopSet")),
+        h("span", { className: "dp-note" }, t(missing ? "maker.missingFrame" : "hub.quickHint"))
+      ),
+      key2 && art[key2] && h(
+        "div",
+        { className: "dp-actions", "data-action": "reaction-sample" },
+        h(
+          "div",
+          { style: { position: "relative", width: 104, height: 104 } },
+          h("img", { width: 104, height: 104, alt: t("pose." + key2), src: art[key2].url }),
+          !window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches && h(WorkingFx, { effect: current.effect || effect, pose: event, level: actions[event]?.level })
+        ),
+        h("span", { style: { overflowWrap: "anywhere", flex: 1 } }, current[services.language()] || current.zh || current.en)
+      )
+    );
+  }
+  function ReactionEditor({ meta, setMeta, art, t, locked, expanded }) {
     const [event, setEvent] = React.useState("petted");
     const [index, setIndex] = React.useState(0);
+    const [undo, setUndo] = React.useState(null);
+    const [open2, setOpen] = React.useState(false);
     const groups = meta.reactions || {};
     const options = groups[event] || [];
     const i = Math.min(index, options.length - 1);
     const current = options[i];
     const available = poseKeys.filter((key2) => art[key2]);
     const idle = meta.pastimes || [];
+    const activeIdle = idle.length ? idle : idleDefaults(meta.personality);
     const name = (k) => t(["stretch", "peek"].includes(k) ? "hub." + k : "pose." + k);
     const button2 = (text, onClick, action, disabled) => h("button", { type: "button", disabled: locked || disabled, onClick, "data-action": action }, text);
-    function save2(items) {
+    function save2(items, removing = false) {
+      setUndo(removing ? { items, event, options, i } : null);
       setMeta({ ...meta, reactions: { ...groups, [event]: items } });
     }
     function update(patch) {
@@ -5571,7 +5657,7 @@ var deskPet = (() => {
     }
     return h(
       "details",
-      { name: "dp-making", className: "dp-community dp-reactions" },
+      { name: "dp-making", className: "dp-community dp-reactions", onToggle: (e) => setOpen(e.currentTarget.open) },
       h("summary", null, t("hub.reactions")),
       h("p", { className: "dp-note" }, t("hub.idleHint")),
       h("div", { className: "dp-actions" }, idleActivities.map((key2) => h("label", { key: key2 }, h("input", {
@@ -5588,6 +5674,7 @@ var deskPet = (() => {
         select(t("bind.event"), reactionEvents, event, (key2) => {
           setEvent(key2);
           setIndex(0);
+          setUndo(null);
         }, (key2) => (idleActivities.includes(key2) ? t("hub.idleOnly") + " · " : "") + name(key2), "reaction-event"),
         current && select(t("hub.reactions"), options.map((_, n) => String(n)), String(i), (v) => setIndex(Number(v)), (v) => t("hub.route", { n: Number(v) + 1 }), "reaction-choice")
       ),
@@ -5599,9 +5686,20 @@ var deskPet = (() => {
           setIndex(options.length);
         }, "reaction-add", !available.length || options.length >= 6),
         current && button2(t("hub.remove"), () => {
-          save2(options.filter((_, n) => n !== i));
-          setIndex(0);
-        }, "reaction-remove")
+          save2(options.filter((_, n) => n !== i), true);
+          setIndex(Math.max(0, i - 1));
+        }, "reaction-remove"),
+        undo && undo.event === event && undo.items === options && button2(t("hub.undoSet"), () => {
+          save2(undo.options);
+          setIndex(undo.i);
+        }, "reaction-undo")
+      ),
+      !available.length && h("p", { className: "dp-note" }, t("hub.needImage")),
+      current && idleActivities.includes(event) && !activeIdle.includes(event) && h(
+        "div",
+        { className: "dp-warning" },
+        t("hub.inactiveIdle"),
+        button2(t("hub.enableIdle"), () => setMeta({ ...meta, pastimes: [...activeIdle, event] }), "reaction-enable-idle")
       ),
       current && h(
         "div",
@@ -5634,6 +5732,7 @@ var deskPet = (() => {
             h("input", { type: "text", maxLength: 32, disabled: locked, value: current[lang] || "", "data-reaction-line": lang, onChange: (e) => update({ [lang]: e.target.value }) })
           ))
         ),
+        expanded && open2 && h(RoutePreview, { event, current, art, effect: meta.effects?.[event], t, locked }),
         h("label", { className: "dp-head" }, current.fps + " fps", h("input", { type: "range", min: 1, max: 12, value: current.fps, disabled: locked, onChange: (e) => update({ fps: Number(e.target.value) }) }))
       )
     );
@@ -5814,6 +5913,7 @@ var deskPet = (() => {
     } });
   }
   function Editor({ t, busy, install, catalog = [], installed = [], slot, switchSlot, keepOpen }) {
+    const [expanded, setExpanded] = React.useState(!!keepOpen);
     const [source, setSource] = React.useState("");
     const [copying, setCopying] = React.useState(false);
     const [fps, setFps] = React.useState(8);
@@ -5833,7 +5933,16 @@ var deskPet = (() => {
     const invalidId = !!meta.id && !validNewSkinId(meta.id);
     const [error, setError] = React.useState("");
     const [working, setWorking] = React.useState(false);
-    React.useEffect(() => setSubmission(null), [art, meta, draft]);
+    const [repairUndo, setRepairUndo] = React.useState(null);
+    React.useEffect(() => setRepairUndo(null), [art]);
+    function cancelConfirm() {
+      setReset(false);
+      setCopying(false);
+    }
+    React.useEffect(() => {
+      setSubmission(null);
+      cancelConfirm();
+    }, [art, meta, draft]);
     const urls = React.useRef(/* @__PURE__ */ new Set());
     React.useEffect(() => () => {
       for (const url of urls.current) URL.revokeObjectURL(url);
@@ -5932,7 +6041,9 @@ var deskPet = (() => {
       for (const [key2, items] of Object.entries(meta.reactions || {})) {
         reactions[key2] = items.map((item) => ({ ...item, ...Object.fromEntries(["start", "loop", "end"].map((phase) => [phase, (item[phase] || []).filter((k) => art[k])])) })).filter((item) => item.loop.length);
       }
-      setMeta({ ...meta, sequences, reactions });
+      const repaired = { ...meta, sequences, reactions };
+      setRepairUndo({ meta, repaired });
+      setMeta(repaired);
       setError("");
     }
     function view(item) {
@@ -6004,7 +6115,10 @@ var deskPet = (() => {
     }
     return h(
       "details",
-      { name: "dp-import", className: "dp-maker", open: keepOpen || void 0 },
+      { name: "dp-import", className: "dp-maker", open: keepOpen || void 0, onToggle: (e) => {
+        setExpanded(e.currentTarget.open);
+        if (!e.currentTarget.open) cancelConfirm();
+      } },
       h("summary", null, t("maker.title") + " · " + t("hub.slot") + " " + (slot === "current" ? 1 : slot)),
       h(
         "div",
@@ -6023,7 +6137,8 @@ var deskPet = (() => {
           h("option", { value: "" }, t("hub.copy")),
           installed.filter((s) => s.poses && !s.needsRepair).map((s) => h("option", { key: s.id, value: s.id }, s.name?.[services.language()] || s.name?.zh || s.name?.en || s.id))
         ),
-        source && h("button", { type: "button", disabled: locked, "data-action": "draft-import", onClick: () => copying ? copyExisting() : setCopying(true) }, t(copying ? "v.confirm" : "hub.copy"))
+        source && h("button", { type: "button", disabled: locked, "data-action": "draft-import", onClick: () => copying ? copyExisting() : (setReset(false), setCopying(true)) }, t(copying ? "v.confirm" : "hub.copy")),
+        copying && h("button", { type: "button", disabled: locked, onClick: cancelConfirm }, t("sub.cancel"))
       ),
       copying && h("p", { role: "alert", className: "dp-warning" }, t("hub.overwrite")),
       h("p", { className: "dp-note" }, t("maker.hint")),
@@ -6033,7 +6148,7 @@ var deskPet = (() => {
         h("span", { className: "dp-note", role: "status" }, status2 && t(status2)),
         h(
           "button",
-          { type: "button", disabled: locked, "data-action": "clear-draft", onClick: () => reset ? clearDraft() : setReset(true) },
+          { type: "button", disabled: locked, "data-action": "clear-draft", onClick: () => reset ? clearDraft() : (setCopying(false), setReset(true)) },
           t(reset ? "draft.sure" : "draft.clear")
         ),
         reset && h("button", { type: "button", onClick: () => setReset(false) }, t("sub.cancel"))
@@ -6118,8 +6233,17 @@ var deskPet = (() => {
         "div",
         { className: "dp-warning" },
         t("maker.missingFrame") + " " + broken.map(([event]) => t("pose." + event)).join(", "),
-        h("button", { type: "button", "data-action": "repair-timeline", onClick: repair }, t("hub.repair"))
+        h("button", { type: "button", "data-action": "repair-timeline", disabled: locked, onClick: repair }, t("hub.repair"))
       ),
+      repairUndo?.repaired === meta && h("button", {
+        type: "button",
+        disabled: locked,
+        "data-action": "undo-repair",
+        onClick: () => {
+          setMeta(repairUndo.meta);
+          setRepairUndo(null);
+        }
+      }, t("hub.undoFix")),
       warnings.length > 0 && h("p", { role: "status" }, t("v.warn") + " · " + warnings.map(([key2]) => t("pose." + key2)).join(", ")),
       h("h4", null, t("hub.actions")),
       h(
@@ -6176,8 +6300,8 @@ var deskPet = (() => {
           )
         )
       ),
-      ready && h(ReactionEditor, { meta, setMeta, art, t, locked }),
-      ready && h(Timeline, { meta, setMeta, art, t }),
+      ready && h(ReactionEditor, { meta, setMeta, art, t, locked, expanded }),
+      ready && h(Timeline, { meta, setMeta, art, t, locked, expanded }),
       h("h4", null, t("hub.voice")),
       h(
         "details",
@@ -6194,7 +6318,7 @@ var deskPet = (() => {
           onChange: (e) => setMeta({ ...meta, persona: e.target.value })
         })
       ),
-      ready && h(LineEditor, { skin: { id: "", motion: { personality: meta.personality } }, name: meta.zh || meta.en || meta.id || t("maker.title"), draft, onEdit: setDraft, t }),
+      ready && h("fieldset", { disabled: locked, style: { border: 0, minWidth: 0, padding: 0, margin: 0 } }, h(LineEditor, { skin: { id: "", motion: { personality: meta.personality } }, name: meta.zh || meta.en || meta.id || t("maker.title"), draft, onEdit: setDraft, t })),
       h("h4", null, t("hub.finish")),
       !art["idle-calm"] && h("p", { className: "dp-note" }, t("maker.need")),
       h(
@@ -7749,6 +7873,16 @@ var deskPet = (() => {
   // src/client/locale.js
   var NS = "dsh-desk-pet";
   var EN = {
+    "hub.trySet": "Preview set",
+    "hub.stopSet": "Stop preview",
+    "hub.quickHint": "Plays one pass with stills and effects. Install to see layers and animated strips.",
+    "hub.undoSet": "Undo removal",
+    "hub.needImage": "Upload an idle image first to add reactions.",
+    "hub.inactiveIdle": "This event is outside the current idle activities.",
+    "hub.enableIdle": "Include in idle activities",
+    "hub.undoFix": "Undo repair",
+    "hub.loopWins": "Loop frames take priority. Clear the loop to use random variants.",
+    "hub.routeWins": "Reaction sets take priority for this event.",
     "hub.idlePreview": "Idle activity only. Work events keep their normal animation.",
     "hub.stats": "Track time and interactions",
     "hub.statsHint": "Counts visible foreground time, pats and drags locally per companion. Turn off to pause.",
@@ -8342,6 +8476,16 @@ var deskPet = (() => {
     "section.title": "Companion"
   };
   var ZH = {
+    "hub.trySet": "预览这套反应",
+    "hub.stopSet": "停止预览",
+    "hub.quickHint": "主图和特效各预览一轮。分层和逐帧动画请安装后查看。",
+    "hub.undoSet": "撤销移除",
+    "hub.needImage": "先上传一张悠闲姿态图，就能添加反应。",
+    "hub.inactiveIdle": "当前空闲活动不包含这个场景。",
+    "hub.enableIdle": "加入空闲活动",
+    "hub.undoFix": "撤销修复",
+    "hub.loopWins": "已设置循环帧，随机候选不会播放。清空循环后才会随机。",
+    "hub.routeWins": "此场景优先播放成套反应。",
     "hub.idlePreview": "仅空闲时使用。实际工作时仍按任务状态播放。",
     "hub.stats": "记录陪伴时长与互动",
     "hub.statsHint": "只在本机记录前台可见时长、摸头和拖动次数。按伙伴分别统计，关闭后停止记录。",

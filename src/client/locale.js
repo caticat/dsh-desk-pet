@@ -3,6 +3,16 @@ import { actions } from '../../actions.js'
 var NS = 'dsh-desk-pet'
 
 var EN = {
+  'hub.trySet': "Preview set",
+  'hub.stopSet': "Stop preview",
+  'hub.quickHint': "Plays one pass with stills and effects. Install to see layers and animated strips.",
+  'hub.undoSet': "Undo removal",
+  'hub.needImage': "Upload an idle image first to add reactions.",
+  'hub.inactiveIdle': "This event is outside the current idle activities.",
+  'hub.enableIdle': "Include in idle activities",
+  'hub.undoFix': "Undo repair",
+  'hub.loopWins': "Loop frames take priority. Clear the loop to use random variants.",
+  'hub.routeWins': "Reaction sets take priority for this event.",
   'hub.idlePreview': "Idle activity only. Work events keep their normal animation.",
   'hub.stats': "Track time and interactions",
   'hub.statsHint': "Counts visible foreground time, pats and drags locally per companion. Turn off to pause.",
@@ -585,6 +595,16 @@ var EN = {
 }
 
 var ZH = {
+  'hub.trySet': "预览这套反应",
+  'hub.stopSet': "停止预览",
+  'hub.quickHint': "主图和特效各预览一轮。分层和逐帧动画请安装后查看。",
+  'hub.undoSet': "撤销移除",
+  'hub.needImage': "先上传一张悠闲姿态图，就能添加反应。",
+  'hub.inactiveIdle': "当前空闲活动不包含这个场景。",
+  'hub.enableIdle': "加入空闲活动",
+  'hub.undoFix': "撤销修复",
+  'hub.loopWins': "已设置循环帧，随机候选不会播放。清空循环后才会随机。",
+  'hub.routeWins': "此场景优先播放成套反应。",
   'hub.idlePreview': "仅空闲时使用。实际工作时仍按任务状态播放。",
   'hub.stats': "记录陪伴时长与互动",
   'hub.statsHint': "只在本机记录前台可见时长、摸头和拖动次数。按伙伴分别统计，关闭后停止记录。",

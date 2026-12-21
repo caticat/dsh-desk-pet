@@ -20,6 +20,10 @@ const voices = {
   quiet: { hello: 'I’m here.', petted: 'Mm…', celebrating: 'There we go.', waiting: 'Still there?', 'idle-full': 'Tea time.' },
 }
 
+export function idleDefaults(name) {
+  return (profiles[name] || profiles.playful).choices
+}
+
 export function skinProfile(skin) {
   return skin?.motion?.personality ?? (skin?.id === 'sakiko' ? 'quiet' : 'playful')
 }

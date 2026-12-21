@@ -1,18 +1,51 @@
-import {React,h} from './runtime.js'
-import {idleActivities,reactionEvents,petEffects,poseKeys} from '../../actions.js'
+import {WorkingFx} from './artwork.js'
+import {idleDefaults} from './personality.js'
+import {React,h,services} from './runtime.js'
+import {actions,idleActivities,reactionEvents,petEffects,poseKeys} from '../../actions.js'
 
-export function ReactionEditor({meta,setMeta,art,t,locked}){
+// Play the authored route once without changing the live companion or its history.
+function RoutePreview({event,current,art,effect,t,locked}){
+  const [step,setStep]=React.useState(-1)
+  const loop=current.loop||[]
+  const frames=[...(current.start||[]),...loop,...(current.end||[])]
+  const missing=!loop.length || frames.some(k=>!art[k])
+  const key=frames[step]
+  React.useEffect(()=>setStep(-1),[current,event,art,locked])
+  React.useEffect(()=>{
+    if(step<0)return
+    const timer=window.setTimeout(()=>setStep(step+1<frames.length?step+1:-1),
+      step===frames.length-1?Math.max(900,1000/current.fps):1000/current.fps)
+    return ()=>window.clearTimeout(timer)
+  },[step,current,frames.length])
+  return h('div',null,
+    h('div',{className:'dp-actions'},
+      h('button',{type:'button','data-action':'reaction-preview',disabled:locked||missing,
+        onClick:()=>setStep(step<0?0:-1)},t(step<0?'hub.trySet':'hub.stopSet')),
+      h('span',{className:'dp-note'},t(missing?'maker.missingFrame':'hub.quickHint'))),
+    key && art[key] && h('div',{className:'dp-actions','data-action':'reaction-sample'},
+      h('div',{style:{position:'relative',width:104,height:104}},
+        h('img',{width:104,height:104,alt:t('pose.'+key),src:art[key].url}),
+        !window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches &&
+          h(WorkingFx,{effect:current.effect||effect,pose:event,level:actions[event]?.level})),
+      h('span',{style:{overflowWrap:'anywhere',flex:1}},current[services.language()]||current.zh||current.en)))
+}
+
+export function ReactionEditor({meta,setMeta,art,t,locked,expanded}){
   const [event,setEvent]=React.useState('petted')
   const [index,setIndex]=React.useState(0)
+  const [undo,setUndo]=React.useState(null)
+  const [open,setOpen]=React.useState(false)
   const groups=meta.reactions||{}
   const options=groups[event]||[]
   const i=Math.min(index,options.length-1)
   const current=options[i]
   const available=poseKeys.filter(key=>art[key])
   const idle=meta.pastimes||[]
+  const activeIdle=idle.length?idle:idleDefaults(meta.personality)
   const name=k=>t(['stretch','peek'].includes(k)?'hub.'+k:'pose.'+k)
   const button=(text,onClick,action,disabled)=>h('button',{type:'button',disabled:locked||disabled,onClick,'data-action':action},text)
-  function save(items){
+  function save(items,removing=false){
+    setUndo(removing?{items,event,options,i}:null)
     setMeta({...meta,reactions:{...groups,[event]:items}})
   }
   function update(patch){
@@ -22,7 +55,7 @@ export function ReactionEditor({meta,setMeta,art,t,locked}){
     return h('label',null,title,h('select',{'aria-label':title||t('seq.add'),value,'data-action':action,disabled:locked,onChange:e=>change(e.target.value)},
       values.map(key=>h('option',{key,value:key},label(key)))))
   }
-  return h('details',{name:'dp-making',className:'dp-community dp-reactions'},
+  return h('details',{name:'dp-making',className:'dp-community dp-reactions',onToggle:e=>setOpen(e.currentTarget.open)},
     h('summary',null,t('hub.reactions')),
     h('p',{className:'dp-note'},t('hub.idleHint')),
     h('div',{className:'dp-actions'},idleActivities.map(key=>
@@ -30,14 +63,20 @@ export function ReactionEditor({meta,setMeta,art,t,locked}){
         onChange:e=>setMeta({...meta,pastimes:e.target.checked?[...idle,key]:idle.filter(k=>k!==key)})}),name(key)))),
     h('p',{className:'dp-note'},t('hub.reactionHint')),
     h('div',{className:'dp-maker-meta'},
-      select(t('bind.event'),reactionEvents,event,key=>{setEvent(key);setIndex(0)},key=>(idleActivities.includes(key)?t('hub.idleOnly')+' · ':'')+name(key),'reaction-event'),
+      select(t('bind.event'),reactionEvents,event,key=>{setEvent(key);setIndex(0);setUndo(null)},key=>(idleActivities.includes(key)?t('hub.idleOnly')+' · ':'')+name(key),'reaction-event'),
       current && select(t('hub.reactions'),options.map((_,n)=>String(n)),String(i),v=>setIndex(Number(v)),v=>t('hub.route',{n:Number(v)+1}),'reaction-choice')),
     h('div',{className:'dp-actions'},
       button(t('hub.add'),()=>{
         save([...options,{fps:3,weight:1,loop:[art[event]?event:available[0]]}])
         setIndex(options.length)
       },'reaction-add',!available.length||options.length>=6),
-      current && button(t('hub.remove'),()=>{save(options.filter((_,n)=>n!==i));setIndex(0)},'reaction-remove')),
+      current && button(t('hub.remove'),()=>{save(options.filter((_,n)=>n!==i),true);setIndex(Math.max(0,i-1))},'reaction-remove'),
+      undo && undo.event===event && undo.items===options && button(t('hub.undoSet'),()=>{
+        save(undo.options);setIndex(undo.i)
+      },'reaction-undo')),
+    !available.length && h('p',{className:'dp-note'},t('hub.needImage')),
+    current && idleActivities.includes(event) && !activeIdle.includes(event) && h('div',{className:'dp-warning'},
+      t('hub.inactiveIdle'),button(t('hub.enableIdle'),()=>setMeta({...meta,pastimes:[...activeIdle,event]}),'reaction-enable-idle')),
     current && h('div',null,
       ['start','loop','end'].map(phase=>{
         const list=current[phase]||[]
@@ -52,5 +91,6 @@ export function ReactionEditor({meta,setMeta,art,t,locked}){
         select(t('hub.weight'),Array.from({length:10},(_,n)=>String(n+1)),String(current.weight),v=>update({weight:Number(v)}),v=>v,'reaction-weight'),
         ...['zh','en'].map(lang=>h('label',{key:lang},t('hub.'+lang),
           h('input',{type:'text',maxLength:32,disabled:locked,value:current[lang]||'','data-reaction-line':lang,onChange:e=>update({[lang]:e.target.value})})))),
+      expanded && open && h(RoutePreview,{event,current,art,effect:meta.effects?.[event],t,locked}),
       h('label',{className:'dp-head'},current.fps+' fps',h('input',{type:'range',min:1,max:12,value:current.fps,disabled:locked,onChange:e=>update({fps:Number(e.target.value)})}))))
 }

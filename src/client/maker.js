@@ -45,6 +45,7 @@ export function SkinMaker(props) {
 }
 
 function Editor({ t, busy, install, catalog=[], installed=[],slot,switchSlot,keepOpen }) {
+  const [expanded,setExpanded]=React.useState(!!keepOpen)
   const [source,setSource]=React.useState('')
   const [copying,setCopying]=React.useState(false)
   const [fps,setFps]=React.useState(8)
@@ -65,7 +66,13 @@ function Editor({ t, busy, install, catalog=[], installed=[],slot,switchSlot,kee
   const invalidId = !!meta.id && !validNewSkinId(meta.id)
   const [error, setError] = React.useState('')
   const [working, setWorking] = React.useState(false)
-  React.useEffect(()=>setSubmission(null),[art,meta,draft])
+  const [repairUndo,setRepairUndo]=React.useState(null)
+  React.useEffect(()=>setRepairUndo(null),[art])
+  function cancelConfirm(){
+    setReset(false)
+    setCopying(false)
+  }
+  React.useEffect(()=>{setSubmission(null);cancelConfirm()},[art,meta,draft])
   const urls = React.useRef(new Set())
   React.useEffect(() => () => {
     for (const url of urls.current) URL.revokeObjectURL(url)
@@ -160,7 +167,9 @@ function Editor({ t, busy, install, catalog=[], installed=[],slot,switchSlot,kee
       reactions[key]=items.map(item=>({...item,...Object.fromEntries(['start','loop','end'].map(phase=>
         [phase,(item[phase]||[]).filter(k=>art[k])]))})).filter(item=>item.loop.length)
     }
-    setMeta({...meta,sequences,reactions})
+    const repaired={...meta,sequences,reactions}
+    setRepairUndo({meta,repaired})
+    setMeta(repaired)
     setError('')
   }
   function view(item){
@@ -223,19 +232,20 @@ function Editor({ t, busy, install, catalog=[], installed=[],slot,switchSlot,kee
       setWorking(false)
     }
   }
-  return h('details', { name:'dp-import',className: 'dp-maker',open:keepOpen||undefined },
+  return h('details', { name:'dp-import',className: 'dp-maker',open:keepOpen||undefined,onToggle:e=>{setExpanded(e.currentTarget.open);if(!e.currentTarget.open)cancelConfirm()} },
     h('summary', null, t('maker.title')+' · '+t('hub.slot')+' '+(slot==='current'?1:slot)),
     h('div',{className:'dp-actions dp-community'},
       available && h('select',{'aria-label':t('hub.slot'),'data-action':'draft-slot',value:slot,disabled:locked || status==='draft.saving'||status==='draft.error',onChange:e=>switchSlot(e.target.value)},
         ['current','2','3','4','5'].map((s,i)=>h('option',{key:s,value:s},t('hub.slot')+' '+(i+1)))),
       h('select',{value:source,disabled:locked,'data-action':'draft-source','aria-label':t('hub.copy'),onChange:e=>{setSource(e.target.value);setCopying(false)}},
         h('option',{value:''},t('hub.copy')),installed.filter(s=>s.poses && !s.needsRepair).map(s=>h('option',{key:s.id,value:s.id},s.name?.[services.language()]||s.name?.zh||s.name?.en||s.id))),
-      source && h('button',{type:'button',disabled:locked,'data-action':'draft-import',onClick:()=>copying?copyExisting():setCopying(true)},t(copying?'v.confirm':'hub.copy'))),
+      source && h('button',{type:'button',disabled:locked,'data-action':'draft-import',onClick:()=>copying?copyExisting():(setReset(false),setCopying(true))},t(copying?'v.confirm':'hub.copy')),
+      copying && h('button',{type:'button',disabled:locked,onClick:cancelConfirm},t('sub.cancel'))),
     copying && h('p',{role:'alert',className:'dp-warning'},t('hub.overwrite')),
     h('p', { className: 'dp-note' }, t('maker.hint')),
     h('div',{className:'dp-head'},
       h('span',{className:'dp-note',role:'status'},status && t(status)),
-      h('button',{type:'button',disabled:locked,'data-action':'clear-draft',onClick:()=>reset ? clearDraft() : setReset(true)},
+      h('button',{type:'button',disabled:locked,'data-action':'clear-draft',onClick:()=>reset ? clearDraft() : (setCopying(false),setReset(true))},
         t(reset?'draft.sure':'draft.clear')),
       reset && h('button',{type:'button',onClick:()=>setReset(false)},t('sub.cancel'))),
     h('h4',null,t('hub.basic')),
@@ -275,7 +285,9 @@ function Editor({ t, busy, install, catalog=[], installed=[],slot,switchSlot,kee
       t('pose.'+key)+' · '+item.clip.frames+' × '+item.clip.fps+' fps',
       h('input',{type:'range',min:1,max:24,value:item.clip.fps,disabled:locked,onChange:e=>setArt({...art,[key]:{...item,clip:{...item.clip,fps:Number(e.target.value)}}})}))),
     broken.length>0 && h('div',{className:'dp-warning'},t('maker.missingFrame')+' '+broken.map(([event])=>t('pose.'+event)).join(', '),
-      h('button',{type:'button','data-action':'repair-timeline',onClick:repair},t('hub.repair'))),
+      h('button',{type:'button','data-action':'repair-timeline',disabled:locked,onClick:repair},t('hub.repair'))),
+    repairUndo?.repaired===meta && h('button',{type:'button',disabled:locked,'data-action':'undo-repair',
+      onClick:()=>{setMeta(repairUndo.meta);setRepairUndo(null)}},t('hub.undoFix')),
     warnings.length>0 && h('p',{role:'status'},t('v.warn')+' · '+warnings.map(([key])=>t('pose.'+key)).join(', ')),
     h('h4',null,t('hub.actions')),
     h('details',{name:'dp-making',className:'dp-bindings'},h('summary',null,t('bind.title')),
@@ -305,14 +317,14 @@ function Editor({ t, busy, install, catalog=[], installed=[],slot,switchSlot,kee
         h('div',{style:{position:'relative',width:104,height:104}},
           h('img',{width:104,height:104,alt:'',src:(art[meta.bindings?.[effectEvent]]||art[effectEvent]||art[actions[effectEvent]?.fallback]||art['idle-calm'])?.url}),
           h(WorkingFx,{effect,pose:effectEvent,level:actions[effectEvent].level})))),
-    ready && h(ReactionEditor,{meta,setMeta,art,t,locked}),
-    ready && h(Timeline,{meta,setMeta,art,t}),
+    ready && h(ReactionEditor,{meta,setMeta,art,t,locked,expanded}),
+    ready && h(Timeline,{meta,setMeta,art,t,locked,expanded}),
     h('h4',null,t('hub.voice')),
     h('details',{name:'dp-making',className:'dp-lines'},h('summary',null,t('role.public')),
       h('p',{className:'dp-note'},t('role.author')),
       h('textarea',{className:'dp-prompt','data-action':'maker-persona','aria-label':t('role.public'),rows:5,
         disabled:locked,value:meta.persona||'',onChange:e=>setMeta({...meta,persona:e.target.value})})),
-    ready && h(LineEditor,{skin:{id:'',motion:{personality:meta.personality}},name:meta.zh || meta.en || meta.id || t('maker.title'),draft,onEdit:setDraft,t}),
+    ready && h('fieldset',{disabled:locked,style:{border:0,minWidth:0,padding:0,margin:0}},h(LineEditor,{skin:{id:'',motion:{personality:meta.personality}},name:meta.zh || meta.en || meta.id || t('maker.title'),draft,onEdit:setDraft,t})),
     h('h4',null,t('hub.finish')),
     !art['idle-calm'] && h('p',{className:'dp-note'},t('maker.need')),
     h('div', { className: 'dp-actions' },

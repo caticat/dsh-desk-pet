@@ -2176,9 +2176,15 @@ for (const mode of ['abort', 'timeout', 'empty']) {
   check('maker unlocks after storage result · '+mode, !locked())
   await settle()
   check('opening maker preserves existing data · '+mode, writes===0)
+  const control = id => findAll(render(), n=>n.props?.['data-action']===id)[0]
+  check('reaction creation requires artwork · '+mode, control('reaction-add').props.disabled)
+  const clearLabel=control('clear-draft').children[0]
+  control('clear-draft').props.onClick()
+  check('clear requires confirmation · '+mode,String(control('clear-draft').children[0])!==String(clearLabel))
   findAll(render(), n=>n.props?.type==='text' && n.props.maxLength===48)[0].props.onChange({target:{value:'test'}})
   render()
   await settle()
+  check('editing cancels pending clear · '+mode,String(control('clear-draft').children[0])===String(clearLabel))
   check('maker writes only after successful load and edit · '+mode, writes===(mode==='empty' ? 1 : 0))
   globalThis.window = env.window
   globalThis.document = env.document

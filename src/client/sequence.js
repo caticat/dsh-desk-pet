@@ -78,7 +78,7 @@ export function useSequence(skin,pose,snapshot,enabled,pastime) {
   return {frame:selected||live?.key,bundle:live?.bundle,pending:options.length>0 && !live}
 }
 
-export function Timeline({meta,setMeta,art,t}) {
+export function Timeline({meta,setMeta,art,t,locked,expanded}) {
   const [event,setEvent]=React.useState('reading')
   const [phase,setPhase]=React.useState('start')
   const [playing,setPlaying]=React.useState(false)
@@ -92,6 +92,7 @@ export function Timeline({meta,setMeta,art,t}) {
     const timer=window.setTimeout(()=>setIndex((index+1)%frames.length),1000/source.fps)
     return ()=>window.clearTimeout(timer)
   },[index,playing,frames,source.fps])
+  React.useEffect(()=>{reset()},[locked,expanded,art,meta.sequences])
   function reset(){setIndex(0);setPlaying(false)}
   function change(patch){
     reset()
@@ -110,7 +111,10 @@ export function Timeline({meta,setMeta,art,t}) {
   const phaseTitle=k=>t('seq.'+k)
   const phases=['start','loop','end','variants',...(event==='petted'?['repeat']:[])]
   const valid=normalizeMotion({sequences:meta.sequences}).sequences
-  return h('details',{name:'dp-making',className:'dp-community'},h('summary',null,t('seq.title')+' · '+Object.keys(valid||{}).length),
+  return h('details',{name:'dp-making',className:'dp-community',onToggle:e=>{if(!e.currentTarget.open)reset()}},h('summary',null,t('seq.title')+' · '+Object.keys(valid||{}).length),
+    h('fieldset',{disabled:locked,style:{border:0,minWidth:0,padding:0,margin:0}},
+    meta.reactions?.[event]?.length>0 && h('p',{className:'dp-note'},t('hub.routeWins')),
+    phase==='variants' && source.loop?.length>0 && h('p',{className:'dp-warning'},t('hub.loopWins')),
     h('p',{className:'dp-note'},t(phase==='variants'?'seq.weights':'seq.hint')),
     h('div',{className:'dp-actions'},
       select(t('bind.title'),poseKeys,event,v=>{setEvent(v);setPhase('start')},pose),
@@ -123,5 +127,5 @@ export function Timeline({meta,setMeta,art,t}) {
       h('button',{type:'button',onClick:()=>change({[phase]:frames.filter((_,n)=>i!==n)})},'×'))),
     frames.length>0 && h('div',{className:'dp-actions'},url && h('img',{src:url,width:88,height:88,alt:pose(current)}),
       h('button',{type:'button',onClick:()=>setPlaying(!playing)},t(playing?'preview.pause':'preview.play')),
-      h('button',{type:'button',onClick:()=>change({[phase]:[]})},t('seq.clear'))))
+      h('button',{type:'button',onClick:()=>change({[phase]:[]})},t('seq.clear')))))
 }

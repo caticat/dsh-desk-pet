@@ -64,12 +64,33 @@ export function Stats({id,name,t,enabled}){
     listeners.add(notify)
     return ()=>listeners.delete(notify)
   },[])
+  const totals=React.useRef(null)
+  React.useEffect(()=>{
+    const section=totals.current?.closest?.('details')
+    if(!section)return
+    let timer
+    function sync(){
+      if(timer!=null)window.clearInterval(timer)
+      timer=null
+      if(!section.open || document.hidden){setConfirm(false);return}
+      refresh(n=>n+1)
+      if(enabled)timer=window.setInterval(()=>{if(clock?.id===id)refresh(n=>n+1)},1000)
+    }
+    section.addEventListener('toggle',sync)
+    document.addEventListener('visibilitychange',sync)
+    sync()
+    return ()=>{
+      if(timer!=null)window.clearInterval(timer)
+      section.removeEventListener('toggle',sync)
+      document.removeEventListener('visibilitychange',sync)
+    }
+  },[enabled,id])
   const record=read(id)
   if(!enabled && !record.ms && !record.pats && !record.drags)return null
   const seconds=Math.floor((record.ms+(clock?.id===id?Math.max(0,Math.min(30000,now()-clock.since)):0))/1000)
   const time=Math.floor(seconds/3600)+':'+String(Math.floor(seconds/60)%60).padStart(2,'0')+':'+String(seconds%60).padStart(2,'0')
   return h('div',{className:'dp-actions'},
-    h('span',{className:'dp-note','data-action':'companion-totals'},name+' · '+t('hub.totals',{time,pats:record.pats,drags:record.drags})),
+    h('span',{className:'dp-note',ref:totals,'data-action':'companion-totals'},name+' · '+t('hub.totals',{time,pats:record.pats,drags:record.drags})),
     h('button',{type:'button','data-action':'clear-stats',onClick:()=>{
       if(!confirm)return setConfirm(true)
       try{clearStats(id);setConfirm(false);setFailed(false)}catch{setFailed(true)}
