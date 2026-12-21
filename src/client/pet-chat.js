@@ -129,6 +129,14 @@ async function petProject(projects,skin) {
   }
 }
 
+export function companionName(skin) {
+  try {
+    const name=JSON.parse(window.localStorage.getItem(roleKey(skin)))?.name
+    if(typeof name==='string' && name.trim())return displayName(skin,name.trim())
+  } catch { /* Private storage may be unavailable. */ }
+  return chatTitle(skin)
+}
+
 function chatTitle(skin) {
   const name = skinMeta(skin)?.name
   const label = typeof name === 'string' ? name : name?.[services.language()] || name?.zh || name?.en

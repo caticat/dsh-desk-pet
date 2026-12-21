@@ -282,7 +282,7 @@ function Editor({ t, busy, install, catalog=[], installed=[],slot,switchSlot,kee
   }
   const fast=[...new Set(allSequences.filter(([key,seq])=>timing(key,seq,meta.motion,idleActivities.includes(key)?idleDuration(meta.personality):null).compressed).map(([key])=>key))]
   const labels=keys=>keys.map(key=>t('pose.'+key)).join(' · ')
-  return h('details', { name:'dp-import',className: 'dp-maker',open:keepOpen||undefined,onToggle:e=>{setExpanded(e.currentTarget.open);if(!e.currentTarget.open)cancelConfirm()} },
+  return h('details', { name:'dp-import',className: 'dp-maker dp-create',open:keepOpen||undefined,onToggle:e=>{setExpanded(e.currentTarget.open);if(!e.currentTarget.open)cancelConfirm()} },
     h('summary', null, t('maker.title')+' · '+t('hub.slot')+' '+(slot==='current'?1:slot)+(meta.label?' · '+meta.label:'')),
     h('div',{className:'dp-actions dp-community'},
       available && h('select',{'aria-label':t('hub.slot'),'data-action':'draft-slot',value:slot,disabled:locked || status==='draft.saving',onChange:e=>status==='draft.error'?setDiscard(e.target.value):switchSlot(e.target.value)},

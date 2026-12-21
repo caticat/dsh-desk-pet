@@ -993,317 +993,6 @@ var deskPet = (() => {
     return pair[0];
   }
 
-  // src/client/notifications.js
-  function clipSummary(raw, maxLen) {
-    if (typeof raw !== "string" || !raw.trim()) return "";
-    var lines = raw.replace(/\r\n/g, "\n").split("\n");
-    var kept = [];
-    var inFence = false;
-    for (var i = 0; i < lines.length; i++) {
-      var line = lines[i].trim();
-      if (line.indexOf("```") === 0 || line.indexOf("~~~") === 0) {
-        inFence = !inFence;
-        continue;
-      }
-      if (inFence || !line) continue;
-      if (/^\|[\s:|-]+\|$/.test(line)) continue;
-      line = line.replace(/^#{1,6}\s+/, "").replace(/^[-*+]\s+/, "").replace(/^\d+\.\s+/, "").replace(/!\[([^\]]*)\]\([^)]+\)/g, "$1").replace(/\[([^\]]+)\]\([^)]+\)/g, "$1").replace(/(\*\*|~~|\x60)(.+?)\1/g, "$2").replace(/(^|\s)(_{1,2}|\*)(\S.*?)(?:\2)(?=$|[\s.,!?。，！？])/g, "$1$3").replace(/\|/g, " ").replace(/\s+/g, " ").trim();
-      if (line) kept.push(line);
-    }
-    var text = kept.join(" ").trim();
-    if (!text) return "";
-    var limit = maxLen || 110;
-    return text.length > limit && [...text].length > limit ? [...text].slice(0, limit - 1).join("").trim() + "…" : text;
-  }
-  function sessionTitleOf(sessionId) {
-    if (!sessionId || !services.sessions || !services.sessions.list || typeof services.sessions.list.getSnapshot !== "function") {
-      return "";
-    }
-    try {
-      var snap = services.sessions.list.getSnapshot();
-      var row = snap && snap.byId ? snap.byId[sessionId] : null;
-      var title = row && typeof row.title === "string" ? row.title.trim() : "";
-      return title;
-    } catch (error) {
-      return "";
-    }
-  }
-  function isPageFocusedAndVisible() {
-    try {
-      var doc = window.document;
-      if (!doc) return false;
-      if (doc.hidden === true || doc.visibilityState === "hidden") return false;
-      if (typeof doc.hasFocus === "function") return doc.hasFocus();
-      return true;
-    } catch (error) {
-      return false;
-    }
-  }
-  function notificationAccess() {
-    const permission = window.Notification?.permission;
-    if (!window.Notification) return { label: "prefs.noNotify", hint: "notify.testUnsupported" };
-    if (permission === "denied") return { label: "prefs.notifyDenied", hint: "notify.testDenied" };
-    if (permission === "default") return { label: "prefs.notifyDefault", hint: "notify.permission" };
-    return { label: "prefs.notifyGranted" };
-  }
-  function requestNotificationPermission() {
-    try {
-      var N = window.Notification;
-      if (!N || typeof N.requestPermission !== "function") return;
-      if (N.permission === "default") {
-        return Promise.resolve(N.requestPermission()).catch(function() {
-        });
-      }
-    } catch (error) {
-    }
-  }
-  function focusAndOpenSession(sessionId) {
-    if (sessionId && services.workspace && typeof services.workspace.openSession === "function") {
-      try {
-        services.workspace.openSession(sessionId);
-      } catch (error) {
-      }
-    }
-    try {
-      if (typeof window.focus === "function") window.focus();
-    } catch (error) {
-    }
-    try {
-      if (typeof window.fetch === "function") {
-        window.fetch(routeBase() + "/reveal", { method: "POST" }).catch(function() {
-        });
-      }
-    } catch (error) {
-    }
-  }
-  var liveToasts = /* @__PURE__ */ new Set();
-  function showSystemNotification(title, body, sessionId, onResult) {
-    var report = typeof onResult === "function" ? onResult : function() {
-    };
-    try {
-      let done = function(code) {
-        if (timer !== null) window.clearTimeout(timer);
-        timer = null;
-        report(code);
-      };
-      var N = window.Notification;
-      if (!N) return report("unsupported");
-      if (N.permission === "denied") return report("denied");
-      if (N.permission === "default") {
-        if (!onResult || typeof N.requestPermission !== "function") return report("denied");
-        Promise.resolve(N.requestPermission()).then(function(perm) {
-          if (perm === "granted" && N.permission === "granted") showSystemNotification(title, body, sessionId, report);
-          else report("denied");
-        }).catch(function() {
-          report("denied");
-        });
-        return;
-      }
-      var toast = new N(title, { body });
-      liveToasts.add(toast);
-      var timer = null;
-      toast.onshow = function() {
-        done("ok");
-      };
-      toast.onclick = function() {
-        liveToasts.delete(toast);
-        done("ok");
-        try {
-          toast.close();
-        } catch (error) {
-        }
-        focusAndOpenSession(sessionId);
-      };
-      toast.onclose = function() {
-        liveToasts.delete(toast);
-        if (timer !== null) done("timeout");
-      };
-      toast.onerror = function() {
-        liveToasts.delete(toast);
-        done("onerror");
-      };
-      if (typeof window.setTimeout === "function") {
-        timer = window.setTimeout(function() {
-          timer = null;
-          liveToasts.delete(toast);
-          report("timeout");
-        }, 6e3);
-      }
-    } catch (error) {
-      report("error:" + String(error && error.message || error));
-    }
-  }
-  function sendTestNotification(t, setStatus) {
-    store.put({ notifyError: null });
-    setStatus(t("notify.pending"));
-    showSystemNotification(
-      t("notify.testTitle"),
-      t("notify.testBody"),
-      null,
-      function(code) {
-        if (typeof setStatus !== "function") return;
-        if (code === "ok") setStatus(t("notify.testSent"));
-        else if (code === "denied") setStatus(t("notify.testDenied"));
-        else if (code === "timeout") setStatus(t("notify.timeout"));
-        else if (code === "unsupported") setStatus(t("notify.testUnsupported"));
-        else setStatus(t("notify.testError") + " (" + code + ")");
-      }
-    );
-  }
-  var notifyFromSession = null;
-  function observeCompletions(sessions) {
-    var list = sessions && sessions.list;
-    if (!list || typeof list.subscribe !== "function" || typeof list.getSnapshot !== "function") return;
-    var running = /* @__PURE__ */ new Set();
-    function sync() {
-      var snap = list.getSnapshot();
-      if (!snap || !snap.byId || snap.phase === "pending") return;
-      var next = /* @__PURE__ */ new Set();
-      var ids = snap.ids || Object.keys(snap.byId);
-      for (var i = 0; i < ids.length; i++) {
-        var id = ids[i];
-        var row = snap.byId[id];
-        if (!row || row.origin === "subagent" || row.delegationDepth > 0) continue;
-        if (row.running) next.add(id);
-        else if (row.running === false && running.has(id) && notifyFromSession) {
-          running.delete(id);
-          notifyFromSession(id);
-        }
-      }
-      running = next;
-    }
-    sync();
-    return list.subscribe(sync);
-  }
-  function completedTurn(id, source = sessionEvents(id)) {
-    var snap = source && typeof source.getSnapshot === "function" && source.getSnapshot();
-    var entries = snap && snap.entries;
-    var kind = null;
-    var turn;
-    var summary = "";
-    for (var i = entries ? entries.length - 1 : -1; i >= 0; i--) {
-      var ev = entries[i].event || entries[i];
-      if (ev.type === "turn/start" || ev.type === "user/message") break;
-      if (ev.type === "turn/end") {
-        if (kind) break;
-        turn = ev.data && ev.data.turn;
-        kind = ev.data && ev.data.reason && ev.data.reason.kind;
-        if (kind !== "completed" && kind !== "error" && kind !== "max-tokens") return null;
-      }
-      if (ev.type === "assistant/message") {
-        var content = ev.data && ev.data.message && ev.data.message.content;
-        summary = replyText(content);
-        if (summary) break;
-      }
-    }
-    return kind ? { sessionId: id, turn, kind, summary } : null;
-  }
-  function startNotifyPoller(t) {
-    if (typeof window.fetch !== "function" || typeof window.setInterval !== "function") {
-      return function() {
-      };
-    }
-    var stopped = false;
-    var cursor = null;
-    var fallback = false;
-    var handledLocally = /* @__PURE__ */ new Map();
-    function connection2(offline) {
-      fallback = offline;
-      store.put({ notifyOffline: offline });
-    }
-    notifyFromSession = function(id) {
-      if (stopped || !enabled || !fallback) return;
-      var event;
-      try {
-        event = completedTurn(id);
-      } catch (error) {
-        return;
-      }
-      if (!event) return;
-      handledLocally.set(id, { turn: event.turn, at: Date.now() });
-      if (handledLocally.size > 20) handledLocally.delete(handledLocally.keys().next().value);
-      handleEvent(event);
-    };
-    var generation = 0;
-    var inFlight = false;
-    var enabled = store.get().settings.notifyOnComplete;
-    var unsubscribe = store.subscribe(function() {
-      var next = store.get().settings.notifyOnComplete;
-      if (next === enabled) return;
-      enabled = next;
-      generation++;
-      connection2(false);
-      cursor = null;
-      handledLocally.clear();
-      inFlight = false;
-      if (enabled) poll();
-    });
-    function handleEvent(ev) {
-      if (!ev || typeof ev !== "object") return;
-      var settings = store.get().settings;
-      if (!settings || settings.notifyOnComplete === false) return;
-      var sameActiveSession = ev.sessionId && store.get().sessionId === ev.sessionId;
-      if (!settings.notifyWhenFocused && isPageFocusedAndVisible() && sameActiveSession) {
-        return;
-      }
-      var title = sessionTitleOf(ev.sessionId) || t("notify.defaultTitle");
-      var summary = clipSummary(ev.summary, 110);
-      var fallbackBody = ev.kind === "error" ? t("notify.errorBody") : ev.kind === "max-tokens" ? t("notify.truncatedBody") : t("notify.doneBody");
-      if (window.Notification && window.Notification.permission === "default") {
-        store.put({ notifyError: t("notify.permission") });
-        return;
-      }
-      showSystemNotification(title, summary || fallbackBody, ev.sessionId || null, function(code) {
-        if (stopped) return;
-        var key2 = code === "denied" ? "testDenied" : code === "unsupported" ? "testUnsupported" : code === "timeout" ? "timeout" : "testError";
-        store.put({ notifyError: code === "ok" ? null : t("notify." + key2) });
-      });
-    }
-    function poll() {
-      if (stopped || inFlight) return;
-      var settings = store.get().settings;
-      if (!settings || settings.notifyOnComplete === false) return;
-      inFlight = true;
-      var requestGeneration = generation;
-      var url = routeBase() + "/notify" + (cursor === null ? "" : "?since=" + encodeURIComponent(String(cursor)));
-      var options = { headers: { accept: "application/json" }, cache: "no-store" };
-      if (window.AbortSignal && window.AbortSignal.timeout) options.signal = window.AbortSignal.timeout(6e3);
-      window.fetch(url, options).then(function(resp) {
-        if (!resp.ok) return null;
-        return resp.json();
-      }).then(function(data) {
-        if (stopped || requestGeneration !== generation) return;
-        if (!data || data.ready === false || !Number.isFinite(data.seq) || !Array.isArray(data.events)) return connection2(true);
-        connection2(false);
-        var firstSync = cursor === null;
-        cursor = data.seq;
-        if (firstSync) return;
-        for (var i = 0; i < data.events.length; i++) {
-          var ev = data.events[i];
-          var local = ev && handledLocally.get(ev.sessionId);
-          if (local && (local.turn != null && ev.turn != null ? local.turn === ev.turn : Math.abs((ev.at || Date.now()) - local.at) < 5e3)) {
-            handledLocally.delete(ev.sessionId);
-            continue;
-          }
-          handleEvent(ev);
-        }
-      }).catch(function() {
-        if (!stopped && requestGeneration === generation) connection2(true);
-      }).then(function() {
-        if (requestGeneration === generation) inFlight = false;
-      });
-    }
-    poll();
-    var timerId = window.setInterval(poll, 1500);
-    return function() {
-      stopped = true;
-      notifyFromSession = null;
-      liveToasts.clear();
-      unsubscribe();
-      if (typeof window.clearInterval === "function") window.clearInterval(timerId);
-    };
-  }
-
   // src/client/deadline.js
   function bounded(promise, abort) {
     if (!window.setTimeout) return promise;
@@ -1693,6 +1382,14 @@ var deskPet = (() => {
       if (["chat.timeout", "chat.host", "chat.denied", "chat.directory", "chat.registry"].includes(error.message)) throw error;
       throw Error("chat.project");
     }
+  }
+  function companionName(skin) {
+    try {
+      const name = JSON.parse(window.localStorage.getItem(roleKey(skin)))?.name;
+      if (typeof name === "string" && name.trim()) return displayName(skin, name.trim());
+    } catch {
+    }
+    return chatTitle(skin);
   }
   function chatTitle(skin) {
     const name = skinMeta(skin)?.name;
@@ -2145,6 +1842,328 @@ var deskPet = (() => {
       !close && h(Persona, { key: "role-" + skin + "-" + resetVersion, skin, t, manage, link: link2 }),
       !close && h(PetModels, { key: JSON.stringify([skin, link2?.id, resetVersion]), skin, t, sessionId: link2?.id, serialized })
     );
+  }
+
+  // src/client/notifications.js
+  function clipSummary(raw, maxLen) {
+    if (typeof raw !== "string" || !raw.trim()) return "";
+    var lines = raw.replace(/\r\n/g, "\n").split("\n");
+    var kept = [];
+    var inFence = false;
+    for (var i = 0; i < lines.length; i++) {
+      var line = lines[i].trim();
+      if (line.indexOf("```") === 0 || line.indexOf("~~~") === 0) {
+        inFence = !inFence;
+        continue;
+      }
+      if (inFence || !line) continue;
+      if (/^\|[\s:|-]+\|$/.test(line)) continue;
+      line = line.replace(/^#{1,6}\s+/, "").replace(/^[-*+]\s+/, "").replace(/^\d+\.\s+/, "").replace(/!\[([^\]]*)\]\([^)]+\)/g, "$1").replace(/\[([^\]]+)\]\([^)]+\)/g, "$1").replace(/(\*\*|~~|\x60)(.+?)\1/g, "$2").replace(/(^|\s)(_{1,2}|\*)(\S.*?)(?:\2)(?=$|[\s.,!?。，！？])/g, "$1$3").replace(/\|/g, " ").replace(/\s+/g, " ").trim();
+      if (line) kept.push(line);
+    }
+    var text = kept.join(" ").trim();
+    if (!text) return "";
+    var limit = maxLen || 110;
+    return text.length > limit && [...text].length > limit ? [...text].slice(0, limit - 1).join("").trim() + "…" : text;
+  }
+  function sessionTitleOf(sessionId) {
+    if (!sessionId || !services.sessions || !services.sessions.list || typeof services.sessions.list.getSnapshot !== "function") {
+      return "";
+    }
+    try {
+      var snap = services.sessions.list.getSnapshot();
+      var row = snap && snap.byId ? snap.byId[sessionId] : null;
+      var title = row && typeof row.title === "string" ? row.title.trim() : "";
+      return title;
+    } catch (error) {
+      return "";
+    }
+  }
+  function isPageFocusedAndVisible() {
+    try {
+      var doc = window.document;
+      if (!doc) return false;
+      if (doc.hidden === true || doc.visibilityState === "hidden") return false;
+      if (typeof doc.hasFocus === "function") return doc.hasFocus();
+      return true;
+    } catch (error) {
+      return false;
+    }
+  }
+  function notificationAccess() {
+    const permission = window.Notification?.permission;
+    if (!window.Notification) return { label: "prefs.noNotify", hint: "notify.testUnsupported" };
+    if (permission === "denied") return { label: "prefs.notifyDenied", hint: "notify.testDenied" };
+    if (permission === "default") return { label: "prefs.notifyDefault", hint: "notify.permission" };
+    return { label: "prefs.notifyGranted" };
+  }
+  function requestNotificationPermission() {
+    try {
+      var N = window.Notification;
+      if (!N || typeof N.requestPermission !== "function") return;
+      if (N.permission === "default") {
+        return Promise.resolve(N.requestPermission()).catch(function() {
+        });
+      }
+    } catch (error) {
+    }
+  }
+  function focusAndOpenSession(sessionId) {
+    if (sessionId && services.workspace && typeof services.workspace.openSession === "function") {
+      try {
+        services.workspace.openSession(sessionId);
+      } catch (error) {
+      }
+    }
+    try {
+      if (typeof window.focus === "function") window.focus();
+    } catch (error) {
+    }
+    try {
+      if (typeof window.fetch === "function") {
+        window.fetch(routeBase() + "/reveal", { method: "POST" }).catch(function() {
+        });
+      }
+    } catch (error) {
+    }
+  }
+  var liveToasts = /* @__PURE__ */ new Set();
+  var slimeIcon = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64"><ellipse cx="32" cy="32" rx="28" ry="30" fill="#5FC8A8"/><g fill="#12332B"><circle cx="22" cy="31" r="5"/><circle cx="42" cy="31" r="5"/></g><path d="M26 42Q32 48 38 42" stroke="#12332B" stroke-width="3" fill="none"/><ellipse cx="21" cy="14" rx="6" ry="4" fill="white" opacity=".65"/></svg>'
+  );
+  function showSystemNotification(title, body, sessionId, onResult) {
+    var report = typeof onResult === "function" ? onResult : function() {
+    };
+    try {
+      let done = function(code) {
+        if (timer !== null) window.clearTimeout(timer);
+        timer = null;
+        report(code);
+      };
+      var N = window.Notification;
+      if (!N) return report("unsupported");
+      if (N.permission === "denied") return report("denied");
+      if (N.permission === "default") {
+        if (!onResult || typeof N.requestPermission !== "function") return report("denied");
+        Promise.resolve(N.requestPermission()).then(function(perm) {
+          if (perm === "granted" && N.permission === "granted") showSystemNotification(title, body, sessionId, report);
+          else report("denied");
+        }).catch(function() {
+          report("denied");
+        });
+        return;
+      }
+      const id = boundPet(sessionId) || store.get().settings.skin;
+      const meta = skinMeta(id);
+      const name = companionName(id);
+      const icon = meta?.thumbUrl || meta?.poses?.["idle-calm"]?.body;
+      const heading2 = title === name ? title : name + " · " + title;
+      const options = { body };
+      if (icon && /^\/(?!\/)/.test(icon)) options.icon = icon;
+      else if (meta?.kind === "slime") options.icon = slimeIcon;
+      var toast = new N(heading2, options);
+      liveToasts.add(toast);
+      var timer = null;
+      toast.onshow = function() {
+        done("ok");
+      };
+      toast.onclick = function() {
+        liveToasts.delete(toast);
+        done("ok");
+        try {
+          toast.close();
+        } catch (error) {
+        }
+        focusAndOpenSession(sessionId);
+      };
+      toast.onclose = function() {
+        liveToasts.delete(toast);
+        if (timer !== null) done("timeout");
+      };
+      toast.onerror = function() {
+        liveToasts.delete(toast);
+        done("onerror");
+      };
+      if (typeof window.setTimeout === "function") {
+        timer = window.setTimeout(function() {
+          timer = null;
+          liveToasts.delete(toast);
+          report("timeout");
+        }, 6e3);
+      }
+    } catch (error) {
+      report("error:" + String(error && error.message || error));
+    }
+  }
+  function sendTestNotification(t, setStatus) {
+    store.put({ notifyError: null });
+    setStatus(t("notify.pending"));
+    showSystemNotification(
+      t("notify.testTitle"),
+      t("notify.testBody"),
+      null,
+      function(code) {
+        if (typeof setStatus !== "function") return;
+        if (code === "ok") setStatus(t("notify.testSent"));
+        else if (code === "denied") setStatus(t("notify.testDenied"));
+        else if (code === "timeout") setStatus(t("notify.timeout"));
+        else if (code === "unsupported") setStatus(t("notify.testUnsupported"));
+        else setStatus(t("notify.testError") + " (" + code + ")");
+      }
+    );
+  }
+  var notifyFromSession = null;
+  function observeCompletions(sessions) {
+    var list = sessions && sessions.list;
+    if (!list || typeof list.subscribe !== "function" || typeof list.getSnapshot !== "function") return;
+    var running = /* @__PURE__ */ new Set();
+    function sync() {
+      var snap = list.getSnapshot();
+      if (!snap || !snap.byId || snap.phase === "pending") return;
+      var next = /* @__PURE__ */ new Set();
+      var ids = snap.ids || Object.keys(snap.byId);
+      for (var i = 0; i < ids.length; i++) {
+        var id = ids[i];
+        var row = snap.byId[id];
+        if (!row || row.origin === "subagent" || row.delegationDepth > 0) continue;
+        if (row.running) next.add(id);
+        else if (row.running === false && running.has(id) && notifyFromSession) {
+          running.delete(id);
+          notifyFromSession(id);
+        }
+      }
+      running = next;
+    }
+    sync();
+    return list.subscribe(sync);
+  }
+  function completedTurn(id, source = sessionEvents(id)) {
+    var snap = source && typeof source.getSnapshot === "function" && source.getSnapshot();
+    var entries = snap && snap.entries;
+    var kind = null;
+    var turn;
+    var summary = "";
+    for (var i = entries ? entries.length - 1 : -1; i >= 0; i--) {
+      var ev = entries[i].event || entries[i];
+      if (ev.type === "turn/start" || ev.type === "user/message") break;
+      if (ev.type === "turn/end") {
+        if (kind) break;
+        turn = ev.data && ev.data.turn;
+        kind = ev.data && ev.data.reason && ev.data.reason.kind;
+        if (kind !== "completed" && kind !== "error" && kind !== "max-tokens") return null;
+      }
+      if (ev.type === "assistant/message") {
+        var content = ev.data && ev.data.message && ev.data.message.content;
+        summary = replyText(content);
+        if (summary) break;
+      }
+    }
+    return kind ? { sessionId: id, turn, kind, summary } : null;
+  }
+  function startNotifyPoller(t) {
+    if (typeof window.fetch !== "function" || typeof window.setInterval !== "function") {
+      return function() {
+      };
+    }
+    var stopped = false;
+    var cursor = null;
+    var fallback = false;
+    var handledLocally = /* @__PURE__ */ new Map();
+    function connection2(offline) {
+      fallback = offline;
+      store.put({ notifyOffline: offline });
+    }
+    notifyFromSession = function(id) {
+      if (stopped || !enabled || !fallback) return;
+      var event;
+      try {
+        event = completedTurn(id);
+      } catch (error) {
+        return;
+      }
+      if (!event) return;
+      handledLocally.set(id, { turn: event.turn, at: Date.now() });
+      if (handledLocally.size > 20) handledLocally.delete(handledLocally.keys().next().value);
+      handleEvent(event);
+    };
+    var generation = 0;
+    var inFlight = false;
+    var enabled = store.get().settings.notifyOnComplete;
+    var unsubscribe = store.subscribe(function() {
+      var next = store.get().settings.notifyOnComplete;
+      if (next === enabled) return;
+      enabled = next;
+      generation++;
+      connection2(false);
+      cursor = null;
+      handledLocally.clear();
+      inFlight = false;
+      if (enabled) poll();
+    });
+    function handleEvent(ev) {
+      if (!ev || typeof ev !== "object") return;
+      var settings = store.get().settings;
+      if (!settings || settings.notifyOnComplete === false) return;
+      var sameActiveSession = ev.sessionId && store.get().sessionId === ev.sessionId;
+      if (!settings.notifyWhenFocused && isPageFocusedAndVisible() && sameActiveSession) {
+        return;
+      }
+      var title = sessionTitleOf(ev.sessionId) || t("notify.defaultTitle");
+      var summary = clipSummary(ev.summary, 110);
+      var fallbackBody = ev.kind === "error" ? t("notify.errorBody") : ev.kind === "max-tokens" ? t("notify.truncatedBody") : t("notify.doneBody");
+      if (window.Notification && window.Notification.permission === "default") {
+        store.put({ notifyError: t("notify.permission") });
+        return;
+      }
+      showSystemNotification(title, summary || fallbackBody, ev.sessionId || null, function(code) {
+        if (stopped) return;
+        var key2 = code === "denied" ? "testDenied" : code === "unsupported" ? "testUnsupported" : code === "timeout" ? "timeout" : "testError";
+        store.put({ notifyError: code === "ok" ? null : t("notify." + key2) });
+      });
+    }
+    function poll() {
+      if (stopped || inFlight) return;
+      var settings = store.get().settings;
+      if (!settings || settings.notifyOnComplete === false) return;
+      inFlight = true;
+      var requestGeneration = generation;
+      var url = routeBase() + "/notify" + (cursor === null ? "" : "?since=" + encodeURIComponent(String(cursor)));
+      var options = { headers: { accept: "application/json" }, cache: "no-store" };
+      if (window.AbortSignal && window.AbortSignal.timeout) options.signal = window.AbortSignal.timeout(6e3);
+      window.fetch(url, options).then(function(resp) {
+        if (!resp.ok) return null;
+        return resp.json();
+      }).then(function(data) {
+        if (stopped || requestGeneration !== generation) return;
+        if (!data || data.ready === false || !Number.isFinite(data.seq) || !Array.isArray(data.events)) return connection2(true);
+        connection2(false);
+        var firstSync = cursor === null;
+        cursor = data.seq;
+        if (firstSync) return;
+        for (var i = 0; i < data.events.length; i++) {
+          var ev = data.events[i];
+          var local = ev && handledLocally.get(ev.sessionId);
+          if (local && (local.turn != null && ev.turn != null ? local.turn === ev.turn : Math.abs((ev.at || Date.now()) - local.at) < 5e3)) {
+            handledLocally.delete(ev.sessionId);
+            continue;
+          }
+          handleEvent(ev);
+        }
+      }).catch(function() {
+        if (!stopped && requestGeneration === generation) connection2(true);
+      }).then(function() {
+        if (requestGeneration === generation) inFlight = false;
+      });
+    }
+    poll();
+    var timerId = window.setInterval(poll, 1500);
+    return function() {
+      stopped = true;
+      notifyFromSession = null;
+      liveToasts.clear();
+      unsubscribe();
+      if (typeof window.clearInterval === "function") window.clearInterval(timerId);
+    };
   }
 
   // src/client/policy.js
@@ -3209,6 +3228,610 @@ var deskPet = (() => {
     return zip(entries);
   }
 
+  // src/client/artwork.js
+  function heatLines(x) {
+    return h("path", {
+      className: "dsh-desk-pet__heat-lines",
+      transform: "translate(" + x + " 3)",
+      d: "M4 16C-1 10 9 9 4 4M10 13C6 8 14 7 9 1",
+      stroke: "#ed8466",
+      fill: "none",
+      strokeWidth: 1.7,
+      strokeLinecap: "round",
+      shapeRendering: "geometricPrecision"
+    });
+  }
+  function WorkingFx(props) {
+    var level = props.level || "calm";
+    var pose = props.pose || "";
+    if (props.effect === "none") return null;
+    if (props.effect) {
+      pose = { heart: "petted", surprise: "grabbed" }[props.effect] || "";
+      level = { stars: "full", steam: "critical", sweat: "anxious" }[props.effect] || "calm";
+    }
+    if (pose === "celebrating") level = "calm";
+    if (pose === "error") level = "anxious";
+    var shapes = [];
+    if (pose === "sleeping" || pose === "reading" || pose === "compacting") return null;
+    if (pose === "landing") return null;
+    if (pose === "rising" || pose === "falling") {
+      shapes.push(h("path", {
+        key: "air",
+        fill: "#89b8ef",
+        stroke: "#fff",
+        strokeWidth: 0.6,
+        transform: pose === "rising" ? "translate(0 100) scale(1 -1)" : void 0,
+        d: "M10 12 Q14 38 10 39 Q7 38 10 12 M16 22 Q19 38 16 38 Z M89 5 Q93 30 89 31 Q86 30 89 5 M95 21 Q97 34 94 35 Z"
+      }));
+    } else if (pose === "petted") {
+      shapes.push(h("path", {
+        key: "heart",
+        className: "dsh-desk-pet__fx-spark",
+        d: "M81 23 C67 14 77 8 81 14 C85 8 95 14 81 23",
+        fill: "#ff8199",
+        stroke: "#fff",
+        strokeWidth: 1
+      }));
+    } else if (pose === "grabbed") {
+      shapes.push(
+        h(
+          "g",
+          { key: "grab-1", className: "dsh-desk-pet__fx-spark" },
+          h("rect", { x: 10, y: 16, width: 3, height: 8, fill: "#FFE47A" }),
+          h("rect", { x: 7.5, y: 18.5, width: 8, height: 3, fill: "#FFE47A" })
+        ),
+        h(
+          "g",
+          { key: "grab-2", className: "dsh-desk-pet__fx-spark", style: { animationDelay: "300ms" } },
+          h("rect", { x: 86, y: 14, width: 2.5, height: 7, fill: "#8FE3FF" }),
+          h("rect", { x: 84, y: 16, width: 7, height: 2.5, fill: "#8FE3FF" })
+        ),
+        h(
+          "g",
+          { key: "grab-3", className: "dsh-desk-pet__fx-spark", style: { animationDelay: "600ms" } },
+          h("rect", { x: 8, y: 34, width: 3.5, height: 3.5, fill: "#FFE47A" }),
+          h("rect", { x: 88, y: 32, width: 3.5, height: 3.5, fill: "#8FE3FF" })
+        )
+      );
+    } else if (level === "calm" || level === "full") {
+      shapes.push(
+        h(
+          "g",
+          { key: "spark-1", className: "dsh-desk-pet__fx-spark" },
+          h("rect", { x: 11, y: 14, width: 3, height: 9, fill: "#FFD452" }),
+          h("rect", { x: 8, y: 17, width: 9, height: 3, fill: "#FFD452" }),
+          h("rect", { x: 11, y: 17, width: 3, height: 3, fill: "#FFF9D6" })
+        ),
+        h(
+          "g",
+          { key: "spark-r", className: "dsh-desk-pet__fx-spark", style: { animationDelay: "520ms" } },
+          h("rect", { x: 84, y: 18, width: 3, height: 9, fill: "#FFD452" }),
+          h("rect", { x: 81, y: 21, width: 9, height: 3, fill: "#FFD452" }),
+          h("rect", { x: 84, y: 21, width: 3, height: 3, fill: "#FFF9D6" })
+        )
+      );
+      if (level === "full") {
+        shapes.push(
+          h(
+            "g",
+            { key: "spark-2", className: "dsh-desk-pet__fx-spark", style: { animationDelay: "260ms" } },
+            h("rect", { x: 82, y: 6, width: 2.5, height: 7.5, fill: "#6ED0FF" }),
+            h("rect", { x: 79.5, y: 8.5, width: 7.5, height: 2.5, fill: "#6ED0FF" }),
+            h("rect", { x: 82, y: 8.5, width: 2.5, height: 2.5, fill: "#FFFFFF" })
+          ),
+          h(
+            "g",
+            { key: "spark-3", className: "dsh-desk-pet__fx-spark", style: { animationDelay: "720ms" } },
+            h("rect", { x: 6, y: 31, width: 4, height: 4, fill: "#FFD452" })
+          )
+        );
+      }
+    } else if (level === "anxious") {
+      shapes.push(
+        h(
+          "g",
+          { key: "sweat-1", className: "dsh-desk-pet__fx-sweat" },
+          h("rect", { x: 12, y: 18, width: 3, height: 3, fill: "#5CD3FF", stroke: "#1E3A5F", strokeWidth: 1 }),
+          h("rect", { x: 10.5, y: 21, width: 6, height: 6, fill: "#5CD3FF", stroke: "#1E3A5F", strokeWidth: 1 }),
+          h("rect", { x: 12, y: 22.5, width: 2, height: 2, fill: "#FFFFFF" })
+        ),
+        h(
+          "g",
+          { key: "sweat-2", className: "dsh-desk-pet__fx-sweat", style: { animationDelay: "400ms" } },
+          h("rect", { x: 84, y: 24, width: 2.5, height: 2.5, fill: "#5CD3FF", stroke: "#1E3A5F", strokeWidth: 1 }),
+          h("rect", { x: 83, y: 26.5, width: 5, height: 5, fill: "#5CD3FF", stroke: "#1E3A5F", strokeWidth: 1 }),
+          h("rect", { x: 84, y: 27.5, width: 1.8, height: 1.8, fill: "#FFFFFF" })
+        )
+      );
+    } else {
+      shapes.push(
+        h(
+          "g",
+          { key: "steam-1", className: "dsh-desk-pet__fx-steam" },
+          heatLines(13),
+          h("rect", { x: 14, y: 10, width: 10, height: 6, fill: "#FFFFFF", stroke: "#D9534F", strokeWidth: 1.2 }),
+          h("rect", { x: 17, y: 7, width: 6, height: 4, fill: "#FFFFFF" })
+        ),
+        h(
+          "g",
+          { key: "steam-2", className: "dsh-desk-pet__fx-steam", style: { animationDelay: "340ms" } },
+          heatLines(75),
+          h("rect", { x: 75, y: 8, width: 11, height: 6, fill: "#FFF0EC", stroke: "#D9534F", strokeWidth: 1.2 }),
+          h("rect", { x: 78, y: 5, width: 6, height: 4, fill: "#FFF0EC" })
+        ),
+        h(
+          "g",
+          { key: "heat-1", className: "dsh-desk-pet__fx-spark" },
+          h("rect", { x: 7, y: 26, width: 4, height: 4, fill: "#FF6B57" }),
+          h("rect", { x: 88, y: 24, width: 4, height: 4, fill: "#FFBE3B" })
+        )
+      );
+    }
+    return h(
+      "svg",
+      {
+        className: "dsh-desk-pet__fx",
+        "data-pet-fx": level,
+        "data-explicit": props.effect || void 0,
+        viewBox: "0 0 100 100",
+        focusable: "false",
+        role: "presentation",
+        shapeRendering: "crispEdges",
+        style: {
+          position: "absolute",
+          left: 0,
+          top: 0,
+          width: "100%",
+          height: "100%",
+          overflow: "visible",
+          pointerEvents: "none",
+          zIndex: 5
+        }
+      },
+      shapes
+    );
+  }
+  var LAYER_STYLE = {
+    position: "absolute",
+    left: 0,
+    top: 0,
+    display: "block",
+    width: "100%",
+    height: "100%",
+    objectFit: "contain",
+    userSelect: "none",
+    pointerEvents: "none",
+    // Keep 256px 2x-supersampled sprite crisp across 32px–128px.
+    imageRendering: "auto"
+  };
+  var boundary = "0% 41%,16% 41%,22% 31%,22% 4%,70% 4%,70% 24%,83% 41%,100% 41%";
+  var characterClip = "polygon(" + boundary + ",100% 100%,0% 100%)";
+  var accentClip = "polygon(" + boundary + ",100% 0%,0% 0%)";
+  function WhaleArt(props) {
+    var pose = props.pose || "idle-calm";
+    var level = props.level || "calm";
+    var size = props.size;
+    var failed = React.useState(null);
+    var layers = props.draft?.poses[pose] || layersOf(props.skin, pose, props.literal);
+    var broken = failed[0] && failed[0].list === skinState.list ? failed[0].urls : [];
+    if (layers && broken.includes(layers.body)) layers = layersOf(props.skin, "idle-calm", true);
+    const meta = props.draft || skinMeta(props.skin);
+    const actual = Object.keys(meta?.poses || {}).find((key2) => meta.poses[key2] === layers);
+    const clip = meta?.motion?.strips?.[actual];
+    const effect = store.get().settings.effectOverrides[props.skin]?.[props.event || pose] || props.reactionEffect || meta?.motion?.effects?.[props.event || pose];
+    const corners = meta?.motion?.whaleCorners || (meta?.builtin && ["deepseek", "whale", "whale-hoodie"].includes(meta.id) ? ["petted", "celebrating"] : null);
+    const separate = corners?.includes(actual);
+    const donor = effect === "heart" ? "petted" : effect === "stars" ? "celebrating" : !effect && separate ? actual : null;
+    const accent2 = corners?.includes(donor) && meta.poses[donor]?.body;
+    const confetti = !effect && actual === "celebrating" && layers?.fxL && !broken.includes(layers.fxL);
+    function layerImg(key2, className, src, zIndex) {
+      if (!src || broken.includes(src)) return null;
+      if (effect && (meta?.motion?.decorations?.[actual]?.includes(key2) || actual === "celebrating" && (key2 === "fxL" || key2 === "fxR"))) return null;
+      const strip = clip?.layer === key2;
+      const image = h("img", {
+        onError: function() {
+          failed[1](function(prev) {
+            return { list: skinState.list, urls: (prev?.list === skinState.list ? prev.urls : []).concat(src) };
+          });
+        },
+        key: key2,
+        className,
+        "data-decoration": meta?.motion?.decorations?.[actual]?.includes(key2) ? "true" : void 0,
+        src,
+        alt: "",
+        width: size,
+        height: size,
+        draggable: false,
+        style: { ...LAYER_STYLE, zIndex, ...separate && key2 === "body" ? { clipPath: characterClip } : {}, ...strip ? {
+          width: clip.frames * 100 + "%",
+          maxWidth: "none",
+          objectFit: "fill",
+          ...Number.isInteger(props.frame) ? {
+            animation: "none",
+            transform: "translateX(" + -100 * props.frame / clip.frames + "%)"
+          } : { animation: "dsh-strip " + clip.frames / clip.fps + "s steps(" + clip.frames + ",end) infinite" }
+        } : {} }
+      });
+      if (!strip) return image;
+      return h("span", {
+        key: key2 + src,
+        className: "dsh-desk-pet__strip",
+        "data-confetti": actual === "celebrating" && (key2 === "fxL" || key2 === "fxR") ? "true" : void 0,
+        style: { ...LAYER_STYLE, overflow: "hidden", zIndex }
+      }, image);
+    }
+    if (!layers?.body || broken.includes(layers.body)) {
+      return h(PetArt, { level, pose, size, preview: props.preview });
+    }
+    return h(
+      "div",
+      {
+        className: "dsh-desk-pet__sprite-box",
+        style: { position: "relative", width: "100%", height: "100%", isolation: "isolate" }
+      },
+      spriteLayers.map(([key2, css, z]) => layerImg(key2, "dsh-desk-pet__" + css, layers[key2], z)),
+      accent2 && !confetti ? h("img", {
+        src: accent2,
+        alt: "",
+        draggable: false,
+        "data-decoration": "true",
+        "data-explicit": effect || void 0,
+        className: "dsh-desk-pet__accent",
+        style: { ...LAYER_STYLE, clipPath: accentClip, zIndex: 5 }
+      }) : (
+        // Hand-drawn reactions already carry their own heart, sparkle or tears.
+        effect ? h(WorkingFx, { effect }) : meta?.motion?.decorations?.[actual]?.some((key2) => layers[key2]) || (pose === "petted" || pose === "celebrating" || pose === "error") && meta?.poses?.[pose] && !Object.values(meta.poses).some((other) => other !== layers && other.body === layers.body) ? null : h(WorkingFx, { level, pose })
+      )
+    );
+  }
+  var PALETTE = {
+    calm: { body: "#5FC8A8", deep: "#2F8F76", eye: "#12332B", blush: "#FF9EB5" },
+    full: { body: "#9BD05A", deep: "#5F8F2E", eye: "#233312", blush: "#FFA8BE" },
+    anxious: { body: "#F0B44E", deep: "#A97722", eye: "#3A2A0C", blush: "#FF9E80" },
+    critical: { body: "#EE7E6B", deep: "#A04134", eye: "#3C140F", blush: "#FF8A72" }
+  };
+  var BODY_PATH = "M50 13 C66 13 81 30 82 51 C83 73 68 87 50 87 C32 87 17 73 18 51 C19 30 34 13 50 13 Z";
+  var INNER_PATH = "M50 17 C64 17 77 32 78 51 C79 71 66 83 50 83 C34 83 21 71 22 51 C23 32 36 17 50 17 Z";
+  function gelProp(pose) {
+    function path(d, fill, stroke) {
+      return h("path", {
+        d,
+        fill: fill || "none",
+        stroke: stroke || "#20395a",
+        strokeWidth: 2.4,
+        strokeLinejoin: "round",
+        strokeLinecap: "round"
+      });
+    }
+    var gold = "#ffca46";
+    switch (pose) {
+      case "reading":
+        return h(
+          "g",
+          null,
+          path("M50 69 Q40 62 26 64 V83 Q40 81 50 87 Q60 81 74 83 V64 Q60 62 50 69Z", "#ec8260"),
+          path("M50 69 V86 M32 70 L43 72 M57 72 L68 70", null, "#fff5de")
+        );
+      case "executing":
+        return h(
+          "g",
+          null,
+          path("M29 63 H71 L68 83 H32Z M24 84 H76", "#384968"),
+          path("M40 69 L45 73 L40 77 M51 77 H59", null, "#97ffd2")
+        );
+      case "compacting":
+        return h(
+          "g",
+          null,
+          path("M29 82 V60 H45 L50 65 H71 V82Z", gold),
+          path("M29 84 L25 69 H75 L71 84Z", "#ffdf82"),
+          path("M44 76 H56")
+        );
+      case "sleeping":
+        return path("M71 26 H81 L71 36 H81 M79 6 H93 L79 20 H93", null, "#58679d");
+      case "petted":
+        return path("M77 32 C49 15 72 4 77 16 C84 4 104 15 77 32Z", "#ff7899", "#ad3659");
+      case "celebrating":
+        return path("M21 12 L24 21 L33 24 L24 27 L21 36 L18 27 L9 24 L18 21Z M78 4 L82 16 L94 20 L82 24 L78 36 L74 24 L62 20 L74 16Z", gold, "#b87714");
+      case "error":
+        return path("M36 56 Q24 73 35 73 Q45 73 36 56 M64 56 Q53 73 65 73 Q76 73 64 56", "#8adfff", "#3075bd");
+      case "thinking":
+        return path("M69 17 C69 4 90 5 86 17 Q85 21 78 24 V27 M78 33 V34", null, "#6653b3");
+      case "waiting":
+        return path("M77 8 V24 M77 31 V33", null, "#c07111");
+      case "falling":
+        return path("M16 12 V33 M10 22 V36 M84 11 V30 M90 21 V34", null, "#89b8ef");
+      case "rising":
+        return path("M16 88 V67 M10 78 V64 M84 89 V70 M90 79 V66", null, "#89b8ef");
+      case "grabbed":
+        return path("M16 31 L8 24 M23 24 L19 13 M84 31 L92 24 M77 24 L81 13", null, "#e88423");
+      case "working-calm":
+      case "working-stressed":
+        return h(
+          "g",
+          null,
+          path("M31 69 H69 L75 84 H25Z", pose === "working-calm" ? "#badeff" : "#ffac8a"),
+          path("M34 75 H66 M38 80 H62")
+        );
+      default:
+        return null;
+    }
+  }
+  function PetArt(props) {
+    var level = props.level;
+    var size = props.size;
+    var gradient = props.preview ? "dsh-desk-pet-preview-" + props.size + "-" + (typeof props.preview === "string" ? props.preview : props.pose || "thumbnail") + "-" : "dsh-desk-pet-";
+    var tone = PALETTE[level] || PALETTE.calm;
+    var bubbles = level === "critical" ? 4 : level === "anxious" ? 2 : 0;
+    var dots = [];
+    for (var i = 0; i < bubbles; i++) {
+      dots.push(
+        h("circle", {
+          key: "bubble-" + i,
+          className: "dsh-desk-pet__bubble",
+          cx: 22 + i * 16,
+          cy: 38 - i % 2 * 10,
+          r: 1.8 + i % 3 * 0.6,
+          fill: "#FFFFFF",
+          opacity: 0.5,
+          style: { animationDelay: i * 240 + "ms" }
+        })
+      );
+    }
+    var pose = props.pose;
+    var asleep = pose === "sleeping";
+    var pleased = pose === "petted" || pose === "celebrating";
+    var happy = pleased || asleep || pose !== "error" && (level === "calm" || level === "full");
+    return h(
+      "svg",
+      {
+        viewBox: "0 0 100 100",
+        width: size,
+        height: size,
+        focusable: "false",
+        role: "presentation",
+        style: { display: "block", overflow: "visible" }
+      },
+      h(
+        "defs",
+        { key: "defs" },
+        // Vertical transparency: the crown is see-through, the base is solid.
+        h(
+          "linearGradient",
+          { id: gradient + "body", x1: "0", y1: "0", x2: "0", y2: "1" },
+          h("stop", { offset: "0%", stopColor: tone.body, stopOpacity: 0.34 }),
+          h("stop", { offset: "42%", stopColor: tone.body, stopOpacity: 0.62 }),
+          h("stop", { offset: "78%", stopColor: tone.body, stopOpacity: 0.88 }),
+          h("stop", { offset: "100%", stopColor: tone.body, stopOpacity: 1 })
+        ),
+        h(
+          "radialGradient",
+          { id: gradient + "sheen", cx: "34%", cy: "24%", r: "72%" },
+          h("stop", { offset: "0%", stopColor: "#FFFFFF", stopOpacity: 0.5 }),
+          h("stop", { offset: "45%", stopColor: "#FFFFFF", stopOpacity: 0.06 }),
+          h("stop", { offset: "100%", stopColor: "#000000", stopOpacity: 0.1 })
+        ),
+        h(
+          "linearGradient",
+          { id: gradient + "base", x1: "0", y1: "0", x2: "0", y2: "1" },
+          h("stop", { offset: "0%", stopColor: tone.deep, stopOpacity: 0 }),
+          h("stop", { offset: "100%", stopColor: tone.deep, stopOpacity: 0.34 })
+        )
+      ),
+      // Contact shadow: grounds the blob on whatever it stands on.
+      !["grabbed", "rising", "falling"].includes(pose) && h("ellipse", { className: "dsh-desk-pet__shadow", cx: 50, cy: 90, rx: 24, ry: 3.2, fill: "#000000", opacity: 0.14 }),
+      h("path", {
+        className: "dsh-desk-pet__blob",
+        d: BODY_PATH,
+        fill: "url(#" + gradient + "body)"
+      }),
+      // A darker base so the bottom reads heavier, matching the opacity ramp.
+      h("path", { d: BODY_PATH, fill: "url(#" + gradient + "base)" }),
+      h("path", { d: BODY_PATH, fill: "url(#" + gradient + "sheen)" }),
+      h("path", {
+        d: INNER_PATH,
+        fill: "none",
+        stroke: "#FFFFFF",
+        strokeOpacity: 0.4,
+        strokeWidth: 1.6
+      }),
+      dots,
+      // Highlight across the crown, the classic gel tell.
+      h("ellipse", {
+        className: "dsh-desk-pet__gloss",
+        cx: 35,
+        cy: 30,
+        rx: 9,
+        ry: 5.5,
+        fill: "#FFFFFF",
+        opacity: 0.35,
+        transform: "rotate(-18 35 30)"
+      }),
+      // Blush.
+      h("ellipse", { cx: 30, cy: 61, rx: 6.4, ry: 3.6, fill: tone.blush, opacity: 0.5 }),
+      h("ellipse", { cx: 70, cy: 61, rx: 6.4, ry: 3.6, fill: tone.blush, opacity: 0.5 }),
+      asleep || pleased ? h("path", {
+        d: asleep ? "M32 51 Q39 56 46 51 M54 51 Q61 56 68 51" : "M32 52 Q39 41 46 52 M54 52 Q61 41 68 52",
+        stroke: tone.eye,
+        strokeWidth: 3,
+        fill: "none",
+        strokeLinecap: "round"
+      }) : h(
+        "g",
+        { key: "face", className: "dsh-desk-pet__face" },
+        h("ellipse", { cx: 39, cy: 50, rx: 6.2, ry: 7, fill: tone.eye }),
+        h("ellipse", { cx: 61, cy: 50, rx: 6.2, ry: 7, fill: tone.eye }),
+        h("circle", { cx: 36.8, cy: 47, r: 2.2, fill: "#FFFFFF", opacity: 0.95 }),
+        h("circle", { cx: 58.8, cy: 47, r: 2.2, fill: "#FFFFFF", opacity: 0.95 }),
+        h("circle", { cx: 41.4, cy: 53.4, r: 1, fill: "#FFFFFF", opacity: 0.6 }),
+        h("circle", { cx: 63.4, cy: 53.4, r: 1, fill: "#FFFFFF", opacity: 0.6 })
+      ),
+      happy ? h("path", {
+        d: "M43.5 64 Q50 70.5 56.5 64",
+        stroke: tone.eye,
+        strokeWidth: 2.4,
+        strokeLinecap: "round",
+        fill: "none"
+      }) : level === "anxious" ? h("path", {
+        d: "M44 65 Q47 62.5 50 65 Q53 67.5 56 65",
+        stroke: tone.eye,
+        strokeWidth: 2,
+        strokeLinecap: "round",
+        fill: "none"
+      }) : h("path", {
+        d: "M44.5 66 Q50 62.5 55.5 66",
+        stroke: tone.eye,
+        strokeWidth: 2.2,
+        strokeLinecap: "round",
+        fill: "none"
+      }),
+      gelProp(pose),
+      level === "critical" ? h("path", { d: "M70 30 q4 6 0 8 q-4 -2 0 -8 Z", fill: "#BFE8FF", opacity: 0.85 }) : null
+    );
+  }
+
+  // src/client/moment.js
+  var moments = {
+    morning: ["idle-calm", "在窗边晒一会儿太阳。", "Catching some morning sun."],
+    book: ["reading", "刚翻到故事最精彩的地方。", "Just got to the best part of the story."],
+    work: ["working-calm", "正在整理今天的灵感。", "Putting today’s ideas in order."],
+    rest: ["sleeping", "眯一会儿，等下见。", "Just a little nap. See you soon."],
+    clouds: ["thinking", "在猜那朵云会飘去哪儿。", "Wondering where that cloud is going."],
+    stars: ["idle-calm", "在窗边数星星。", "Counting stars by the window."],
+    dream: ["thinking", "想一想明天要做的事。", "Thinking about tomorrow."]
+  };
+  function takeMoment(previous, date = /* @__PURE__ */ new Date(), random = Math.random) {
+    const hour = date.getHours();
+    const period = hour < 6 ? 3 : hour < 11 ? 0 : hour < 17 ? 1 : hour < 20 ? 2 : 3;
+    const pool = [["morning", "book", "clouds"], ["work", "book", "clouds", "rest"], ["clouds", "book", "dream"], ["rest", "stars", "dream"]][period].filter((key2) => key2 !== previous);
+    return { key: pool[Math.floor(random() * pool.length)], period, time: date.toTimeString().slice(0, 5) };
+  }
+  async function renderPhoto(id, moment, caption, svg) {
+    const canvas = document.createElement("canvas");
+    canvas.width = 720;
+    canvas.height = 640;
+    const ctx = canvas.getContext("2d");
+    const { period, time, key: key2 } = moment;
+    const [top, bottom, roof] = [
+      ["#86caeb", "#ffe5ae", "#928eae"],
+      ["#62b9ec", "#ddf5ff", "#7196b0"],
+      ["#9382d5", "#ffb182", "#83668f"],
+      ["#192651", "#655d99", "#35315c"]
+    ][period];
+    const sky = ctx.createLinearGradient(0, 0, 0, 450);
+    sky.addColorStop(0, top);
+    sky.addColorStop(1, bottom);
+    ctx.fillStyle = sky;
+    ctx.fillRect(0, 0, 720, 500);
+    function oval(x, y, w, h2, c) {
+      ctx.fillStyle = c;
+      ctx.beginPath();
+      ctx.ellipse(x, y, w, h2, 0, 0, 2 * Math.PI);
+      ctx.fill();
+    }
+    if (period === 3) {
+      for (let i = 1; i <= 55; i++) oval(i * 137 % 720, i * i * 13 % 270, 2, 2, "#fff8df");
+    } else {
+      for (const [x, y] of [[40, 130], [490, 196], [163, 70]]) {
+        oval(x, y, 78, 12, "#ffffff88");
+        oval(x - 13, y - 12, 40, 16, "#ffffff88");
+      }
+    }
+    oval(539, period === 2 ? 220 : 88, 44, 44, "#fff3c9");
+    for (let i = 0; i < 14; i++) {
+      const y = 260 + i * 73 % 109;
+      ctx.fillStyle = roof;
+      ctx.fillRect(i * 56, y, 55, 210);
+      ctx.fillStyle = period === 3 ? "#ffda89" : "#ffffff66";
+      for (let j = 0; j < 4; j++) ctx.fillRect(i * 56 + 12 + j % 2 * 22, y + 16 + Math.floor(j / 2) * 24, 9, 12);
+    }
+    ctx.fillStyle = "#ffeedc";
+    for (const x of [100, 600]) ctx.fillRect(x, 0, 18, 460);
+    ctx.fillRect(0, 431, 720, 18);
+    ctx.fillStyle = "#d6a985";
+    ctx.fillRect(0, 449, 720, 81);
+    if (!svg) oval(360, 476, 174, 15, "#573b6238");
+    const pose = moments[key2][0];
+    async function image(src) {
+      if (!src.startsWith("data:image/svg+xml;") && new URL(src, document.baseURI).origin !== location.origin) throw Error("local artwork only");
+      const img = new Image();
+      img.src = src;
+      await img.decode();
+      return img;
+    }
+    if (svg) {
+      const img = await image("data:image/svg+xml;charset=utf-8," + encodeURIComponent(new XMLSerializer().serializeToString(svg)));
+      ctx.drawImage(img, 150, 98, 420, 420);
+    } else {
+      const layers = layersOf(id, pose, true);
+      if (!layers?.body) throw Error("no artwork");
+      const meta = skinMeta(id);
+      const actual = Object.keys(meta.poses).find((k) => meta.poses[k] === layers);
+      const strip = meta.motion?.strips?.[actual];
+      const parts = spriteLayers.map(([part]) => part).filter((part) => part !== "blink" && layers[part]);
+      const images = await Promise.all(parts.map((part) => image(layers[part])));
+      images.forEach((img, i) => {
+        const frames = strip?.layer === parts[i] ? strip.frames : 1;
+        ctx.drawImage(img, 0, 0, img.width / frames, img.height, 130, 65, 460, 460);
+      });
+    }
+    ctx.fillStyle = "#fffaf3";
+    ctx.fillRect(0, 530, 720, 110);
+    ctx.fillStyle = "#443951";
+    ctx.font = "bold 24px sans-serif";
+    ctx.fillText(companionName(id), 32, 570, 530);
+    ctx.font = "22px monospace";
+    ctx.fillText(time, 610, 570);
+    ctx.font = "24px sans-serif";
+    ctx.fillText(caption, 32, 610, 656);
+    return canvas.toDataURL("image/png");
+  }
+  function Moment({ id, t }) {
+    const [scene, setScene] = React.useState(() => takeMoment());
+    const [result, setResult] = React.useState(null);
+    const ref = React.useRef(null);
+    const [pose, zh, en] = moments[scene.key];
+    const line = services.language() === "zh" ? zh : en;
+    React.useEffect(() => {
+      let active = true;
+      renderPhoto(id, scene, line, ref.current?.querySelector("svg")).then((url2) => {
+        if (active) setResult({ scene, url: url2, line });
+      }, () => {
+        if (active) setResult({ scene, line });
+      });
+      return () => {
+        active = false;
+      };
+    }, [id, scene, line]);
+    const ready = result?.scene === scene && result.line === line;
+    const url = ready && result.url;
+    return h(
+      "div",
+      { className: "dp-detail" },
+      skinMeta(id)?.kind === "slime" && h("div", { ref, hidden: true }, h(PetArt, { preview: "moment", pose, level: "calm", size: 420 })),
+      url ? h("img", { src: url, alt: line, style: { width: "100%", borderRadius: 12 } }) : h("div", { role: "status" }, t(ready ? "photo.error" : "skin.loading")),
+      h(
+        "div",
+        { className: "dp-actions" },
+        h("button", { type: "button", onClick: () => setScene(takeMoment(scene.key)) }, t("photo.again")),
+        url && h("a", { download: id + "-" + scene.time.replace(":", "") + ".png", href: url }, t("photo.save"))
+      ),
+      url && h(
+        "details",
+        null,
+        h("summary", null, t("photo.prompt")),
+        h("p", { className: "dp-note" }, t("photo.hint")),
+        h("textarea", {
+          readOnly: true,
+          rows: 4,
+          style: { width: "100%" },
+          onFocus: (e) => e.target.select(),
+          value: t("photo.draw", { time: scene.time, line })
+        })
+      )
+    );
+  }
+
   // src/client/controls.js
   var button = (title, onClick, props = {}) => h("button", { type: "button", onClick, ...props }, title);
   function Manager({ skin, t, busy, run, catalog = [] }) {
@@ -3459,7 +4082,7 @@ var deskPet = (() => {
       ),
       msg && h("p", { role: "status" }, msg.failed ? t("hub.partial") + " " + msg.failed.join(", ") : t(msg)),
       h("h4", null, t("v.diagnostics")),
-      h("div", { className: "dp-note" }, t("meta.title") + " 2.9.0 · " + t("prefs.diagnostic", {
+      h("div", { className: "dp-note" }, t("meta.title") + " 2.10.0 · " + t("prefs.diagnostic", {
         name: skinText2(skin?.name) || snap.settings.skin,
         version: skin?.version || "—",
         count: skin?.kind === "slime" ? "SVG" : t("preview.coverage", { n: Object.keys(skin?.poses || {}).length, total: poseKeys.length }),
@@ -3532,8 +4155,8 @@ var deskPet = (() => {
         window.removeEventListener("keydown", dismiss);
       };
     }, []);
-    const width = Math.min(panel ? 570 : 235, window.innerWidth - 20);
-    const top = Math.max(8, Math.min(point.y, window.innerHeight - (panel ? 650 : 350)));
+    const width = Math.min(panel === "moment" ? 380 : panel ? 570 : 235, window.innerWidth - 20);
+    const top = Math.max(8, Math.min(point.y, window.innerHeight - (panel ? 650 : 405)));
     function hide(minutes) {
       store.put({ hide: minutes ? { until: Date.now() + 6e4 * minutes } : { session: sessionId } });
       close();
@@ -3556,8 +4179,8 @@ var deskPet = (() => {
         color: "var(--dsw-alias-label-primary,CanvasText)",
         fontSize: 13
       } },
-      h("div", { className: "dp-head" }, h("strong", null, t("skin.label")), button("×", close, { "aria-label": t("v.close") })),
-      panel ? h(services.Panel) : h(
+      h("div", { className: "dp-head" }, panel === "moment" ? button("‹ " + t("skin.label"), () => setPanel(false)) : h("strong", null, t("skin.label")), button("×", close, { "aria-label": t("v.close") })),
+      panel === "moment" ? h(Moment, { key: settings.skin, id: settings.skin, t }) : panel ? h(services.Panel) : h(
         "div",
         { className: "dp-detail" },
         h(
@@ -3566,6 +4189,7 @@ var deskPet = (() => {
           (list || []).map((item) => h("option", { key: item.id, value: item.id }, typeof item.name?.[services.language()] === "string" ? item.name[services.language()] : item.id))
         ),
         h(PetChat, { key: settings.skin, skin: settings.skin, t, close }),
+        button(t("photo.ask"), () => setPanel("moment"), { "data-action": "moment" }),
         h(
           "div",
           { className: "dp-head" },
@@ -4138,468 +4762,6 @@ var deskPet = (() => {
     }, [size, skin, overhang, savedX, savedY, snapToSurface, anchor, resetPosition, settleTick, enabled]);
   }
 
-  // src/client/artwork.js
-  function heatLines(x) {
-    return h("path", {
-      className: "dsh-desk-pet__heat-lines",
-      transform: "translate(" + x + " 3)",
-      d: "M4 16C-1 10 9 9 4 4M10 13C6 8 14 7 9 1",
-      stroke: "#ed8466",
-      fill: "none",
-      strokeWidth: 1.7,
-      strokeLinecap: "round",
-      shapeRendering: "geometricPrecision"
-    });
-  }
-  function WorkingFx(props) {
-    var level = props.level || "calm";
-    var pose = props.pose || "";
-    if (props.effect === "none") return null;
-    if (props.effect) {
-      pose = { heart: "petted", surprise: "grabbed" }[props.effect] || "";
-      level = { stars: "full", steam: "critical", sweat: "anxious" }[props.effect] || "calm";
-    }
-    if (pose === "celebrating") level = "calm";
-    if (pose === "error") level = "anxious";
-    var shapes = [];
-    if (pose === "sleeping" || pose === "reading" || pose === "compacting") return null;
-    if (pose === "landing") return null;
-    if (pose === "rising" || pose === "falling") {
-      shapes.push(h("path", {
-        key: "air",
-        fill: "#89b8ef",
-        stroke: "#fff",
-        strokeWidth: 0.6,
-        transform: pose === "rising" ? "translate(0 100) scale(1 -1)" : void 0,
-        d: "M10 12 Q14 38 10 39 Q7 38 10 12 M16 22 Q19 38 16 38 Z M89 5 Q93 30 89 31 Q86 30 89 5 M95 21 Q97 34 94 35 Z"
-      }));
-    } else if (pose === "petted") {
-      shapes.push(h("path", {
-        key: "heart",
-        className: "dsh-desk-pet__fx-spark",
-        d: "M81 23 C67 14 77 8 81 14 C85 8 95 14 81 23",
-        fill: "#ff8199",
-        stroke: "#fff",
-        strokeWidth: 1
-      }));
-    } else if (pose === "grabbed") {
-      shapes.push(
-        h(
-          "g",
-          { key: "grab-1", className: "dsh-desk-pet__fx-spark" },
-          h("rect", { x: 10, y: 16, width: 3, height: 8, fill: "#FFE47A" }),
-          h("rect", { x: 7.5, y: 18.5, width: 8, height: 3, fill: "#FFE47A" })
-        ),
-        h(
-          "g",
-          { key: "grab-2", className: "dsh-desk-pet__fx-spark", style: { animationDelay: "300ms" } },
-          h("rect", { x: 86, y: 14, width: 2.5, height: 7, fill: "#8FE3FF" }),
-          h("rect", { x: 84, y: 16, width: 7, height: 2.5, fill: "#8FE3FF" })
-        ),
-        h(
-          "g",
-          { key: "grab-3", className: "dsh-desk-pet__fx-spark", style: { animationDelay: "600ms" } },
-          h("rect", { x: 8, y: 34, width: 3.5, height: 3.5, fill: "#FFE47A" }),
-          h("rect", { x: 88, y: 32, width: 3.5, height: 3.5, fill: "#8FE3FF" })
-        )
-      );
-    } else if (level === "calm" || level === "full") {
-      shapes.push(
-        h(
-          "g",
-          { key: "spark-1", className: "dsh-desk-pet__fx-spark" },
-          h("rect", { x: 11, y: 14, width: 3, height: 9, fill: "#FFD452" }),
-          h("rect", { x: 8, y: 17, width: 9, height: 3, fill: "#FFD452" }),
-          h("rect", { x: 11, y: 17, width: 3, height: 3, fill: "#FFF9D6" })
-        ),
-        h(
-          "g",
-          { key: "spark-r", className: "dsh-desk-pet__fx-spark", style: { animationDelay: "520ms" } },
-          h("rect", { x: 84, y: 18, width: 3, height: 9, fill: "#FFD452" }),
-          h("rect", { x: 81, y: 21, width: 9, height: 3, fill: "#FFD452" }),
-          h("rect", { x: 84, y: 21, width: 3, height: 3, fill: "#FFF9D6" })
-        )
-      );
-      if (level === "full") {
-        shapes.push(
-          h(
-            "g",
-            { key: "spark-2", className: "dsh-desk-pet__fx-spark", style: { animationDelay: "260ms" } },
-            h("rect", { x: 82, y: 6, width: 2.5, height: 7.5, fill: "#6ED0FF" }),
-            h("rect", { x: 79.5, y: 8.5, width: 7.5, height: 2.5, fill: "#6ED0FF" }),
-            h("rect", { x: 82, y: 8.5, width: 2.5, height: 2.5, fill: "#FFFFFF" })
-          ),
-          h(
-            "g",
-            { key: "spark-3", className: "dsh-desk-pet__fx-spark", style: { animationDelay: "720ms" } },
-            h("rect", { x: 6, y: 31, width: 4, height: 4, fill: "#FFD452" })
-          )
-        );
-      }
-    } else if (level === "anxious") {
-      shapes.push(
-        h(
-          "g",
-          { key: "sweat-1", className: "dsh-desk-pet__fx-sweat" },
-          h("rect", { x: 12, y: 18, width: 3, height: 3, fill: "#5CD3FF", stroke: "#1E3A5F", strokeWidth: 1 }),
-          h("rect", { x: 10.5, y: 21, width: 6, height: 6, fill: "#5CD3FF", stroke: "#1E3A5F", strokeWidth: 1 }),
-          h("rect", { x: 12, y: 22.5, width: 2, height: 2, fill: "#FFFFFF" })
-        ),
-        h(
-          "g",
-          { key: "sweat-2", className: "dsh-desk-pet__fx-sweat", style: { animationDelay: "400ms" } },
-          h("rect", { x: 84, y: 24, width: 2.5, height: 2.5, fill: "#5CD3FF", stroke: "#1E3A5F", strokeWidth: 1 }),
-          h("rect", { x: 83, y: 26.5, width: 5, height: 5, fill: "#5CD3FF", stroke: "#1E3A5F", strokeWidth: 1 }),
-          h("rect", { x: 84, y: 27.5, width: 1.8, height: 1.8, fill: "#FFFFFF" })
-        )
-      );
-    } else {
-      shapes.push(
-        h(
-          "g",
-          { key: "steam-1", className: "dsh-desk-pet__fx-steam" },
-          heatLines(13),
-          h("rect", { x: 14, y: 10, width: 10, height: 6, fill: "#FFFFFF", stroke: "#D9534F", strokeWidth: 1.2 }),
-          h("rect", { x: 17, y: 7, width: 6, height: 4, fill: "#FFFFFF" })
-        ),
-        h(
-          "g",
-          { key: "steam-2", className: "dsh-desk-pet__fx-steam", style: { animationDelay: "340ms" } },
-          heatLines(75),
-          h("rect", { x: 75, y: 8, width: 11, height: 6, fill: "#FFF0EC", stroke: "#D9534F", strokeWidth: 1.2 }),
-          h("rect", { x: 78, y: 5, width: 6, height: 4, fill: "#FFF0EC" })
-        ),
-        h(
-          "g",
-          { key: "heat-1", className: "dsh-desk-pet__fx-spark" },
-          h("rect", { x: 7, y: 26, width: 4, height: 4, fill: "#FF6B57" }),
-          h("rect", { x: 88, y: 24, width: 4, height: 4, fill: "#FFBE3B" })
-        )
-      );
-    }
-    return h(
-      "svg",
-      {
-        className: "dsh-desk-pet__fx",
-        "data-pet-fx": level,
-        "data-explicit": props.effect || void 0,
-        viewBox: "0 0 100 100",
-        focusable: "false",
-        role: "presentation",
-        shapeRendering: "crispEdges",
-        style: {
-          position: "absolute",
-          left: 0,
-          top: 0,
-          width: "100%",
-          height: "100%",
-          overflow: "visible",
-          pointerEvents: "none",
-          zIndex: 5
-        }
-      },
-      shapes
-    );
-  }
-  var LAYER_STYLE = {
-    position: "absolute",
-    left: 0,
-    top: 0,
-    display: "block",
-    width: "100%",
-    height: "100%",
-    objectFit: "contain",
-    userSelect: "none",
-    pointerEvents: "none",
-    // Keep 256px 2x-supersampled sprite crisp across 32px–128px.
-    imageRendering: "auto"
-  };
-  var boundary = "0% 41%,16% 41%,22% 31%,22% 4%,70% 4%,70% 24%,83% 41%,100% 41%";
-  var characterClip = "polygon(" + boundary + ",100% 100%,0% 100%)";
-  var accentClip = "polygon(" + boundary + ",100% 0%,0% 0%)";
-  function WhaleArt(props) {
-    var pose = props.pose || "idle-calm";
-    var level = props.level || "calm";
-    var size = props.size;
-    var failed = React.useState(null);
-    var layers = props.draft?.poses[pose] || layersOf(props.skin, pose, props.literal);
-    var broken = failed[0] && failed[0].list === skinState.list ? failed[0].urls : [];
-    if (layers && broken.includes(layers.body)) layers = layersOf(props.skin, "idle-calm", true);
-    const meta = props.draft || skinMeta(props.skin);
-    const actual = Object.keys(meta?.poses || {}).find((key2) => meta.poses[key2] === layers);
-    const clip = meta?.motion?.strips?.[actual];
-    const effect = store.get().settings.effectOverrides[props.skin]?.[props.event || pose] || props.reactionEffect || meta?.motion?.effects?.[props.event || pose];
-    const corners = meta?.motion?.whaleCorners || (meta?.builtin && ["deepseek", "whale", "whale-hoodie"].includes(meta.id) ? ["petted", "celebrating"] : null);
-    const separate = corners?.includes(actual);
-    const donor = effect === "heart" ? "petted" : effect === "stars" ? "celebrating" : !effect && separate ? actual : null;
-    const accent2 = corners?.includes(donor) && meta.poses[donor]?.body;
-    const confetti = !effect && actual === "celebrating" && layers?.fxL && !broken.includes(layers.fxL);
-    function layerImg(key2, className, src, zIndex) {
-      if (!src || broken.includes(src)) return null;
-      if (effect && (meta?.motion?.decorations?.[actual]?.includes(key2) || actual === "celebrating" && (key2 === "fxL" || key2 === "fxR"))) return null;
-      const strip = clip?.layer === key2;
-      const image = h("img", {
-        onError: function() {
-          failed[1](function(prev) {
-            return { list: skinState.list, urls: (prev?.list === skinState.list ? prev.urls : []).concat(src) };
-          });
-        },
-        key: key2,
-        className,
-        "data-decoration": meta?.motion?.decorations?.[actual]?.includes(key2) ? "true" : void 0,
-        src,
-        alt: "",
-        width: size,
-        height: size,
-        draggable: false,
-        style: { ...LAYER_STYLE, zIndex, ...separate && key2 === "body" ? { clipPath: characterClip } : {}, ...strip ? {
-          width: clip.frames * 100 + "%",
-          maxWidth: "none",
-          objectFit: "fill",
-          ...Number.isInteger(props.frame) ? {
-            animation: "none",
-            transform: "translateX(" + -100 * props.frame / clip.frames + "%)"
-          } : { animation: "dsh-strip " + clip.frames / clip.fps + "s steps(" + clip.frames + ",end) infinite" }
-        } : {} }
-      });
-      if (!strip) return image;
-      return h("span", {
-        key: key2 + src,
-        className: "dsh-desk-pet__strip",
-        "data-confetti": actual === "celebrating" && (key2 === "fxL" || key2 === "fxR") ? "true" : void 0,
-        style: { ...LAYER_STYLE, overflow: "hidden", zIndex }
-      }, image);
-    }
-    if (!layers?.body || broken.includes(layers.body)) {
-      return h(PetArt, { level, pose, size, preview: props.preview });
-    }
-    return h(
-      "div",
-      {
-        className: "dsh-desk-pet__sprite-box",
-        style: { position: "relative", width: "100%", height: "100%", isolation: "isolate" }
-      },
-      spriteLayers.map(([key2, css, z]) => layerImg(key2, "dsh-desk-pet__" + css, layers[key2], z)),
-      accent2 && !confetti ? h("img", {
-        src: accent2,
-        alt: "",
-        draggable: false,
-        "data-decoration": "true",
-        "data-explicit": effect || void 0,
-        className: "dsh-desk-pet__accent",
-        style: { ...LAYER_STYLE, clipPath: accentClip, zIndex: 5 }
-      }) : (
-        // Hand-drawn reactions already carry their own heart, sparkle or tears.
-        effect ? h(WorkingFx, { effect }) : meta?.motion?.decorations?.[actual]?.some((key2) => layers[key2]) || (pose === "petted" || pose === "celebrating" || pose === "error") && meta?.poses?.[pose] && !Object.values(meta.poses).some((other) => other !== layers && other.body === layers.body) ? null : h(WorkingFx, { level, pose })
-      )
-    );
-  }
-  var PALETTE = {
-    calm: { body: "#5FC8A8", deep: "#2F8F76", eye: "#12332B", blush: "#FF9EB5" },
-    full: { body: "#9BD05A", deep: "#5F8F2E", eye: "#233312", blush: "#FFA8BE" },
-    anxious: { body: "#F0B44E", deep: "#A97722", eye: "#3A2A0C", blush: "#FF9E80" },
-    critical: { body: "#EE7E6B", deep: "#A04134", eye: "#3C140F", blush: "#FF8A72" }
-  };
-  var BODY_PATH = "M50 13 C66 13 81 30 82 51 C83 73 68 87 50 87 C32 87 17 73 18 51 C19 30 34 13 50 13 Z";
-  var INNER_PATH = "M50 17 C64 17 77 32 78 51 C79 71 66 83 50 83 C34 83 21 71 22 51 C23 32 36 17 50 17 Z";
-  function gelProp(pose) {
-    function path(d, fill, stroke) {
-      return h("path", {
-        d,
-        fill: fill || "none",
-        stroke: stroke || "#20395a",
-        strokeWidth: 2.4,
-        strokeLinejoin: "round",
-        strokeLinecap: "round"
-      });
-    }
-    var gold = "#ffca46";
-    switch (pose) {
-      case "reading":
-        return h(
-          "g",
-          null,
-          path("M50 69 Q40 62 26 64 V83 Q40 81 50 87 Q60 81 74 83 V64 Q60 62 50 69Z", "#ec8260"),
-          path("M50 69 V86 M32 70 L43 72 M57 72 L68 70", null, "#fff5de")
-        );
-      case "executing":
-        return h(
-          "g",
-          null,
-          path("M29 63 H71 L68 83 H32Z M24 84 H76", "#384968"),
-          path("M40 69 L45 73 L40 77 M51 77 H59", null, "#97ffd2")
-        );
-      case "compacting":
-        return h(
-          "g",
-          null,
-          path("M29 82 V60 H45 L50 65 H71 V82Z", gold),
-          path("M29 84 L25 69 H75 L71 84Z", "#ffdf82"),
-          path("M44 76 H56")
-        );
-      case "sleeping":
-        return path("M71 26 H81 L71 36 H81 M79 6 H93 L79 20 H93", null, "#58679d");
-      case "petted":
-        return path("M77 32 C49 15 72 4 77 16 C84 4 104 15 77 32Z", "#ff7899", "#ad3659");
-      case "celebrating":
-        return path("M21 12 L24 21 L33 24 L24 27 L21 36 L18 27 L9 24 L18 21Z M78 4 L82 16 L94 20 L82 24 L78 36 L74 24 L62 20 L74 16Z", gold, "#b87714");
-      case "error":
-        return path("M36 56 Q24 73 35 73 Q45 73 36 56 M64 56 Q53 73 65 73 Q76 73 64 56", "#8adfff", "#3075bd");
-      case "thinking":
-        return path("M69 17 C69 4 90 5 86 17 Q85 21 78 24 V27 M78 33 V34", null, "#6653b3");
-      case "waiting":
-        return path("M77 8 V24 M77 31 V33", null, "#c07111");
-      case "falling":
-        return path("M16 12 V33 M10 22 V36 M84 11 V30 M90 21 V34", null, "#89b8ef");
-      case "rising":
-        return path("M16 88 V67 M10 78 V64 M84 89 V70 M90 79 V66", null, "#89b8ef");
-      case "grabbed":
-        return path("M16 31 L8 24 M23 24 L19 13 M84 31 L92 24 M77 24 L81 13", null, "#e88423");
-      case "working-calm":
-      case "working-stressed":
-        return h(
-          "g",
-          null,
-          path("M31 69 H69 L75 84 H25Z", pose === "working-calm" ? "#badeff" : "#ffac8a"),
-          path("M34 75 H66 M38 80 H62")
-        );
-      default:
-        return null;
-    }
-  }
-  function PetArt(props) {
-    var level = props.level;
-    var size = props.size;
-    var gradient = props.preview ? "dsh-desk-pet-preview-" + props.size + "-" + (typeof props.preview === "string" ? props.preview : props.pose || "thumbnail") + "-" : "dsh-desk-pet-";
-    var tone = PALETTE[level] || PALETTE.calm;
-    var bubbles = level === "critical" ? 4 : level === "anxious" ? 2 : 0;
-    var dots = [];
-    for (var i = 0; i < bubbles; i++) {
-      dots.push(
-        h("circle", {
-          key: "bubble-" + i,
-          className: "dsh-desk-pet__bubble",
-          cx: 22 + i * 16,
-          cy: 38 - i % 2 * 10,
-          r: 1.8 + i % 3 * 0.6,
-          fill: "#FFFFFF",
-          opacity: 0.5,
-          style: { animationDelay: i * 240 + "ms" }
-        })
-      );
-    }
-    var pose = props.pose;
-    var asleep = pose === "sleeping";
-    var pleased = pose === "petted" || pose === "celebrating";
-    var happy = pleased || asleep || pose !== "error" && (level === "calm" || level === "full");
-    return h(
-      "svg",
-      {
-        viewBox: "0 0 100 100",
-        width: size,
-        height: size,
-        focusable: "false",
-        role: "presentation",
-        style: { display: "block", overflow: "visible" }
-      },
-      h(
-        "defs",
-        { key: "defs" },
-        // Vertical transparency: the crown is see-through, the base is solid.
-        h(
-          "linearGradient",
-          { id: gradient + "body", x1: "0", y1: "0", x2: "0", y2: "1" },
-          h("stop", { offset: "0%", stopColor: tone.body, stopOpacity: 0.34 }),
-          h("stop", { offset: "42%", stopColor: tone.body, stopOpacity: 0.62 }),
-          h("stop", { offset: "78%", stopColor: tone.body, stopOpacity: 0.88 }),
-          h("stop", { offset: "100%", stopColor: tone.body, stopOpacity: 1 })
-        ),
-        h(
-          "radialGradient",
-          { id: gradient + "sheen", cx: "34%", cy: "24%", r: "72%" },
-          h("stop", { offset: "0%", stopColor: "#FFFFFF", stopOpacity: 0.5 }),
-          h("stop", { offset: "45%", stopColor: "#FFFFFF", stopOpacity: 0.06 }),
-          h("stop", { offset: "100%", stopColor: "#000000", stopOpacity: 0.1 })
-        ),
-        h(
-          "linearGradient",
-          { id: gradient + "base", x1: "0", y1: "0", x2: "0", y2: "1" },
-          h("stop", { offset: "0%", stopColor: tone.deep, stopOpacity: 0 }),
-          h("stop", { offset: "100%", stopColor: tone.deep, stopOpacity: 0.34 })
-        )
-      ),
-      // Contact shadow: grounds the blob on whatever it stands on.
-      !["grabbed", "rising", "falling"].includes(pose) && h("ellipse", { className: "dsh-desk-pet__shadow", cx: 50, cy: 90, rx: 24, ry: 3.2, fill: "#000000", opacity: 0.14 }),
-      h("path", {
-        className: "dsh-desk-pet__blob",
-        d: BODY_PATH,
-        fill: "url(#" + gradient + "body)"
-      }),
-      // A darker base so the bottom reads heavier, matching the opacity ramp.
-      h("path", { d: BODY_PATH, fill: "url(#" + gradient + "base)" }),
-      h("path", { d: BODY_PATH, fill: "url(#" + gradient + "sheen)" }),
-      h("path", {
-        d: INNER_PATH,
-        fill: "none",
-        stroke: "#FFFFFF",
-        strokeOpacity: 0.4,
-        strokeWidth: 1.6
-      }),
-      dots,
-      // Highlight across the crown, the classic gel tell.
-      h("ellipse", {
-        className: "dsh-desk-pet__gloss",
-        cx: 35,
-        cy: 30,
-        rx: 9,
-        ry: 5.5,
-        fill: "#FFFFFF",
-        opacity: 0.35,
-        transform: "rotate(-18 35 30)"
-      }),
-      // Blush.
-      h("ellipse", { cx: 30, cy: 61, rx: 6.4, ry: 3.6, fill: tone.blush, opacity: 0.5 }),
-      h("ellipse", { cx: 70, cy: 61, rx: 6.4, ry: 3.6, fill: tone.blush, opacity: 0.5 }),
-      asleep || pleased ? h("path", {
-        d: asleep ? "M32 51 Q39 56 46 51 M54 51 Q61 56 68 51" : "M32 52 Q39 41 46 52 M54 52 Q61 41 68 52",
-        stroke: tone.eye,
-        strokeWidth: 3,
-        fill: "none",
-        strokeLinecap: "round"
-      }) : h(
-        "g",
-        { key: "face", className: "dsh-desk-pet__face" },
-        h("ellipse", { cx: 39, cy: 50, rx: 6.2, ry: 7, fill: tone.eye }),
-        h("ellipse", { cx: 61, cy: 50, rx: 6.2, ry: 7, fill: tone.eye }),
-        h("circle", { cx: 36.8, cy: 47, r: 2.2, fill: "#FFFFFF", opacity: 0.95 }),
-        h("circle", { cx: 58.8, cy: 47, r: 2.2, fill: "#FFFFFF", opacity: 0.95 }),
-        h("circle", { cx: 41.4, cy: 53.4, r: 1, fill: "#FFFFFF", opacity: 0.6 }),
-        h("circle", { cx: 63.4, cy: 53.4, r: 1, fill: "#FFFFFF", opacity: 0.6 })
-      ),
-      happy ? h("path", {
-        d: "M43.5 64 Q50 70.5 56.5 64",
-        stroke: tone.eye,
-        strokeWidth: 2.4,
-        strokeLinecap: "round",
-        fill: "none"
-      }) : level === "anxious" ? h("path", {
-        d: "M44 65 Q47 62.5 50 65 Q53 67.5 56 65",
-        stroke: tone.eye,
-        strokeWidth: 2,
-        strokeLinecap: "round",
-        fill: "none"
-      }) : h("path", {
-        d: "M44.5 66 Q50 62.5 55.5 66",
-        stroke: tone.eye,
-        strokeWidth: 2.2,
-        strokeLinecap: "round",
-        fill: "none"
-      }),
-      gelProp(pose),
-      level === "critical" ? h("path", { d: "M70 30 q4 6 0 8 q-4 -2 0 -8 Z", fill: "#BFE8FF", opacity: 0.85 }) : null
-    );
-  }
-
   // src/client/styles.js
   var CSS = [
     '[data-pet-physics="false"][data-pet-pose="grabbed"] .dsh-desk-pet__sprite-box{animation:none!important}',
@@ -4966,13 +5128,6 @@ var deskPet = (() => {
       };
     }, []);
     React.useEffect(function() {
-      if (!passThrough) {
-        if (hoverRef.current) {
-          hoverRef.current = false;
-          setHovered(false);
-        }
-        if (!attentive) return void 0;
-      }
       var pointer = null;
       var pointerLean = null;
       function measure() {
@@ -4992,11 +5147,15 @@ var deskPet = (() => {
             pointerLean = lean;
           }
         }
-        if (!passThrough || inside === hoverRef.current) return;
+        if (inside === hoverRef.current) return;
         hoverRef.current = inside;
         setHovered(inside);
       }
       function track(event) {
+        if (typeof event.ctrlKey === "boolean" && event.ctrlKey !== ctrlRef.current) {
+          ctrlRef.current = event.ctrlKey;
+          setCtrlDown(event.ctrlKey);
+        }
         pointer = { x: event.clientX, y: event.clientY };
         if (frameRef.current) return;
         frameRef.current = window.requestAnimationFrame(measure);
@@ -5026,7 +5185,7 @@ var deskPet = (() => {
       };
     }, [passThrough, attentive]);
     var dragging = dragRef.current !== null;
-    var hidden = !!snapshot.hide || passThrough && hovered && !ctrlDown && !dragging;
+    var hidden = !!snapshot.hide || hovered && !!passThrough !== ctrlDown && !dragging;
     var interactive = !hidden && (passThrough ? ctrlDown || dragging : true);
     function onPointerDown(event) {
       if (!interactive || dragRef.current || event.button !== 0) return;
@@ -5296,6 +5455,98 @@ var deskPet = (() => {
         })
       ),
       point && h(Quick, { point, close: () => setPoint(null) })
+    );
+  }
+
+  // src/client/settings-search.js
+  var groups = {
+    display: "size thresholds",
+    placement: "snapToSurface physicsMotion passThrough quickMenu position.reset",
+    behavior: "basicMode focusMode chatter autonomous pointerReaction nap dayCycle",
+    motion: "animations decorations routines",
+    notifications: "notify notify.whenFocused",
+    tools: "hub.stats"
+  };
+  var destinations = [
+    ["installed", ".dp-persona", "role.title role.prompt role.address"],
+    ["installed", ".dp-models", "model.title"],
+    ["installed", '[data-action="preview-toggle"]', "preview.open profile.title fx.title"],
+    ["installed", ".dp-current details.dp-lines:not(.dp-models,.dp-persona)", "lines.title"],
+    ["store", ".dp-search", "skin.store updateAlerts.label"],
+    ["import", ".dp-maker", "skin.import"],
+    ["import", ".dp-create", "maker.title"],
+    ["mine", null, "skin.mine"]
+  ];
+  function SettingsSearch({ t, show, busy }) {
+    const [text, setText] = React.useState("");
+    const root = React.useRef(null);
+    const pending2 = React.useRef(null);
+    React.useEffect(() => {
+      if (!pending2.current) return;
+      const [tab, selector2] = pending2.current;
+      pending2.current = null;
+      const panel = root.current?.closest(".dpet-settings");
+      const item = selector2 && panel?.querySelector(selector2) || panel?.querySelector('[data-action="tab-' + tab + '"]');
+      if (!item) return;
+      const section = item.closest("details");
+      if (section) section.open = true;
+      const target = section?.querySelector("summary") || item.querySelector("input,button") || item;
+      target.focus({ preventScroll: true });
+      target.scrollIntoView({ block: "nearest" });
+    });
+    const query = text.trim().toLowerCase();
+    const matches = [];
+    if (query) {
+      const index = [...destinations, ...Object.entries(groups).map(([key2, values]) => [
+        "preferences",
+        '[data-group="' + key2 + '"]',
+        "group." + key2 + " " + values.split(" ").map((v) => v.includes(".") ? v : v + ".label").join(" ")
+      ])];
+      for (const [tab, selector2, keys] of index) {
+        const labels = keys.split(" ").map((key2) => t(key2));
+        const found = labels.filter((label2) => label2.toLowerCase().includes(query));
+        if (found.length) matches.push({ tab, selector: selector2, title: [.../* @__PURE__ */ new Set([labels[0], ...found])].join(" · ") });
+      }
+    }
+    function go(row) {
+      if (!row || busy) return;
+      pending2.current = [row.tab, row.selector];
+      show(row.tab, false);
+      setText("");
+    }
+    return h(
+      "div",
+      { ref: root },
+      h("div", { className: "dp-search" }, h("input", {
+        type: "search",
+        value: text,
+        placeholder: t("finder.search"),
+        "aria-label": t("finder.search"),
+        onChange: (e) => setText(e.target.value),
+        onKeyDown: (e) => {
+          if (e.nativeEvent?.isComposing) return;
+          if (e.key === "Escape" && text) {
+            e.stopPropagation();
+            setText("");
+          }
+          if (e.key === "Enter" && query) {
+            e.preventDefault();
+            go(matches[0]);
+          }
+        }
+      })),
+      query && h(
+        "div",
+        { className: "dp-detail", style: { marginTop: 6, maxHeight: 200, overflow: "auto" } },
+        !matches.length && h("span", { className: "dp-note", role: "status" }, t("finder.empty")),
+        matches.map((row) => h("button", {
+          key: row.title,
+          type: "button",
+          disabled: busy,
+          style: { textAlign: "left", height: "auto", whiteSpace: "normal" },
+          onClick: () => go(row)
+        }, row.title))
+      )
     );
   }
 
@@ -5853,8 +6104,8 @@ var deskPet = (() => {
     const [index, setIndex] = React.useState(0);
     const [undo, setUndo] = React.useState(null);
     const [open2, setOpen] = React.useState(false);
-    const groups = meta.reactions || {};
-    const options = groups[event] || [];
+    const groups2 = meta.reactions || {};
+    const options = groups2[event] || [];
     const i = Math.min(index, options.length - 1);
     const current = options[i];
     const available = poseKeys.filter((key2) => art[key2]);
@@ -5864,7 +6115,7 @@ var deskPet = (() => {
     const button2 = (text, onClick, action, disabled) => h("button", { type: "button", disabled: locked || disabled, onClick, "data-action": action }, text);
     function save2(items, removing = false) {
       setUndo(removing ? { items, event, options, i } : null);
-      setMeta({ ...meta, reactions: { ...groups, [event]: items } });
+      setMeta({ ...meta, reactions: { ...groups2, [event]: items } });
     }
     function update(patch) {
       save2(options.map((row, n) => n === i ? { ...row, ...patch } : row));
@@ -6414,7 +6665,7 @@ var deskPet = (() => {
     const labels = (keys) => keys.map((key2) => t("pose." + key2)).join(" · ");
     return h(
       "details",
-      { name: "dp-import", className: "dp-maker", open: keepOpen || void 0, onToggle: (e) => {
+      { name: "dp-import", className: "dp-maker dp-create", open: keepOpen || void 0, onToggle: (e) => {
         setExpanded(e.currentTarget.open);
         if (!e.currentTarget.open) cancelConfirm();
       } },
@@ -6706,7 +6957,7 @@ var deskPet = (() => {
     const standard = settings.defaultActions[skin?.id] === true;
     const selected = localPose(settings, skin, pose);
     const sequence = !standard && !selected && settings.routines && skin?.motion?.sequences?.[pose];
-    const groups = !standard && !selected && settings.routines ? availableReactions(skin, pose) : [];
+    const groups2 = !standard && !selected && settings.routines ? availableReactions(skin, pose) : [];
     const recent = React.useRef({});
     function pickReaction(event, list) {
       var _a;
@@ -6734,7 +6985,7 @@ var deskPet = (() => {
       setStep(0);
     }
     function replay(repeat, explicit) {
-      const bundle = repeat ? null : explicit || pickReaction(pose, groups);
+      const bundle = repeat ? null : explicit || pickReaction(pose, groups2);
       const seq = bundle || sequence;
       const { intro, loop, pick, end } = sequenceParts(skin, seq, repeat, last.current[pose]);
       if (pick) last.current[pose] = pick;
@@ -6906,7 +7157,7 @@ var deskPet = (() => {
     const displayed = sample?.event || pose;
     const local = localPose(settings, skin, displayed);
     const activeSet = sample?.bundle;
-    const candidates = sample?.event || sample?.rest || !animated ? [] : groups;
+    const candidates = sample?.event || sample?.rest || !animated ? [] : groups2;
     const customText = customLines(settings.lines[skin.id + ":" + lang + ":" + displayed]);
     const canSpeak = !sample?.event || !idleActivities.includes(displayed);
     const text = canSpeak && (customText[0] || activeSet?.[lang] || preset2(skin, displayed, lang));
@@ -7000,15 +7251,15 @@ var deskPet = (() => {
                   value: selected || "",
                   onChange: (e) => assign(e.target.value)
                 },
-                h("option", { value: "" }, t("bind.auto") + (sequence || groups.length ? " · " + t("bind.sequence") : !selected && actual && pose !== actual ? " · " + t("pose." + actual) : "")),
+                h("option", { value: "" }, t("bind.auto") + (sequence || groups2.length ? " · " + t("bind.sequence") : !selected && actual && pose !== actual ? " · " + t("pose." + actual) : "")),
                 poseKeys.filter(defined).map((k) => h("option", { key: k, value: k }, t("pose." + k)))
               )
             ),
-            animated && groups.length > 0 && h(
+            animated && groups2.length > 0 && h(
               "div",
               null,
               h("span", { className: "dp-note", "data-action": "preview-choices" }, t(idleActivities.includes(pose) ? "hub.idlePreview" : "hub.auto")),
-              h("div", { className: "dp-actions" }, groups.map((group, n) => h("button", {
+              h("div", { className: "dp-actions" }, groups2.map((group, n) => h("button", {
                 type: "button",
                 key: n,
                 "data-reaction": n,
@@ -7021,7 +7272,7 @@ var deskPet = (() => {
                 t("hub.original") + " · " + sample.bundle[services.language()]
               )
             ),
-            !groups.length && weights.size > 1 && h(
+            !groups2.length && weights.size > 1 && h(
               "div",
               { className: "dp-note", "data-action": "preview-choices" },
               t(weights.size === alternatives.length ? "hub.rotate" : "hub.weighted") + " · " + [...weights].map(([key2, n]) => t("pose." + key2) + (n > 1 ? " ×" + n : "")).join(" / ")
@@ -7907,6 +8158,7 @@ var deskPet = (() => {
     return h(
       "div",
       { style: STACK },
+      h(SettingsSearch, { t, show, busy: !!snapshot.busy }),
       h(
         "div",
         { className: "dp-tabs", role: "group", "aria-label": t("skin.label") },
@@ -8855,8 +9107,17 @@ var deskPet = (() => {
     "preview.fallback": "Using",
     "meta.title": "Companion",
     "meta.description": "A lightweight pixel desktop companion perched on the composer card, reacting to context pressure and session activity.",
+    "finder.search": "Search settings and companion tools",
+    "finder.empty": "No matches. Try “model” or “notifications”.",
+    "photo.ask": "What are you up to?",
+    "photo.save": "Save photo",
+    "photo.again": "Another moment",
+    "photo.error": "Could not load this artwork. Try again.",
+    "photo.prompt": "Prompt for an image model",
+    "photo.hint": "Local illustration. For a new drawing, provide this photo and prompt to an image model.",
+    "photo.draw": "Use the attached companion as the exact character reference. Keep its outfit, colors and proportions. Draw a cozy candid scene without text. Local time {time}. {line}",
     "passThrough.label": "Mouse-through",
-    "passThrough.hint": "Hover to hide the companion. Hold Ctrl to click or drag it.",
+    "passThrough.hint": "On: hold Ctrl to interact. Off: hold Ctrl over the companion to see and click underneath.",
     "skin.label": "Switch companion",
     "skin.whale": "Deepseek(*)",
     "skin.slime": "Gel Slime (Classic)",
@@ -9496,8 +9757,17 @@ var deskPet = (() => {
     "preview.fallback": "此动作使用",
     "meta.title": "伙伴",
     "meta.description": "选择一位伙伴陪你工作，和它单独聊天，定制动作与台词。",
+    "finder.search": "搜索设置和伙伴工具",
+    "finder.empty": "没有匹配项，试试“模型”或“通知”。",
+    "photo.ask": "你在做什么？",
+    "photo.save": "保存照片",
+    "photo.again": "换一张",
+    "photo.error": "伙伴素材加载失败，请重试。",
+    "photo.prompt": "AI 绘图提示词",
+    "photo.hint": "照片由本地素材合成。想重新绘制，可把照片和以下提示词一起交给生图模型。",
+    "photo.draw": "以附图中的伙伴为准，保持服装、颜色和比例，画一张温馨自然的生活抓拍，不加文字。当地时间 {time}。{line}",
     "passThrough.label": "鼠标穿透",
-    "passThrough.hint": "鼠标经过时隐藏伙伴，按住 Ctrl 即可点击或拖动。",
+    "passThrough.hint": "开启后移入隐藏，按住 Ctrl 可交互。关闭时按住 Ctrl 移入可临时隐藏并点击下方内容。",
     "skin.label": "切换伙伴",
     "skin.whale": "Deepseek(*)",
     "skin.slime": "凝胶史莱姆（经典）",

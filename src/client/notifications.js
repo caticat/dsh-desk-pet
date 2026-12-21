@@ -1,7 +1,8 @@
 import { replyText } from '../../actions.js'
 import { services } from './runtime.js'
 import { store } from './state.js'
-import { routeBase } from './skins.js'
+import { boundPet, companionName } from './pet-chat.js'
+import { routeBase, skinMeta } from './skins.js'
 import { sessionEvents } from './sessions.js'
 
 export function clipSummary(raw, maxLen) {
@@ -109,6 +110,9 @@ function focusAndOpenSession(sessionId) {
 // Keep a reference until the OS closes the notification. Construction alone
 // does not mean Chromium has delivered it.
 var liveToasts = new Set()
+// The vector companion has no file on the host.
+const slimeIcon='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64"><ellipse cx="32" cy="32" rx="28" ry="30" fill="#5FC8A8"/><g fill="#12332B"><circle cx="22" cy="31" r="5"/><circle cx="42" cy="31" r="5"/></g><path d="M26 42Q32 48 38 42" stroke="#12332B" stroke-width="3" fill="none"/><ellipse cx="21" cy="14" rx="6" ry="4" fill="white" opacity=".65"/></svg>')
 function showSystemNotification(title, body, sessionId, onResult) {
   var report = typeof onResult === 'function' ? onResult : function () {}
   try {
@@ -125,7 +129,15 @@ function showSystemNotification(title, body, sessionId, onResult) {
     }
     // Each turn gets its own banner. Reusing a session tag allows the OS
     // to silently replace an older notification from the same session.
-    var toast = new N(title, { body: body })
+    const id = boundPet(sessionId) || store.get().settings.skin
+    const meta = skinMeta(id)
+    const name = companionName(id)
+    const icon = meta?.thumbUrl || meta?.poses?.['idle-calm']?.body
+    const heading = title === name ? title : name + ' · ' + title
+    const options = { body }
+    if (icon && /^\/(?!\/)/.test(icon)) options.icon = icon
+    else if(meta?.kind==='slime') options.icon=slimeIcon
+    var toast = new N(heading, options)
     liveToasts.add(toast)
     var timer = null
     function done(code) {

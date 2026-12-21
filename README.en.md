@@ -1,4 +1,4 @@
-# Companion for DSH 2.9.0
+# Companion for DSH 2.10.0
 
 [中文说明](./README.md) · [Acceptance checks](#acceptance-checks)
 
@@ -47,7 +47,10 @@ Open **Settings → Companion** and choose the **Settings** tab for display, beh
 
 - **Basic mode** pauses idle activities, naps, pointer reactions, companion animations and speech bubbles. Switching it off restores your choices. Task poses, dragging and notification settings remain available.
 - **Speech bubbles** are off by default. Under Installed, select your companion and open **Bubbles and phrases** to preview or customize each line for the active companion. Each language has separate local overrides. Add up to five lines per event, one per row, with 32 characters each. Alternatives avoid consecutive repeats. The test bubble uses the selected language. Clear a field to restore its preset. **Reset this language** resets only this companion and language. Bubbles use companion lines with personality defaults and require no chat history or model calls. Only idle chatter has a 45-second cooldown. Pats, approvals, completed turns and errors can each prompt a response.
-- **Mouse-through** is off by default. When enabled, it hides the companion when the pointer is over it. Hold Ctrl while clicking or dragging. Move away before releasing Ctrl. Turn mouse-through off for direct interaction.
+- **Search settings and companion tools** to jump to a section by label, such as model, notifications or backup.
+- **Right-click → What are you up to?** creates a local snapshot with a random activity for the time of day. Save the PNG or try another moment. No images are uploaded and no model is called. Copy the optional prompt and use the saved image as a reference with an image model.
+- **Completion notifications** include the companion name and conversation title. Dedicated chats use their own companion. Other chats use the active one. Avatar display depends on the OS.
+- **Mouse-through** is off by default. Hold Ctrl over the companion to temporarily click through it. When enabled, it hides the companion when the pointer is over it. Hold Ctrl while clicking or dragging. Move away before releasing Ctrl. Turn mouse-through off for direct interaction.
 - **Rest on the composer** follows the input card. Disable it to keep a custom position. The default size is 128 px, adjustable from 32 to 256 px.
 - **Context thresholds** default to 15%, 60% and 85%. Press Enter or leave a field to apply a valid value. An invalid entry reverts without changing adjacent thresholds. The working pose changes at 60%.
 - **Completion notifications** are independent of speech. A system notification may include the conversation title and reply summary. Use the test button to check system permissions.

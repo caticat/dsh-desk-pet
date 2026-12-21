@@ -1,0 +1,128 @@
+import {spriteLayers} from '../../actions.js'
+import {React,h,services} from './runtime.js'
+import {skinMeta,layersOf} from './skins.js'
+import {companionName} from './pet-chat.js'
+import {PetArt} from './artwork.js'
+
+const moments={
+  morning:['idle-calm','在窗边晒一会儿太阳。','Catching some morning sun.'],
+  book:['reading','刚翻到故事最精彩的地方。','Just got to the best part of the story.'],
+  work:['working-calm','正在整理今天的灵感。','Putting today’s ideas in order.'],
+  rest:['sleeping','眯一会儿，等下见。','Just a little nap. See you soon.'],
+  clouds:['thinking','在猜那朵云会飘去哪儿。','Wondering where that cloud is going.'],
+  stars:['idle-calm','在窗边数星星。','Counting stars by the window.'],
+  dream:['thinking','想一想明天要做的事。','Thinking about tomorrow.']
+}
+export function takeMoment(previous,date=new Date(),random=Math.random){
+  const hour=date.getHours()
+  const period=hour<6?3:hour<11?0:hour<17?1:hour<20?2:3
+  const pool=[['morning','book','clouds'],['work','book','clouds','rest'],['clouds','book','dream'],['rest','stars','dream']][period].filter(key=>key!==previous)
+  return {key:pool[Math.floor(random()*pool.length)],period,time:date.toTimeString().slice(0,5)}
+}
+
+async function renderPhoto(id,moment,caption,svg){
+  const canvas=document.createElement('canvas')
+  canvas.width=720
+  canvas.height=640
+  const ctx=canvas.getContext('2d')
+  const {period,time,key}=moment
+  const [top,bottom,roof]=[
+    ['#86caeb','#ffe5ae','#928eae'],['#62b9ec','#ddf5ff','#7196b0'],
+    ['#9382d5','#ffb182','#83668f'],['#192651','#655d99','#35315c']
+  ][period]
+  const sky=ctx.createLinearGradient(0,0,0,450)
+  sky.addColorStop(0,top)
+  sky.addColorStop(1,bottom)
+  ctx.fillStyle=sky
+  ctx.fillRect(0,0,720,500)
+  function oval(x,y,w,h,c){
+    ctx.fillStyle=c
+    ctx.beginPath()
+    ctx.ellipse(x,y,w,h,0,0,2*Math.PI)
+    ctx.fill()
+  }
+  if(period===3){
+    for(let i=1;i<=55;i++)oval(i*137%720,i*i*13%270,2,2,'#fff8df')
+  }else{
+    for(const [x,y] of [[40,130],[490,196],[163,70]]){
+      oval(x,y,78,12,'#ffffff88')
+      oval(x-13,y-12,40,16,'#ffffff88')
+    }
+  }
+  oval(539,period===2?220:88,44,44,'#fff3c9')
+  for(let i=0;i<14;i++){
+    const y=260+i*73%109
+    ctx.fillStyle=roof
+    ctx.fillRect(i*56,y,55,210)
+    ctx.fillStyle=period===3?'#ffda89':'#ffffff66'
+    for(let j=0;j<4;j++)ctx.fillRect(i*56+12+(j%2)*22,y+16+Math.floor(j/2)*24,9,12)
+  }
+  ctx.fillStyle='#ffeedc'
+  for(const x of [100,600])ctx.fillRect(x,0,18,460)
+  ctx.fillRect(0,431,720,18)
+  ctx.fillStyle='#d6a985'
+  ctx.fillRect(0,449,720,81)
+  if(!svg)oval(360,476,174,15,'#573b6238')
+  const pose=moments[key][0]
+  async function image(src){
+    if(!src.startsWith('data:image/svg+xml;') && new URL(src,document.baseURI).origin!==location.origin)throw Error('local artwork only')
+    const img=new Image()
+    img.src=src
+    await img.decode()
+    return img
+  }
+  if(svg){
+    const img=await image('data:image/svg+xml;charset=utf-8,'+encodeURIComponent(new XMLSerializer().serializeToString(svg)))
+    ctx.drawImage(img,150,98,420,420)
+  }else{
+    const layers=layersOf(id,pose,true)
+    if(!layers?.body)throw Error('no artwork')
+    const meta=skinMeta(id)
+    const actual=Object.keys(meta.poses).find(k=>meta.poses[k]===layers)
+    const strip=meta.motion?.strips?.[actual]
+    const parts=spriteLayers.map(([part])=>part).filter(part=>part!=='blink' && layers[part])
+    const images=await Promise.all(parts.map(part=>image(layers[part])))
+    images.forEach((img,i)=>{
+      const frames=strip?.layer===parts[i]?strip.frames:1
+      ctx.drawImage(img,0,0,img.width/frames,img.height,130,65,460,460)
+    })
+  }
+  ctx.fillStyle='#fffaf3'
+  ctx.fillRect(0,530,720,110)
+  ctx.fillStyle='#443951'
+  ctx.font='bold 24px sans-serif'
+  ctx.fillText(companionName(id),32,570,530)
+  ctx.font='22px monospace'
+  ctx.fillText(time,610,570)
+  ctx.font='24px sans-serif'
+  ctx.fillText(caption,32,610,656)
+  return canvas.toDataURL('image/png')
+}
+
+export function Moment({id,t}){
+  const [scene,setScene]=React.useState(()=>takeMoment())
+  const [result,setResult]=React.useState(null)
+  const ref=React.useRef(null)
+  const [pose,zh,en]=moments[scene.key]
+  const line=services.language()==='zh'?zh:en
+  React.useEffect(()=>{
+    let active=true
+    renderPhoto(id,scene,line,ref.current?.querySelector('svg')).then(url=>{
+      if(active)setResult({scene,url,line})
+    },()=>{if(active)setResult({scene,line})})
+    return ()=>{active=false}
+  },[id,scene,line])
+  const ready=result?.scene===scene && result.line===line
+  const url=ready && result.url
+  return h('div',{className:'dp-detail'},
+    skinMeta(id)?.kind==='slime' && h('div',{ref,hidden:true},h(PetArt,{preview:'moment',pose,level:'calm',size:420})),
+    url?h('img',{src:url,alt:line,style:{width:'100%',borderRadius:12}}):
+      h('div',{role:'status'},t(ready?'photo.error':'skin.loading')),
+    h('div',{className:'dp-actions'},
+      h('button',{type:'button',onClick:()=>setScene(takeMoment(scene.key))},t('photo.again')),
+      url && h('a',{download:id+'-'+scene.time.replace(':','')+'.png',href:url},t('photo.save'))),
+    url && h('details',null,h('summary',null,t('photo.prompt')),
+      h('p',{className:'dp-note'},t('photo.hint')),
+      h('textarea',{readOnly:true,rows:4,style:{width:'100%'},onFocus:e=>e.target.select(),
+        value:t('photo.draw',{time:scene.time,line})})))
+}

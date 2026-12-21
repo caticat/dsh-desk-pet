@@ -279,7 +279,7 @@ export function PetLayer() {
   })
 
   // Ctrl is a modifier, never a toggle: a lost keyup, a window blur or a
-  // hidden page always returns the pet to mouse-through.
+  // hidden page always restores the configured behavior.
   React.useEffect(function () {
     function press(event) {
       if (event.key !== 'Control' || ctrlRef.current) return
@@ -311,14 +311,6 @@ export function PetLayer() {
   // Hover detection: one global passive listener, one rAF per burst, tested
   // against the pet's own rectangle. Page content is never inspected.
   React.useEffect(function () {
-    if (!passThrough) {
-      if (hoverRef.current) {
-        hoverRef.current = false
-        setHovered(false)
-      }
-      if (!attentive) return undefined
-    }
-
     var pointer = null
     var pointerLean = null
 
@@ -343,12 +335,17 @@ export function PetLayer() {
           pointerLean = lean
         }
       }
-      if (!passThrough || inside === hoverRef.current) return
+      if (inside === hoverRef.current) return
       hoverRef.current = inside
       setHovered(inside)
     }
 
     function track(event) {
+      // Ctrl may already be down when the pointer enters the window.
+      if(typeof event.ctrlKey==='boolean' && event.ctrlKey!==ctrlRef.current){
+        ctrlRef.current=event.ctrlKey
+        setCtrlDown(event.ctrlKey)
+      }
       pointer = { x: event.clientX, y: event.clientY }
       if (frameRef.current) return
       frameRef.current = window.requestAnimationFrame(measure)
@@ -383,7 +380,7 @@ export function PetLayer() {
   // While mouse-through is on and nothing reveals it, the pet fades out
   // completely rather than shrinking: a small shrinking blob read as a
   // glitch. It stays click-through either way.
-  var hidden = !!snapshot.hide || passThrough && hovered && !ctrlDown && !dragging
+  var hidden = !!snapshot.hide || hovered && (!!passThrough !== ctrlDown) && !dragging
   var interactive = !hidden && (passThrough ? ctrlDown || dragging : true)
 
   function onPointerDown(event) {

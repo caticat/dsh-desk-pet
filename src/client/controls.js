@@ -1,6 +1,7 @@
 import { validNewSkinId } from '../../skin-pack.js'
 import { notificationAccess } from './notifications.js'
 import { activityPose } from './policy.js'
+import { Moment } from './moment.js'
 import { PetChat, checkCompanion, exportPrivate, importPrivate } from './pet-chat.js'
 import {inspectMotion} from './sequence.js'
 import {personality} from './personality.js'
@@ -198,7 +199,7 @@ export function Maintenance({t,skinText,openInstalled}) {
       button(t('skin.cancel'),()=>setRestore(null),{disabled:working})),
     msg && h('p',{role:'status'},msg.failed?t('hub.partial')+' '+msg.failed.join(', '):t(msg)),
     h('h4',null,t('v.diagnostics')),
-    h('div',{className:'dp-note'},t('meta.title')+' 2.9.0 · '+t('prefs.diagnostic',{
+    h('div',{className:'dp-note'},t('meta.title')+' 2.10.0 · '+t('prefs.diagnostic',{
       name:skinText(skin?.name)||snap.settings.skin,version:skin?.version||'—',
       count:skin?.kind==='slime'?'SVG':t('preview.coverage',{n:Object.keys(skin?.poses||{}).length,total:poseKeys.length}),
       state:t('pose.'+activityPose(snap.level||'calm',snap.activity||'idle',snap.running))
@@ -259,19 +260,20 @@ export function Quick({point,close}) {
     window.addEventListener('keydown',dismiss)
     return ()=>{window.removeEventListener('pointerdown',dismiss,true);window.removeEventListener('keydown',dismiss)}
   },[])
-  const width=Math.min(panel?570:235,window.innerWidth-20)
-  const top=Math.max(8,Math.min(point.y,window.innerHeight-(panel?650:350)))
+  const width=Math.min(panel==='moment'?380:panel?570:235,window.innerWidth-20)
+  const top=Math.max(8,Math.min(point.y,window.innerHeight-(panel?650:405)))
   function hide(minutes){store.put({hide:minutes?{until:Date.now()+60000*minutes}:{session:sessionId}});close()}
   return h('div',{ref,role:'dialog','aria-label':t('skin.preferences'),className:'dpet-settings',style:{
     position:'fixed',pointerEvents:'auto',top,
     left:Math.max(8,Math.min(point.x,window.innerWidth-width-10)),width,maxHeight:'calc(100vh - '+(top+8)+'px)',overflow:'auto',
     borderRadius:14,boxShadow:'0 8px 32px #0003',padding:14,gap:9,background:'var(--dsw-alias-bg-layer-1,Canvas)',
     color:'var(--dsw-alias-label-primary,CanvasText)',fontSize:13}},
-    h('div',{className:'dp-head'},h('strong',null,t('skin.label')),button('×',close,{'aria-label':t('v.close')})),
-    panel ? h(services.Panel) : h('div',{className:'dp-detail'},
+    h('div',{className:'dp-head'},panel==='moment'?button('‹ '+t('skin.label'),()=>setPanel(false)):h('strong',null,t('skin.label')),button('×',close,{'aria-label':t('v.close')})),
+    panel==='moment' ? h(Moment,{key:settings.skin,id:settings.skin,t}) : panel ? h(services.Panel) : h('div',{className:'dp-detail'},
       h('select',{value:settings.skin,'aria-label':t('skin.label'),onChange:e=>writeSettings({skin:e.target.value})},
         (list||[]).map(item=>h('option',{key:item.id,value:item.id},typeof item.name?.[services.language()]==='string'?item.name[services.language()]:item.id))),
       h(PetChat,{key:settings.skin,skin:settings.skin,t,close}),
+      button(t('photo.ask'),()=>setPanel('moment'),{'data-action':'moment'}),
       h('div',{className:'dp-head'},button('−',()=>writeSettings({size:clampSize(settings.size-8)})),settings.size+' px',
         button('+',()=>writeSettings({size:clampSize(settings.size+8)}))),
       settings.basicMode || settings.focusMode ?

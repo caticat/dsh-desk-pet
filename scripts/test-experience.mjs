@@ -34,6 +34,14 @@ for(const [id,label] of Object.entries(bundledNames)){
 console.log('Companion order, localized names, original silhouettes and all shared layers passed')
 globalThis.window={}
 globalThis.dshRequire=()=>({})
+const {takeMoment}=await import('../src/client/moment.js')
+for(let hour=0;hour<24;hour++){
+  const now=new Date(2026,0,1,hour,15)
+  const first=takeMoment(null,now,()=>0)
+  assert.equal(first.period,hour<6?3:hour<11?0:hour<17?1:hour<20?2:3)
+  assert.notEqual(takeMoment(first.key,now,()=>0).key,first.key)
+  assert.equal(first.time,now.toTimeString().slice(0,5))
+}
 const { idleChoices }=await import('../src/client/personality.js')
 const { timing,playback,inspectMotion }=await import('../src/client/sequence.js')
 const { companionPatch,backupSections }=await import('../src/client/controls.js')

@@ -513,6 +513,11 @@ treeOff = PetOff.render({})
 check('hovering does not hide when mouse-through is off', styleOf(petOf(treeOff)).opacity === 1, styleOf(petOf(treeOff)).opacity)
 
 console.log('')
+envOff.fire('window','keydown',{key:'Control',ctrlKey:true})
+const peek=styleOf(petOf(PetOff.render({})))
+check('Ctrl temporarily hides and passes through when off',peek.opacity===0 && peek.pointerEvents==='none')
+envOff.fire('window','keyup',{key:'Control'})
+check('releasing Ctrl restores normal interaction',styleOf(petOf(PetOff.render({}))).pointerEvents==='auto')
 console.log('occupancy mapping')
 
 // Reuse the first environment: its plugin and probe are still mounted.
@@ -2909,7 +2914,7 @@ console.log('completion notifications')
             }),
         })
       }
-      return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ skins: [], catalog: [] }) })
+      return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ skins:[{id:'whale',preview:'/dsh-desk-pet/skins/whale/files/idle-calm/body.png'}], catalog: [] }) })
     }
 
     const localSessions = makeSessions()
@@ -2944,12 +2949,13 @@ console.log('completion notifications')
     await new Promise((r) => setTimeout(r, 0))
     check('completion event fires a system notification with session title and cleaned summary',
       createdToasts.length === 1 &&
-      createdToasts[0].title === '桌宠开发会话' &&
+      createdToasts[0].title === 'Deepseek(*) · 桌宠开发会话' &&
       createdToasts[0].opts.body.indexOf('已修复通知并验证通过') >= 0 &&
       createdToasts[0].opts.body.indexOf('console.log') === -1,
       createdToasts[0] ? JSON.stringify({ t: createdToasts[0].title, b: createdToasts[0].opts.body }) : 'none')
 
-    check('foreground chat stays silent while other chats still notify',createdToasts.length===1 && createdToasts[0].title==='桌宠开发会话')
+    check('notification uses a local companion icon',createdToasts[0]?.opts.icon?.endsWith('/skins/whale/files/idle-calm/body.png'))
+    check('foreground chat stays silent while other chats still notify',createdToasts.length===1 && createdToasts[0].title.endsWith('桌宠开发会话'))
     local.document.hidden=true
     local.document.hasFocus=()=>false
     // Clicking the notification jumps to the session and calls /reveal.

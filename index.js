@@ -546,7 +546,7 @@ const jobs = new Map()
 const backupDir = id => path.join(USER_SKINS_DIR,'.backup-'+id)
 function compatible(m) {
   return m.minPluginVersion === undefined || (typeof m.minPluginVersion==='string' &&
-    !!semver.valid(m.minPluginVersion) && semver.lte(m.minPluginVersion,'2.9.0'))
+    !!semver.valid(m.minPluginVersion) && semver.lte(m.minPluginVersion,'2.10.0'))
 }
 async function diskSource(dir,id) {
   if (!(await fsp.lstat(dir)).isDirectory()) throw Error('Invalid skin directory')

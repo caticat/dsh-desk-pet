@@ -1,4 +1,5 @@
 import {Stats} from './stats.js'
+import {SettingsSearch} from './settings-search.js'
 import { PetChat, deletePet, resetPet } from './pet-chat.js'
 import { Manager, Maintenance } from './controls.js'
 import { Submission, Contributions, PersonalExport, categories, selector, link } from './community.js'
@@ -485,6 +486,7 @@ function SkinPicker(props) {
   }
 
   return h('div', { style: STACK },
+    h(SettingsSearch,{t,show,busy:!!snapshot.busy}),
     h('div', { className:'dp-tabs',role:'group','aria-label':t('skin.label') },
       h('button',{type:'button','aria-pressed':inSkins,'data-action':'tab-skins',disabled:!!snapshot.busy,
         onClick:()=>{ if (!inSkins) show(lastSection.current,false) }},glyph('skin'),t('skin.center')),
