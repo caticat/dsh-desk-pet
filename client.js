@@ -1113,6 +1113,11 @@ var deskPet = (() => {
 
   // photo-prompt.js
   var scenes = {
+    shells: "sorting seashells by color on a seaside windowsill",
+    plants: "tending a pot of little sunflowers in a window garden",
+    code: "debugging a tiny program on a laptop, a desk light beside it",
+    bubbles: "chasing iridescent soap bubbles by the window",
+    score: "annotating a piano score in a silent practice room by lamplight",
     morning: "enjoying sunlight by an open window with breakfast",
     book: "reading a favorite book in a tiny library",
     work: "organizing ideas at a desk with a laptop and notebooks",
@@ -2058,7 +2063,7 @@ var deskPet = (() => {
           const result = await bounded(sessions.using(id, { source: "workspaceOperation" }, (ref) => {
             const session = ref?.binding?.session;
             if (!valid() || sessions !== services.sessions || pending.get(skin) !== token || store.get().settings.skin !== skin || boundPet(id) !== skin || !session?.prompt) throw Error("chat.unavailable");
-            return session.prompt([{ type: "text", text: prompt }], "queue");
+            return session.prompt([{ type: "text", text: prompt() }], "queue");
           }));
           if (!result?.ok) throw Error("chat.failed");
         }
@@ -2659,13 +2664,13 @@ var deskPet = (() => {
   function personality(skin) {
     return profiles[profileName(skin)];
   }
-  function idleChoices(skin, profile, standard, animated, routines) {
+  function idleChoices(skin, profile, standard, animated, routines2) {
     const defaults = skin.id === "slime" ? ["stretch", "peek"] : profile.choices;
     return (standard ? defaults : skin.motion?.pastimes || defaults).filter((key3) => {
       if (key3 === "peek" || key3 === "stretch") return animated;
       if (skin.poses?.[key3]?.body) return true;
       if (standard) return false;
-      return skin.poses?.[skin.motion?.bindings?.[key3]]?.body || skin.motion?.pastimes?.includes(key3) && skin.poses?.["idle-calm"]?.body || animated && routines && skin.motion?.reactions?.[key3]?.some((row) => row.loop.some((k) => skin.poses?.[k]?.body));
+      return skin.poses?.[skin.motion?.bindings?.[key3]]?.body || skin.motion?.pastimes?.includes(key3) && skin.poses?.["idle-calm"]?.body || animated && routines2 && skin.motion?.reactions?.[key3]?.some((row) => row.loop.some((k) => skin.poses?.[k]?.body));
     });
   }
   function usePastime(skin, enabled, session, ref, accent2, animated) {
@@ -2673,12 +2678,12 @@ var deskPet = (() => {
     const previous = React.useRef(/* @__PURE__ */ new Map());
     const dayCycle = store.get().settings.dayCycle;
     const profile = personality(skin);
-    const routines = store.get().settings.routines;
+    const routines2 = store.get().settings.routines;
     const standard = store.get().settings.defaultActions?.[skin?.id] === true;
     React.useEffect(() => {
       setActivity(null);
       if (!enabled || !skin || !window.setTimeout) return;
-      const choices = idleChoices(skin, profile, standard, animated, routines);
+      const choices = idleChoices(skin, profile, standard, animated, routines2);
       if (!choices.length) return;
       let start, end, animation;
       function reset() {
@@ -2691,10 +2696,10 @@ var deskPet = (() => {
           if (document.hidden) return;
           const hour = (/* @__PURE__ */ new Date()).getHours();
           const preferred = hour < 6 || hour >= 22 ? "reading" : hour < 11 ? "stretch" : hour < 14 ? "idle-full" : "peek";
-          const recent = previous.current.get(skin.id) || [];
-          const timed = dayCycle && choices.includes(preferred) && !recent.includes(preferred);
-          const key3 = rotateChoice(timed ? [preferred] : choices, recent);
-          previous.current.set(skin.id, recent);
+          const recent2 = previous.current.get(skin.id) || [];
+          const timed = dayCycle && choices.includes(preferred) && !recent2.includes(preferred);
+          const key3 = rotateChoice(timed ? [preferred] : choices, recent2);
+          previous.current.set(skin.id, recent2);
           setActivity({ key: key3, skin, session });
           if (key3 === "stretch" || key3 === "peek") animation = accent2(ref, key3);
           end = window.setTimeout(reset, profile.duration);
@@ -2712,7 +2717,7 @@ var deskPet = (() => {
         window.removeEventListener("keydown", reset);
         window.removeEventListener("pointerdown", reset, true);
       };
-    }, [enabled, skin, session, animated, profile, standard, dayCycle, routines]);
+    }, [enabled, skin, session, animated, profile, standard, dayCycle, routines2]);
     return enabled && activity?.skin === skin && activity?.session === session ? activity.key : null;
   }
   function preset2(skin, event, lang) {
@@ -2733,17 +2738,17 @@ var deskPet = (() => {
   }
   function phrase(skin, event, lang = services.language(), bundle) {
     const { settings, speechScope: speechScope2 } = store.get();
-    const { recent } = conversation(speechScope2);
+    const { recent: recent2 } = conversation(speechScope2);
     const key3 = settings.skin + ":" + lang + ":" + event;
     const hour = (/* @__PURE__ */ new Date()).getHours();
     const slot = hour < 6 || hour >= 22 ? 0 : hour < 11 ? 1 : hour < 14 ? 2 : hour < 18 ? 3 : 4;
     const timed = settings.dayCycle && event === "hello" ? (lang === "zh" ? ["夜深了，早点休息。", "早安！", "午安，记得吃饭。", "下午好！", "晚上好！"] : ["Rest well tonight.", "Good morning!", "Time for lunch!", "Good afternoon!", "Good evening!"])[slot] : "";
-    const history = recent.get(key3) || [];
+    const history = recent2.get(key3) || [];
     const last = history[0];
     const custom = customLines(settings.lines[key3]);
     const lines = custom.length ? custom : bundle?.[lang] ? [bundle[lang]] : timed && timed !== last ? [timed] : [].concat(skin?.speech?.[lang]?.[event] || preset2(skin, event, lang)).filter(Boolean);
     const line = rotateChoice(lines, history);
-    recent.set(key3, history);
+    recent2.set(key3, history);
     return line;
   }
   function Bubble({ text, style }) {
@@ -2931,14 +2936,14 @@ var deskPet = (() => {
       };
     }, [canNap, scope, delay]);
     const stream = inWork && held[0]?.scope === scope ? held[0].pose : desired;
-    const pastime = usePastime(skin, !inactive && idle && !liveCue && !sleeping[0] && level === "calm" && behavior(snapshot.settings, "autonomous") && !prefersReducedMotion(), session, ref, accent, behavior(snapshot.settings, "animations"));
+    const pastime2 = usePastime(skin, !inactive && idle && !liveCue && !sleeping[0] && level === "calm" && behavior(snapshot.settings, "autonomous") && !prefersReducedMotion(), session, ref, accent, behavior(snapshot.settings, "animations"));
     const pose = priorityPose(
       dragging && "grabbed",
       reaction && reaction.sessionId === session && reaction.until > nowMs() && reaction.pose,
       canNap && sleeping[0] && "sleeping",
-      pastime && actions[pastime] ? pastime : stream
+      pastime2 && actions[pastime2] ? pastime2 : stream
     );
-    return { pose, pastime };
+    return { pose, pastime: pastime2 };
   }
 
   // src/client/sessions.js
@@ -3384,7 +3389,7 @@ var deskPet = (() => {
     const inactive = [...new Set(routes.map(([key3]) => key3).filter((key3) => idleActivities.includes(key3) && !activities.includes(key3)))];
     return { allSequences, broken, inactive };
   }
-  function useSequence(skin, pose, snapshot, enabled, pastime) {
+  function useSequence(skin, pose, snapshot, enabled, pastime2) {
     const [frame, setFrame] = React.useState(null);
     const prior = React.useRef(null);
     const last = React.useRef({});
@@ -3393,7 +3398,7 @@ var deskPet = (() => {
     const pat = snapshot.reaction?.pose === pose ? snapshot.reaction : null;
     const selected = localPose(settings, skin, pose);
     const active = !selected && enabled && settings.routines && settings.defaultActions[skin?.id] !== true;
-    const event = idleActivities.includes(pose) ? pastime === pose ? pose : null : pose;
+    const event = idleActivities.includes(pose) ? pastime2 === pose ? pose : null : pose;
     const base = skin?.motion?.sequences?.[pose];
     const options = active && event && !(pat?.repeat && base?.repeat?.length) ? availableReactions(skin, event) : [];
     React.useEffect(() => {
@@ -3402,11 +3407,11 @@ var deskPet = (() => {
       setFrame(null);
       if (!active || !skin || !window.setTimeout) return;
       const slot = skin.id + ":" + pose;
-      const recent = history.current.get(slot) || [];
-      const bundle = rotateChoice(options, recent);
+      const recent2 = history.current.get(slot) || [];
+      const bundle = rotateChoice(options, recent2);
       if (bundle) {
         if (history.current.size >= 64) history.current.delete(history.current.keys().next().value);
-        history.current.set(slot, recent);
+        history.current.set(slot, recent2);
       }
       const seq = bundle || base;
       const ending = old && old.skin === skin && old.sessionId === sessionId && pose.startsWith("idle-") && old.pose !== pose ? playable(skin, old.seq.end) : [];
@@ -3415,7 +3420,7 @@ var deskPet = (() => {
       const historyKey = skin.id + ":" + pose;
       const { intro, loop, pick } = sequenceParts(skin, seq, pat?.repeat, last.current[historyKey]);
       if (pick) last.current[historyKey] = pick;
-      const clock2 = timing(pose, seq, skin.motion, pastime === pose ? personality(skin).duration : null, { intro, loop });
+      const clock2 = timing(pose, seq, skin.motion, pastime2 === pose ? personality(skin).duration : null, { intro, loop });
       let timer, i = 0;
       function step() {
         let key3, ms = clock2.ms;
@@ -3640,6 +3645,148 @@ var deskPet = (() => {
     if (json.length > 65536) throw Error("maker.manifestSize");
     entries.unshift(["manifest.json", json]);
     return zip(entries);
+  }
+
+  // src/client/photo-activities.js
+  var favorites = {
+    playful: ["snack", "clouds", "bubbles", "sketch"],
+    focused: ["book", "work", "code", "sketch"],
+    quiet: ["tea", "book", "plants", "music"]
+  };
+  var routines = /* @__PURE__ */ new Map([
+    ["deepseek", ["shells clouds", "shells sketch", "shells stars", "stars shells"]],
+    ["whale", ["plants tea", "plants snack", "tea plants", "tea book"]],
+    ["whale-hoodie", ["work code", "code work", "code sketch", "dream book"]],
+    ["slime", ["bubbles morning", "bubbles plants", "bubbles clouds", "stars bubbles"]],
+    ["sakiko", ["music book", "music tea", "music dream", "score tea"]]
+  ]);
+  var pastime = /* @__PURE__ */ new Map([["working-calm", "work"], ["reading", "book"], ["idle-full", "tea"], ["sleeping", "rest"], ["executing", "code"]]);
+  var topics = [
+    ["music", /钢琴|音乐|弹琴|听歌|旋律|\b(piano|music|song)\b/i],
+    ["book", /看书|读书|小说|阅读|\b(books?|novel|reading)\b/i],
+    ["tea", /咖啡|喝茶|下午茶|\b(tea|coffee)\b/i],
+    ["snack", /蛋糕|点心|甜品|烘焙|\b(cake|pastry|baking)\b/i],
+    ["sketch", /绘画|画画|素描|\b(sketch|painting|drawing)\b/i],
+    ["plants", /园艺|种花|浇花|花店|植物|\b(gardening|plants?|flowers?)\b/i],
+    ["shells", /海洋|贝壳|海边|\b(ocean|beach|seashells?)\b/i],
+    ["stars", /天文|观星|星空|\b(astronomy|stargazing)\b/i],
+    ["rest", /午睡|睡觉|晚安|\b(nap|sleep)\b/i],
+    ["code", /程序员|编程|代码|开发者|\b(coding|programmer|developer)\b/i],
+    ["work", /工作|\bwork\b/i]
+  ];
+  function interests(text) {
+    return topics.filter(([, pattern]) => pattern.test(text)).map(([key3]) => key3);
+  }
+  function takeMoment(previous, date = /* @__PURE__ */ new Date(), random = Math.random, profile = "playful", topic, id, role = "", pastimes = []) {
+    const hour = date.getHours();
+    const period = hour < 6 ? 3 : hour < 11 ? 0 : hour < 17 ? 1 : hour < 20 ? 2 : 3;
+    const late = hour < 6 || hour >= 22;
+    const recent2 = Array.isArray(previous) ? previous : [previous];
+    const fit = (key4) => {
+      if (key4 === "music" && late) return "score";
+      if (key4 === "stars" && period < 2) return "book";
+      if (period === 3 && ["clouds", "work", "snack", "plants"].includes(key4)) return null;
+      if (late && ["code", "bubbles", "tea"].includes(key4)) return null;
+      return key4;
+    };
+    const eligible = (keys) => keys.map(fit).filter((k) => k && !recent2.includes(k));
+    const routine = eligible(routines.get(id)?.[period].split(" ") || []);
+    const hobbies = eligible(interests(role));
+    const personal = eligible(pastimes.map((p) => pastime.get(p)));
+    const general = eligible([["morning", "book", "clouds"], ["work", "book", "clouds", "rest"], ["clouds", "book", "dream"], ["rest", "stars", "dream"]][period]);
+    const style = eligible(favorites[profile] || favorites.playful);
+    const hint = eligible([topic])[0];
+    const related = !!hint && random() < 0.7;
+    const pool = [...hobbies, ...hobbies, ...routine, ...routine, ...personal, ...general, ...style, ...routine.slice().reverse()];
+    const key3 = related ? hint : pool[Math.floor(random() * pool.length)] || "dream";
+    return { key: key3, period, time: date.toTimeString().slice(0, 5), related };
+  }
+
+  // src/client/photo-props.js
+  function drawActivity(ctx, key3, oval) {
+    const rect = (x, y, w, h2, r, color) => {
+      ctx.beginPath();
+      ctx.roundRect(x, y, w, h2, r);
+      ctx.fillStyle = color;
+      ctx.fill();
+    };
+    const shadow = () => oval(68, 474, 53, 8, "#58374138");
+    ctx.save();
+    if (key3 === "shells") {
+      shadow();
+      for (const [x, y, r, c] of [[48, 448, 34, "#fff0c8"], [89, 457, 25, "#ffad97"]]) {
+        ctx.save();
+        ctx.translate(x, y);
+        for (let i = -3; i <= 3; i++) {
+          ctx.rotate(i * 0.28);
+          oval(0, -r * 0.24, r * 0.24, r * 0.72, i % 2 ? c : "#ffd6bc");
+          ctx.rotate(-i * 0.28);
+        }
+        rect(-r * 0.38, r * 0.24, r * 0.76, 9, 4, c);
+        ctx.restore();
+      }
+    } else if (key3 === "plants") {
+      shadow();
+      for (const [x, y] of [[48, 378], [82, 348]]) {
+        rect(x - 3, y, 6, 440 - y, 2, "#397858");
+        oval(x - 9, y + 37, 14, 7, "#629e67");
+        for (let i = 0; i < 8; i++) oval(x + Math.sin(i * Math.PI / 4) * 18, y + Math.cos(i * Math.PI / 4) * 18, 10, 10, "#ffc24f");
+        oval(x, y, 13, 13, "#8b5031");
+      }
+      rect(30, 421, 72, 52, 12, "#c26a50");
+      rect(24, 416, 84, 16, 6, "#f49969");
+    } else if (key3 === "bubbles") {
+      for (const [x, y, r] of [[65, 357, 38], [109, 280, 19], [46, 234, 14], [648, 185, 35], [603, 122, 12]]) {
+        const gleam = ctx.createLinearGradient(x - r, y - r, x + r, y + r);
+        gleam.addColorStop(0, "#ffffffe0");
+        gleam.addColorStop(0.55, "#97faff42");
+        gleam.addColorStop(1, "#ff93e5ee");
+        oval(x, y, r, r, gleam);
+        ctx.strokeStyle = "#ffffffcc";
+        ctx.lineWidth = 2;
+        ctx.stroke();
+        oval(x - r * 0.34, y - r * 0.45, r * 0.23, r * 0.14, "white");
+      }
+    } else if (key3 === "music" || key3 === "score") {
+      shadow();
+      rect(63, 383, 7, 89, 3, "#533b51");
+      rect(15, 354, 103, 77, 5, "#584555");
+      rect(20, 359, 93, 65, 3, "#fff4d7");
+      for (let i = 0; i < 5; i++) rect(27, 377 + i * 7, 79, 1, 0, "#877265");
+      for (const [x, y] of [[36, 400], [57, 392], [82, 396], [98, 386]]) {
+        oval(x, y, 5, 4, "#443951");
+        rect(x + 3, y - 21, 2, 21, 1, "#443951");
+      }
+    } else if (key3 === "code" || key3 === "work") {
+      shadow();
+      rect(16, 392, 104, 74, 7, "#323853");
+      rect(22, 398, 92, 62, 4, "#1b2843");
+      for (let i = 0; i < 5; i++) rect(30 + i % 2 * 10, 407 + i * 10, 25 + i * 8, 4, 2, i % 2 ? "#86e3b6" : "#ffc478");
+      rect(10, 464, 116, 8, 4, "#d6e1ee");
+    } else if (key3 === "tea" || key3 === "snack" || key3 === "morning") {
+      shadow();
+      oval(64, 465, 53, 10, "#fff3d9");
+      if (key3 === "snack") {
+        rect(30, 424, 68, 39, 6, "#fff3cd");
+        rect(30, 440, 68, 6, 2, "#ef8977");
+        rect(28, 417, 72, 11, 5, "#fffaf0");
+        oval(66, 410, 11, 10, "#d95658");
+      } else {
+        oval(97, 433, 19, 17, "#fff4d8");
+        oval(97, 433, 11, 10, "#c99067");
+        rect(23, 409, 67, 52, 17, "#fff4d8");
+        oval(56, 411, 33, 8, "#fbebcc");
+        oval(56, 411, 27, 5, "#ab6336");
+      }
+    } else if (key3 === "sketch" || key3 === "book") {
+      shadow();
+      for (let i = 0; i < 3; i++) {
+        const x = 18 + i * 4, y = 454 - i * 17;
+        rect(x, y, 91, 18, 5, ["#567aa1", "#ad6752", "#55a496"][i]);
+        rect(x + 10, y + 4, 81, 10, 2, "#fff7e1");
+      }
+    }
+    ctx.restore();
   }
 
   // src/client/artwork.js
@@ -4106,6 +4253,11 @@ var deskPet = (() => {
 
   // src/client/moment.js
   var moments = {
+    shells: ["thinking", "在给海边捡来的贝壳排队。", "Sorting seashells from the beach."],
+    plants: ["idle-calm", "在照料窗台上的小花。", "Tending flowers on the windowsill."],
+    code: ["executing", "在调试一个小程序。", "Debugging a little program."],
+    bubbles: ["idle-calm", "在追一串彩色泡泡。", "Chasing rainbow bubbles."],
+    score: ["reading", "在灯下悄悄标记明天要练的乐谱。", "Marking tomorrow’s piano score by lamplight."],
     music: ["working-calm", "在练习喜欢的旋律。", "Practicing a favorite melody."],
     tea: ["idle-full", "刚好到了喝茶的时间。", "Taking a tea break."],
     sketch: ["thinking", "正在构思一幅小画。", "Planning a little drawing."],
@@ -4118,15 +4270,6 @@ var deskPet = (() => {
     stars: ["idle-calm", "在窗边数星星。", "Counting stars by the window."],
     dream: ["thinking", "想一想明天要做的事。", "Thinking about tomorrow."]
   };
-  var topics = [
-    ["music", /钢琴|音乐|弹琴|听歌|\b(piano|music|song)\b/i],
-    ["book", /看书|读书|小说|阅读|\b(book|novel|reading)\b/i],
-    ["tea", /咖啡|喝茶|下午茶|\b(tea|coffee)\b/i],
-    ["snack", /蛋糕|点心|甜品|\b(cake|pastry)\b/i],
-    ["sketch", /绘画|画画|素描|\b(sketch|painting)\b/i],
-    ["rest", /午睡|睡觉|晚安|\b(nap|sleep)\b/i],
-    ["work", /工作|编程|写代码|\b(coding|work)\b/i]
-  ];
   function recentTopic(entries) {
     let seen = 0;
     for (let i = (entries?.length || 0) - 1; i >= 0 && seen < 6 && i >= entries.length - 60; i--) {
@@ -4134,36 +4277,40 @@ var deskPet = (() => {
       if (!["user/message", "assistant/message"].includes(ev?.type)) continue;
       seen++;
       const text = replyText(ev.data?.message?.content || ev.data?.content).slice(0, 1200);
-      const match = topics.find(([, pattern]) => pattern.test(text));
-      if (match) return match[0];
+      const [match] = interests(text);
+      if (match) return match;
     }
   }
-  function newScene(id, previous) {
+  var recent = /* @__PURE__ */ new Map();
+  function remember(id, key3) {
+    recent.set(id, [key3, ...(recent.get(id) || []).filter((k) => k !== key3)].slice(0, 2));
+  }
+  function newScene(id, previous, native = false) {
     const prefs = photoSettings(id);
     if (prefs.mode === "auto") prefs.mode = "local";
     const sessionId = companionSession(id);
-    const profile = profileName(skinMeta(id));
+    const meta = skinMeta(id);
+    const profile = profileName(meta);
     let topic;
-    if (prefs.context && sessionId) {
+    if ((native || prefs.context) && sessionId) {
       try {
         topic = recentTopic(sessionEvents(sessionId)?.getSnapshot()?.entries);
       } catch {
       }
     }
-    const moment = takeMoment(previous, /* @__PURE__ */ new Date(), Math.random, profile, topic, id);
+    const last = recent.get(id) || [];
+    const history = previous && !last.includes(previous) ? [previous, ...last].slice(0, 2) : last;
+    const role = readRole(id, services.t).prompt;
+    const moment = takeMoment(history, /* @__PURE__ */ new Date(), Math.random, profile, topic, id, role, meta?.motion?.pastimes);
     return { ...moment, profile, prefs, sessionId, origin: store.get().speechScope, lang: services.language() };
   }
-  function takeMoment(previous, date = /* @__PURE__ */ new Date(), random = Math.random, profile = "playful", topic, id) {
-    const hour = date.getHours();
-    const period = hour < 6 ? 3 : hour < 11 ? 0 : hour < 17 ? 1 : hour < 20 ? 2 : 3;
-    const pool = [["morning", "book", "clouds"], ["work", "book", "clouds", "rest"], ["clouds", "book", "dream"], ["rest", "stars", "dream"]][period].filter((key3) => key3 !== previous);
-    const favorites = { playful: ["snack", "clouds", "sketch"], focused: ["book", "work", "sketch"], quiet: ["tea", "book", "music"] };
-    const choices = [...favorites[profile] || favorites.playful];
-    if (id === "sakiko") choices.push("music", "music");
-    const eligible = (key3) => key3 !== previous && !(period === 3 && ["work", "clouds", "snack"].includes(key3));
-    const weighted = [...pool, ...choices.filter(eligible)];
-    const related = topic && eligible(topic) && random() < 0.7;
-    return { key: related ? topic : weighted[Math.floor(random() * weighted.length)], period, time: date.toTimeString().slice(0, 5), related: !!related };
+  function chatPhotoPrompt(id, t) {
+    const scene = newScene(id, null, true);
+    remember(id, scene.key);
+    const activity = moments[scene.key][scene.lang === "zh" ? 1 : 2];
+    const light = t("photo.light" + scene.period);
+    const detail = t("photo.detail" + Math.floor(Math.random() * 3));
+    return t(Math.random() < 0.5 ? "photo.request" : "photo.candid", { time: scene.time, activity, light, detail, mood: t("profile." + scene.profile) });
   }
   async function renderPhoto(id, moment, caption, svg) {
     const canvas = document.createElement("canvas");
@@ -4234,6 +4381,7 @@ var deskPet = (() => {
         ctx.drawImage(img, 0, 0, img.width / frames, img.height, 130, 65, 460, 460);
       });
     }
+    drawActivity(ctx, key3 === "code" && skinMeta(id)?.builtin ? "tea" : key3, oval);
     let reference;
     if (moment.prefs.mode !== "local") {
       const crop = document.createElement("canvas");
@@ -4302,6 +4450,7 @@ var deskPet = (() => {
       renderPhoto(id, scene, line, ref.current?.querySelector("svg")).then(async ({ url: url2, reference }) => {
         if (!active || sent.current === scene) return;
         sent.current = scene;
+        remember(id, scene.key);
         const photo = { scene, url: url2, line, origin, name };
         if (reference) {
           setResult({ ...photo, generating: true });
@@ -4702,8 +4851,7 @@ var deskPet = (() => {
       setAsking(true);
       const valid = () => request.current === ticket && store.get().settings.skin === id;
       try {
-        const time = (/* @__PURE__ */ new Date()).toTimeString().slice(0, 5);
-        await openMomentChat(id, store.get().speechScope, valid, t("photo.request", { time }));
+        await openMomentChat(id, store.get().speechScope, valid, () => chatPhotoPrompt(id, t));
         if (valid()) close();
       } catch {
         if (valid()) setPanel({ photoFor: id, fallback: true });
@@ -4764,9 +4912,9 @@ var deskPet = (() => {
         ),
         h(PetChat, { key: settings.skin, skin: settings.skin, t, close }),
         button(
-          asking ? t("photo.sending") : t(mode === "auto" ? "photo.chatAsk" : "photo.ask") + (mode === "local" ? "" : " · " + t("photo.paid")),
+          asking ? t("photo.sending") : t(mode === "local" ? "photo.ask" : "photo.paidAsk"),
           askPhoto,
-          { "data-action": "moment", disabled: asking }
+          { "data-action": "moment", disabled: asking, title: t(mode === "auto" ? "photo.chatHint" : mode === "custom" ? "photo.cost" : "photo.local") }
         ),
         h(
           "div",
@@ -5833,13 +5981,13 @@ var deskPet = (() => {
       var samples = drag.samples || [];
       if (samples.length < 2) return { vx: 0, vy: 0 };
       var release = nowMs();
-      var recent = [];
+      var recent2 = [];
       for (var i = 0; i < samples.length; i++) {
-        if (release - samples[i].t <= PHYSICS.throwWindowMs) recent.push(samples[i]);
+        if (release - samples[i].t <= PHYSICS.throwWindowMs) recent2.push(samples[i]);
       }
-      if (recent.length < 2) return { vx: 0, vy: 0 };
-      var first = recent[0];
-      var last = recent[recent.length - 1];
+      if (recent2.length < 2) return { vx: 0, vy: 0 };
+      var first = recent2[0];
+      var last = recent2[recent2.length - 1];
       var span = (last.t - first.t) / 1e3;
       if (!(span > 8e-3)) return { vx: 0, vy: 0 };
       return {
@@ -5899,9 +6047,9 @@ var deskPet = (() => {
     const carrying = dragging && dragRef.current.moved;
     const state = usePetPose(snapshot, carrying || !!flight, petRef, inactive);
     const pose = flight ? flight.pose : state.pose;
-    const pastime = state.pastime;
+    const pastime2 = state.pastime;
     useCompanionTime(skin, !!snapshot.settings.companionStats && !!position && !hidden && !inactive && !superseded());
-    const { frame, bundle, pending: pending2 } = useSequence(skinMeta(skin), pose, snapshot, animated && !inactive && !prefersReducedMotion(), pastime);
+    const { frame, bundle, pending: pending2 } = useSequence(skinMeta(skin), pose, snapshot, animated && !inactive && !prefersReducedMotion(), pastime2);
     const previousPose = React.useRef(null);
     React.useEffect(() => {
       const old = previousPose.current;
@@ -5954,7 +6102,7 @@ var deskPet = (() => {
           "data-pet-motion": snapshot.settings.motionStyle,
           "data-pet-fx-enabled": String(snapshot.settings.decorations && animated),
           "data-pet-animated": animated ? "true" : "false",
-          "data-pet-attentive": attentive && !pastime && !flight && !dragging && pose === "idle-calm" ? "true" : "false",
+          "data-pet-attentive": attentive && !pastime2 && !flight && !dragging && pose === "idle-calm" ? "true" : "false",
           "data-pet-hidden": hidden ? "true" : "false",
           "aria-hidden": "true",
           style: {
@@ -6022,8 +6170,8 @@ var deskPet = (() => {
           sample: snapshot.speechTest,
           bundle,
           pending: pending2,
-          event: pastime || (["celebrating", "error", "petted", "waiting"].includes(pose) ? pose : null),
-          idle: !!pastime,
+          event: pastime2 || (["celebrating", "error", "petted", "waiting"].includes(pose) ? pose : null),
+          idle: !!pastime2,
           token: snapshot.reaction,
           dragging,
           running: snapshot.running,
@@ -7536,10 +7684,10 @@ var deskPet = (() => {
     const selected = localPose(settings, skin, pose);
     const sequence = !standard && !selected && settings.routines && skin?.motion?.sequences?.[pose];
     const groups2 = !standard && !selected && settings.routines ? availableReactions(skin, pose) : [];
-    const recent = React.useRef({});
+    const recent2 = React.useRef({});
     function pickReaction(event, list) {
       var _a;
-      return rotateChoice(list, (_a = recent.current)[event] ?? (_a[event] = []));
+      return rotateChoice(list, (_a = recent2.current)[event] ?? (_a[event] = []));
     }
     const animated = behavior(settings, "animations") && !prefersReducedMotion();
     const [timeline, setTimeline] = React.useState([]);
@@ -8152,7 +8300,7 @@ var deskPet = (() => {
     const [query, setQuery] = React.useState("");
     const [filter, setFilter] = React.useState("all");
     const settings = useSnapshot().settings;
-    const favorites = settings.favorites;
+    const favorites2 = settings.favorites;
     const [category, setCategory] = React.useState("category");
     const [author, setAuthor] = React.useState("");
     const [roll, setRoll] = React.useState(false);
@@ -8173,7 +8321,7 @@ var deskPet = (() => {
       if (author && item.github !== author) return false;
       if (filter === "updates" && !(item.update && byId.has(item.id))) return false;
       if (filter === "available" && byId.has(item.id)) return false;
-      if (filter === "favorites" && !favorites.includes(item.id)) return false;
+      if (filter === "favorites" && !favorites2.includes(item.id)) return false;
       if (category !== "category" && category !== item.category) return false;
       if (tag && !item.tags?.includes(tag)) return false;
       const names = [item.id, item.author, item.github, ...item.tags || [], skinText(item.name), item.name?.zh, item.name?.en];
@@ -8474,7 +8622,7 @@ var deskPet = (() => {
       const id = item.id;
       const existing = byId.get(id);
       const updating = existing && item.update;
-      const favorite = favorites.includes(id);
+      const favorite = favorites2.includes(id);
       const expanded = sheet === id;
       const version = item.version && (updating && existing.version && !item.repair ? "v" + existing.version + " → v" + item.version : "v" + item.version);
       const canReinstall = existing?.fromStore && !updating && !item.incompatible && item.version === existing.version;
@@ -8510,7 +8658,7 @@ var deskPet = (() => {
           "data-action": "favorite",
           "aria-label": t("skin.favorite") + " · " + skinText(item.name),
           "aria-pressed": favorite,
-          onClick: () => writeSettings({ favorites: favorite ? favorites.filter((key3) => key3 !== id) : [...favorites, id] })
+          onClick: () => writeSettings({ favorites: favorite ? favorites2.filter((key3) => key3 !== id) : [...favorites2, id] })
         }, favorite ? "★" : "☆"),
         h(
           "div",
@@ -9697,10 +9845,17 @@ var deskPet = (() => {
     "photo.failed": "Could not display in chat.",
     "photo.retry": "Retry",
     "photo.chatHint": "Right-click to send a visible request in this companion’s chat. Uses its model, history and available tools. Charges may apply. No separate API needed.",
-    "photo.chatAsk": "Ask for a photo in chat",
     "photo.chatFailed": "Delivery unconfirmed. Check the chat. Showing a local preview without resending.",
-    "photo.request": "It is {time}. What are you up to? Use an image tool to create a small snapshot of yourself in character. Embed the image in this reply, not just a description or file path. If image generation is unavailable, say so.",
-    "photo.paid": "May incur charges",
+    "photo.candid": "Show me what you’re doing at {time}. Draw on our conversation and your {mood} side. Imagine “{activity}” in {light}. {detail} Keep your usual appearance. Use an image tool and post a small picture inline, or tell me if unavailable.",
+    "photo.request": "It’s {time}. What are you up to? Draw a small candid snapshot of yourself in character. Consider this idea and adapt it to our recent conversation and your interests: “{activity}” Keep the mood {mood}, with {light}. {detail} Use an image tool and embed the result in this reply. If unavailable, say so.",
+    "photo.light0": "soft morning light",
+    "photo.light1": "daylight",
+    "photo.light2": "sunset colors",
+    "photo.light3": "warm lamplight",
+    "photo.detail0": "Include a favorite object.",
+    "photo.detail1": "Show the room from the side.",
+    "photo.detail2": "Catch a little moment of motion.",
+    "photo.paidAsk": "Photo (may cost extra)",
     "photo.mode": "Snapshot generation",
     "photo.local": "Local · Free",
     "photo.auto": "Auto · Ask in chat",
@@ -10388,10 +10543,17 @@ var deskPet = (() => {
     "photo.failed": "暂时无法在对话中显示。",
     "photo.retry": "重试",
     "photo.chatHint": "右键点击后，在本伙伴的专属对话中发送一条可见请求。使用该会话的模型、上下文和可用工具，可能收费。无需另填 API。",
-    "photo.chatAsk": "你在做什么？发到对话",
     "photo.chatFailed": "未确认发送成功，请检查专属对话。仅显示本地预览，不自动重发。",
-    "photo.request": "现在是 {time}，你在做什么？请按你的人设用生图工具画一张此刻的生活照，小图即可。请在这条回复里直接贴出生成的图片，不要只给描述或文件路径。如果不能生图，请直说。",
-    "photo.paid": "可能收费",
+    "photo.candid": "给我看看你 {time} 在做什么吧。顺着我们之前聊过的话题，想象你{mood}的一面，比如「{activity}」保留你原本的样子，用{light}，{detail}调用生图工具，直接贴出一张小尺寸生活照就好。做不到请告诉我。",
+    "photo.request": "现在是 {time}，你在做什么？结合你的人设和我们最近聊过的事，画一张自己的生活照。比如「{activity}」用{light}，拍出你{mood}的一面。{detail}请用生图工具，直接贴出小图，不能生图就直说。",
+    "photo.light0": "清晨的柔光",
+    "photo.light1": "窗边的自然光",
+    "photo.light2": "落日的暖光",
+    "photo.light3": "夜里的微光",
+    "photo.detail0": "带上你喜欢的小物件。",
+    "photo.detail1": "从侧面拍下周围的一角。",
+    "photo.detail2": "抓拍一个自然的小动作。",
+    "photo.paidAsk": "你在做什么？（可能收费）",
     "photo.mode": "生活照生成方式",
     "photo.local": "本地生成 · 免费",
     "photo.auto": "智能生成 · 在专属对话中发送",

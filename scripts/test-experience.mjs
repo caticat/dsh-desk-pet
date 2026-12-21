@@ -36,7 +36,7 @@ globalThis.window={}
 globalThis.dshRequire=()=>({})
 const {publishMoment}=await import('../src/client/moment-dock.js')
 assert.equal(await publishMoment('chat-a',{skin:'whale',url:'data:image/png;base64,AA=='}),false)
-const {takeMoment}=await import('../src/client/moment.js')
+const {takeMoment}=await import('../src/client/photo-activities.js')
 for(let hour=0;hour<24;hour++){
   const now=new Date(2026,0,1,hour,15)
   const first=takeMoment(null,now,()=>0)
@@ -119,6 +119,22 @@ assert.notEqual(takeMoment('music',noon,()=>0,'quiet','music').key,'music')
 assert.equal(takeMoment(null,noon,()=>0.999,'quiet',null,'sakiko').key,'music')
 assert.equal(takeMoment(null,noon,()=>0.999,'focused').key,'sketch')
 
+const ids=['deepseek','whale','whale-hoodie','slime','sakiko']
+assert.deepEqual(ids.map(id=>takeMoment(null,noon,()=>0,'quiet',null,id).key),['shells','plants','code','bubbles','music'])
+assert.equal(takeMoment(null,noon,()=>0,'quiet',null,'custom','喜欢园艺').key,'plants')
+assert.equal(takeMoment(null,new Date(2026,0,1,23),()=>0,'quiet','music','sakiko').key,'score')
+for(const id of [...ids,'custom']){
+  for(let hour=0;hour<24;hour++){
+    const last=[]
+    for(let i=0;i<12;i++){
+      const {key}=takeMoment(last,new Date(2026,0,1,hour),()=>i/12,'playful','music',id)
+      assert.ok(!last.includes(key),id+' repeated '+key)
+      if(hour<6||hour>=22)assert.ok(!['code','music','clouds','work','snack','plants','bubbles'].includes(key))
+      last.unshift(key)
+      last.splice(2)
+    }
+  }
+}
 const {imageService,generatePhoto}=await import('../pet-photos.js')
 const cfg={DSH_PET_IMAGE_API_KEY:'test-key',DSH_PET_IMAGE_MODELS:'draw-v1,draw-v2'}
 const service=imageService(cfg)

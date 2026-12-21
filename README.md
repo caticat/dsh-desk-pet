@@ -24,6 +24,8 @@
 
 **指定模型**优先列出已配置的 DSH Image Gen 图生图模型。也可点「配置生图 API」，选择有明确 HTTPS 地址和凭据引用的 DSH 服务，或填独立 Base URL、API Key 和生图模型 ID，多个用英文逗号分隔。确认服务支持 [OpenAI 兼容图片编辑](https://developers.openai.com/api/docs/guides/image-generation) 的 multipart 单图输入和 PNG 的 `data[0].b64_json` 响应。Base URL 如 `https://api.openai.com/v1`，插件追加 `/images/edits`。配置由本机伙伴共用，密钥保存在 DSH 凭据库，移除后恢复环境变量配置。旧配置仍支持 `DSH_PET_IMAGE_API_KEY`、`DSH_PET_IMAGE_MODELS` 和可选的 `DSH_PET_IMAGE_BASE_URL`。
 
+各伙伴根据本地时段、空闲性格、已保存人设中的兴趣和伙伴动作偏好选择活动。同一窗口内，每位伙伴避开自己最近两次活动。小祥深夜会看乐谱，花饰款会照料向日葵。智能模式还会变化取景、光线和动作细节。
+
 本地和指定模型模式可开启「参考近期对话」，只在本机匹配专属会话已加载的最近 6 条消息中的活动。指定模型接收无标题参考图和固定场景描述，不接收聊天原文。智能生成直接使用原生对话，其上下文和工具按 DSH 设置处理。两种 AI 模式均可能计费，不自动重试。请仅在可信主机配置，其他有权限的客户端也可能使用此额度。
 
 ## 2.9.0 · 试动作、管理草稿与迁移

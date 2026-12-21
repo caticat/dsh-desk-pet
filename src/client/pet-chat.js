@@ -170,7 +170,7 @@ function preset(skin,t) {
   return {name,address:'',prompt:t('role.'+(known || profile))}
 }
 
-function readRole(skin,t) {
+export function readRole(skin,t) {
   try {
     const saved = JSON.parse(window.localStorage.getItem(roleKey(skin)))
     if (saved && ['name','address','prompt'].every(k=>typeof saved[k]==='string')) return {...saved,name:displayName(skin,saved.name)}
@@ -381,7 +381,7 @@ export function openMomentChat(skin,origin,valid,prompt){
           const session=ref?.binding?.session
           if(!valid() || sessions!==services.sessions || pending.get(skin)!==token ||
             store.get().settings.skin!==skin || boundPet(id)!==skin || !session?.prompt)throw Error('chat.unavailable')
-          return session.prompt([{type:'text',text:prompt}],'queue')
+          return session.prompt([{type:'text',text:prompt()}],'queue')
         }))
         if(!result?.ok)throw Error('chat.failed')
       }

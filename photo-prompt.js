@@ -1,4 +1,9 @@
 const scenes={
+  shells:'sorting seashells by color on a seaside windowsill',
+  plants:'tending a pot of little sunflowers in a window garden',
+  code:'debugging a tiny program on a laptop, a desk light beside it',
+  bubbles:'chasing iridescent soap bubbles by the window',
+  score:'annotating a piano score in a silent practice room by lamplight',
   morning:'enjoying sunlight by an open window with breakfast',
   book:'reading a favorite book in a tiny library',
   work:'organizing ideas at a desk with a laptop and notebooks',

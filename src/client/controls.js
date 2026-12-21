@@ -2,7 +2,7 @@ import { validNewSkinId } from '../../skin-pack.js'
 import { notificationAccess } from './notifications.js'
 import { activityPose } from './policy.js'
 import {photoSettings} from './photo-settings.js'
-import { Moment } from './moment.js'
+import { Moment,chatPhotoPrompt } from './moment.js'
 import { openMomentChat, PetChat, checkCompanion, exportPrivate, importPrivate } from './pet-chat.js'
 import {inspectMotion} from './sequence.js'
 import {personality} from './personality.js'
@@ -268,8 +268,7 @@ export function Quick({point,close}) {
     setAsking(true)
     const valid=()=>request.current===ticket && store.get().settings.skin===id
     try{
-      const time=new Date().toTimeString().slice(0,5)
-      await openMomentChat(id,store.get().speechScope,valid,t('photo.request',{time}))
+      await openMomentChat(id,store.get().speechScope,valid,()=>chatPhotoPrompt(id,t))
       if(valid())close()
     }catch{
       if(valid())setPanel({photoFor:id,fallback:true})
@@ -300,8 +299,8 @@ export function Quick({point,close}) {
       h('select',{value:settings.skin,'aria-label':t('skin.label'),onChange:e=>writeSettings({skin:e.target.value})},
         (list||[]).map(item=>h('option',{key:item.id,value:item.id},typeof item.name?.[services.language()]==='string'?item.name[services.language()]:item.id))),
       h(PetChat,{key:settings.skin,skin:settings.skin,t,close}),
-      button(asking?t('photo.sending'):t(mode==='auto'?'photo.chatAsk':'photo.ask')+(mode==='local'?'':' · '+t('photo.paid')),
-        askPhoto,{'data-action':'moment',disabled:asking}),
+      button(asking?t('photo.sending'):t(mode==='local'?'photo.ask':'photo.paidAsk'),
+        askPhoto,{'data-action':'moment',disabled:asking,title:t(mode==='auto'?'photo.chatHint':mode==='custom'?'photo.cost':'photo.local')}),
       h('div',{className:'dp-head'},button('−',()=>writeSettings({size:clampSize(settings.size-8)})),settings.size+' px',
         button('+',()=>writeSettings({size:clampSize(settings.size+8)}))),
       settings.basicMode || settings.focusMode ?

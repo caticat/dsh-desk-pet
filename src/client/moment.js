@@ -1,3 +1,5 @@
+import {interests,takeMoment} from './photo-activities.js'
+import {drawActivity} from './photo-props.js'
 import {profileName} from './personality.js'
 import {sessionEvents} from './sessions.js'
 import {studioPhoto} from './photo-studio.js'
@@ -5,12 +7,17 @@ import {photoSettings} from './photo-settings.js'
 import {spriteLayers,replyText} from '../../actions.js'
 import {React,h,services} from './runtime.js'
 import {routeBase,skinMeta,layersOf} from './skins.js'
-import {companionName,openMomentChat,companionSession} from './pet-chat.js'
+import {readRole,companionName,openMomentChat,companionSession} from './pet-chat.js'
 import {publishMoment} from './moment-dock.js'
 import {store} from './state.js'
 import {PetArt} from './artwork.js'
 
 const moments={
+  shells:['thinking','在给海边捡来的贝壳排队。','Sorting seashells from the beach.'],
+  plants:['idle-calm','在照料窗台上的小花。','Tending flowers on the windowsill.'],
+  code:['executing','在调试一个小程序。','Debugging a little program.'],
+  bubbles:['idle-calm','在追一串彩色泡泡。','Chasing rainbow bubbles.'],
+  score:['reading','在灯下悄悄标记明天要练的乐谱。','Marking tomorrow’s piano score by lamplight.'],
   music:['working-calm','在练习喜欢的旋律。','Practicing a favorite melody.'],
   tea:['idle-full','刚好到了喝茶的时间。','Taking a tea break.'],
   sketch:['thinking','正在构思一幅小画。','Planning a little drawing.'],
@@ -25,15 +32,6 @@ const moments={
 }
 // Map a few recent messages to fixed tokens. Never interpolate raw conversation
 // text, the user's role prompt or a downloaded companion's text into an API call.
-const topics=[
-  ['music',/钢琴|音乐|弹琴|听歌|\b(piano|music|song)\b/i],
-  ['book',/看书|读书|小说|阅读|\b(book|novel|reading)\b/i],
-  ['tea',/咖啡|喝茶|下午茶|\b(tea|coffee)\b/i],
-  ['snack',/蛋糕|点心|甜品|\b(cake|pastry)\b/i],
-  ['sketch',/绘画|画画|素描|\b(sketch|painting)\b/i],
-  ['rest',/午睡|睡觉|晚安|\b(nap|sleep)\b/i],
-  ['work',/工作|编程|写代码|\b(coding|work)\b/i]
-]
 export function recentTopic(entries){
   let seen=0
   for(let i=(entries?.length||0)-1;i>=0 && seen<6 && i>=entries.length-60;i--){
@@ -41,35 +39,40 @@ export function recentTopic(entries){
     if(!['user/message','assistant/message'].includes(ev?.type))continue
     seen++
     const text=replyText(ev.data?.message?.content||ev.data?.content).slice(0,1200)
-    const match=topics.find(([,pattern])=>pattern.test(text))
-    if(match)return match[0]
+    const [match]=interests(text)
+    if(match)return match
   }
 }
 
-function newScene(id,previous){
+const recent=new Map()
+function remember(id,key){
+  recent.set(id,[key,...(recent.get(id)||[]).filter(k=>k!==key)].slice(0,2))
+}
+
+function newScene(id,previous,native=false){
   const prefs=photoSettings(id)
   if(prefs.mode==='auto')prefs.mode='local'
   const sessionId=companionSession(id)
-  const profile=profileName(skinMeta(id))
+  const meta=skinMeta(id)
+  const profile=profileName(meta)
   let topic
-  if(prefs.context && sessionId){
+  if((native || prefs.context) && sessionId){
     try{topic=recentTopic(sessionEvents(sessionId)?.getSnapshot()?.entries)}catch{}
   }
-  const moment=takeMoment(previous,new Date(),Math.random,profile,topic,id)
+  const last=recent.get(id)||[]
+  const history=previous && !last.includes(previous)?[previous,...last].slice(0,2):last
+  const role=readRole(id,services.t).prompt
+  const moment=takeMoment(history,new Date(),Math.random,profile,topic,id,role,meta?.motion?.pastimes)
   return {...moment,profile,prefs,sessionId,origin:store.get().speechScope,lang:services.language()}
 }
 
-export function takeMoment(previous,date=new Date(),random=Math.random,profile='playful',topic,id){
-  const hour=date.getHours()
-  const period=hour<6?3:hour<11?0:hour<17?1:hour<20?2:3
-  const pool=[['morning','book','clouds'],['work','book','clouds','rest'],['clouds','book','dream'],['rest','stars','dream']][period].filter(key=>key!==previous)
-  const favorites={playful:['snack','clouds','sketch'],focused:['book','work','sketch'],quiet:['tea','book','music']}
-  const choices=[...(favorites[profile]||favorites.playful)]
-  if(id==='sakiko')choices.push('music','music')
-  const eligible=key=>key!==previous && !(period===3 && ['work','clouds','snack'].includes(key))
-  const weighted=[...pool,...choices.filter(eligible)]
-  const related=topic && eligible(topic) && random()<0.7
-  return {key:related?topic:weighted[Math.floor(random()*weighted.length)],period,time:date.toTimeString().slice(0,5),related:!!related}
+export function chatPhotoPrompt(id,t){
+  const scene=newScene(id,null,true)
+  remember(id,scene.key)
+  const activity=moments[scene.key][scene.lang==='zh'?1:2]
+  const light=t('photo.light'+scene.period)
+  const detail=t('photo.detail'+Math.floor(Math.random()*3))
+  return t(Math.random()<0.5?'photo.request':'photo.candid',{time:scene.time,activity,light,detail,mood:t('profile.'+scene.profile)})
 }
 
 async function renderPhoto(id,moment,caption,svg){
@@ -139,6 +142,8 @@ async function renderPhoto(id,moment,caption,svg){
       ctx.drawImage(img,0,0,img.width/frames,img.height,130,65,460,460)
     })
   }
+  // The bundled executing pose already includes a laptop.
+  drawActivity(ctx,key==='code' && skinMeta(id)?.builtin?'tea':key,oval)
   let reference
   if(moment.prefs.mode!=='local'){
     const crop=document.createElement('canvas')
@@ -205,6 +210,7 @@ export function Moment({id,t,fallback}){
     renderPhoto(id,scene,line,ref.current?.querySelector('svg')).then(async({url,reference})=>{
       if(!active || sent.current===scene)return
       sent.current=scene
+      remember(id,scene.key)
       const photo={scene,url,line,origin,name}
       if(reference){
         setResult({...photo,generating:true})
