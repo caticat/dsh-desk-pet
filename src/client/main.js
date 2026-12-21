@@ -1,3 +1,4 @@
+import { MomentDock } from './moment-dock.js'
 import { services } from './runtime.js'
 import { rectOf, lastAnchorTrace } from './anchor.js'
 import { store } from './state.js'
@@ -92,6 +93,12 @@ export default {
         )
       })
     })
+
+    own('pet: conversation photo',()=>ctx.slots.inject('conversation.input.dock',()=>{
+      const dispose=ctx.slots.register({name:'conversation.input.dock',id:'pet.moment',order:20},MomentDock)
+      services.momentDock=true
+      return ()=>{services.momentDock=false;dispose?.()}
+    }))
 
     var Settings = makeSettingsSection(t, i18n.subscribe)
     services.Panel = Settings

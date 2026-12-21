@@ -253,6 +253,10 @@ export function Quick({point,close}) {
   const {settings,sessionId,pauseUntil}=useSnapshot()
   const {list}=useSkins()
   const [panel,setPanel]=React.useState(false)
+  const showingPhoto=panel?.photoFor===settings.skin
+  React.useEffect(()=>{
+    if(panel?.photoFor && !showingPhoto)setPanel(false)
+  },[panel,showingPhoto])
   const ref=React.useRef(null)
   React.useEffect(()=>{
     function dismiss(e){if(e.key==='Escape' || e.type==='pointerdown' && !ref.current?.contains(e.target))close()}
@@ -260,7 +264,7 @@ export function Quick({point,close}) {
     window.addEventListener('keydown',dismiss)
     return ()=>{window.removeEventListener('pointerdown',dismiss,true);window.removeEventListener('keydown',dismiss)}
   },[])
-  const width=Math.min(panel==='moment'?380:panel?570:235,window.innerWidth-20)
+  const width=Math.min(showingPhoto?380:panel?570:235,window.innerWidth-20)
   const top=Math.max(8,Math.min(point.y,window.innerHeight-(panel?650:405)))
   function hide(minutes){store.put({hide:minutes?{until:Date.now()+60000*minutes}:{session:sessionId}});close()}
   return h('div',{ref,role:'dialog','aria-label':t('skin.preferences'),className:'dpet-settings',style:{
@@ -268,12 +272,12 @@ export function Quick({point,close}) {
     left:Math.max(8,Math.min(point.x,window.innerWidth-width-10)),width,maxHeight:'calc(100vh - '+(top+8)+'px)',overflow:'auto',
     borderRadius:14,boxShadow:'0 8px 32px #0003',padding:14,gap:9,background:'var(--dsw-alias-bg-layer-1,Canvas)',
     color:'var(--dsw-alias-label-primary,CanvasText)',fontSize:13}},
-    h('div',{className:'dp-head'},panel==='moment'?button('‹ '+t('skin.label'),()=>setPanel(false)):h('strong',null,t('skin.label')),button('×',close,{'aria-label':t('v.close')})),
-    panel==='moment' ? h(Moment,{key:settings.skin,id:settings.skin,t}) : panel ? h(services.Panel) : h('div',{className:'dp-detail'},
+    h('div',{className:'dp-head'},showingPhoto?button('‹ '+t('skin.label'),()=>setPanel(false)):h('strong',null,t('skin.label')),button('×',close,{'aria-label':t('v.close')})),
+    showingPhoto ? h(Moment,{key:settings.skin,id:settings.skin,t}) : panel===true ? h(services.Panel) : h('div',{className:'dp-detail'},
       h('select',{value:settings.skin,'aria-label':t('skin.label'),onChange:e=>writeSettings({skin:e.target.value})},
         (list||[]).map(item=>h('option',{key:item.id,value:item.id},typeof item.name?.[services.language()]==='string'?item.name[services.language()]:item.id))),
       h(PetChat,{key:settings.skin,skin:settings.skin,t,close}),
-      button(t('photo.ask'),()=>setPanel('moment'),{'data-action':'moment'}),
+      button(t('photo.ask'),()=>setPanel({photoFor:settings.skin}),{'data-action':'moment'}),
       h('div',{className:'dp-head'},button('−',()=>writeSettings({size:clampSize(settings.size-8)})),settings.size+' px',
         button('+',()=>writeSettings({size:clampSize(settings.size+8)}))),
       settings.basicMode || settings.focusMode ?

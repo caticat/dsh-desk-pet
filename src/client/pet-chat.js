@@ -355,12 +355,30 @@ function Persona({skin,t,manage,link}) {
     status && h('span',{className:'dp-note',role:'status'},t(status==='role.dirty'?'role.draftHint':status)))
 }
 
-async function openChat(skin, token, origin,mode,target) {
+// Use the same ownership checks, recovery and lock as the chat button.
+export function openMomentChat(skin,origin,valid){
+  return serialized(async()=>{
+    if(!services.momentDock || pending.has(skin) || store.get().settings.skin!==skin ||
+        store.get().speechScope!==origin || !valid())throw Error('chat.unavailable')
+    const token={}
+    pending.set(skin,token)
+    try{
+      const opened=await openChat(skin,token,origin,'resume',undefined,valid)
+      const id=readLinks().get(skin)?.id
+      if(!opened || !id || !valid() || boundPet(id)!==skin)throw Error('chat.failed')
+      return id
+    }finally{
+      if(pending.get(skin)===token)pending.delete(skin)
+    }
+  })
+}
+
+async function openChat(skin, token, origin,mode,target,valid=()=>true) {
   const { sessions, workspace, projects } = services
   if (!sessions?.create || !sessions.using || !workspace?.openSession || !projects?.create) throw Error('chat.unavailable')
   const bound = () => pending.get(skin)===token && services.sessions===sessions &&
     services.workspace===workspace && services.projects===projects
-  const active = () => bound() && store.get().speechScope===origin
+  const active = () => valid() && bound() && store.get().speechScope===origin
   if (!active()) return false
   function snapshot() {
     const list = sessions.list?.getSnapshot?.()

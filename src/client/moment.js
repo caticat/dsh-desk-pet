@@ -1,7 +1,9 @@
 import {spriteLayers} from '../../actions.js'
 import {React,h,services} from './runtime.js'
 import {skinMeta,layersOf} from './skins.js'
-import {companionName} from './pet-chat.js'
+import {companionName,openMomentChat} from './pet-chat.js'
+import {publishMoment} from './moment-dock.js'
+import {store} from './state.js'
 import {PetArt} from './artwork.js'
 
 const moments={
@@ -102,15 +104,36 @@ async function renderPhoto(id,moment,caption,svg){
 export function Moment({id,t}){
   const [scene,setScene]=React.useState(()=>takeMoment())
   const [result,setResult]=React.useState(null)
+  const [status,setStatus]=React.useState('')
   const ref=React.useRef(null)
   const [pose,zh,en]=moments[scene.key]
   const line=services.language()==='zh'?zh:en
+  const sent=React.useRef(null)
+  const mounted=React.useRef(null)
+  async function send(photo){
+    const valid=()=>mounted.current===photo.scene
+    setStatus('photo.sending')
+    try{
+      const session=await openMomentChat(id,photo.origin,valid)
+      const saved=await publishMoment(session,{skin:id,name:photo.name,line:photo.line,url:photo.url})
+      if(valid())setStatus(saved?'photo.sent':'photo.temporary')
+    }catch{if(valid())setStatus('photo.failed')}
+  }
   React.useEffect(()=>{
+    mounted.current=scene
+    const origin=store.get().speechScope
+    const name=companionName(id)
     let active=true
     renderPhoto(id,scene,line,ref.current?.querySelector('svg')).then(url=>{
-      if(active)setResult({scene,url,line})
+      if(!active)return
+      const photo={scene,url,line,origin,name}
+      setResult(photo)
+      if(sent.current!==scene){
+        sent.current=scene
+        send(photo)
+      }
     },()=>{if(active)setResult({scene,line})})
-    return ()=>{active=false}
+    return ()=>{active=false;mounted.current=null}
   },[id,scene,line])
   const ready=result?.scene===scene && result.line===line
   const url=ready && result.url
@@ -121,6 +144,8 @@ export function Moment({id,t}){
     h('div',{className:'dp-actions'},
       h('button',{type:'button',onClick:()=>setScene(takeMoment(scene.key))},t('photo.again')),
       url && h('a',{download:id+'-'+scene.time.replace(':','')+'.png',href:url},t('photo.save'))),
+    url && status && h('div',{role:'status',className:'dp-note'},t(status),
+      status==='photo.failed' && h('button',{type:'button',onClick:()=>send({...result,origin:store.get().speechScope})},t('photo.retry'))),
     url && h('details',null,h('summary',null,t('photo.prompt')),
       h('p',{className:'dp-note'},t('photo.hint')),
       h('textarea',{readOnly:true,rows:4,style:{width:'100%'},onFocus:e=>e.target.select(),

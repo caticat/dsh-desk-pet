@@ -32,6 +32,105 @@ var deskPet = (() => {
   var h = React.createElement;
   var services = { sessions: null, workspace: null, petNode: null };
 
+  // src/client/moment-dock.js
+  var updates = /* @__PURE__ */ new Set();
+  var temporary = /* @__PURE__ */ new Map();
+  function access(id, value) {
+    return new Promise((resolve, reject) => {
+      const request = window.indexedDB.open("dsh-desk-pet.moments", 1);
+      request.onupgradeneeded = () => request.result.createObjectStore("cards");
+      request.onerror = () => reject(request.error);
+      request.onsuccess = () => {
+        const db = request.result;
+        try {
+          const tx = db.transaction("cards", value === void 0 ? "readonly" : "readwrite");
+          const cards = tx.objectStore("cards");
+          const op = value === void 0 ? cards.get(id) : value === null ? cards.delete(id) : cards.put(value, id);
+          tx.oncomplete = () => resolve(op.result);
+          tx.onabort = () => reject(tx.error);
+        } catch (error) {
+          reject(error);
+        } finally {
+          db.close();
+        }
+      };
+    });
+  }
+  async function publishMoment(id, card) {
+    let saved = true;
+    try {
+      await access(id, card);
+      temporary.delete(id);
+    } catch {
+      saved = false;
+      temporary.set(id, card);
+    }
+    for (const update of updates) update(id, card);
+    return saved;
+  }
+  function MomentDock({ sessionId }) {
+    return sessionId ? h(Card, { key: sessionId, id: sessionId }) : null;
+  }
+  function Card({ id }) {
+    const [photo, setPhoto] = React.useState(null);
+    const [large, expand] = React.useState(false);
+    const [error, fail] = React.useState(false);
+    React.useEffect(() => {
+      let current = true;
+      function update(key2, value) {
+        if (id !== key2) return;
+        current = false;
+        fail(false);
+        expand(false);
+        setPhoto(value);
+      }
+      updates.add(update);
+      if (temporary.has(id)) update(id, temporary.get(id));
+      else access(id).then((value) => {
+        if (current) setPhoto(value);
+      }, () => {
+      });
+      return () => {
+        current = false;
+        updates.delete(update);
+      };
+    }, [id]);
+    const t = services.t;
+    if (typeof photo?.url !== "string" || !/^data:image\/png;base64,iVBORw0KGgo/.test(photo.url)) return null;
+    const style = { cursor: "pointer", background: "transparent", border: 0, color: "inherit", padding: 0 };
+    async function remove() {
+      try {
+        await access(id, null);
+        temporary.delete(id);
+      } catch {
+        if (!temporary.has(id)) {
+          fail(true);
+          return;
+        }
+        temporary.set(id, null);
+      }
+      for (const update of updates) update(id, null);
+    }
+    return h(
+      "div",
+      { "data-companion-photo": photo.skin, style: { display: "flex", alignItems: "center", gap: 12, padding: "8px 12px", flexWrap: "wrap" } },
+      h(
+        "button",
+        { type: "button", style, "aria-expanded": large, "aria-label": t(large ? "photo.small" : "photo.large"), onClick: () => expand(!large) },
+        h("img", { src: photo.url, alt: photo.line, style: { display: "block", borderRadius: 10, width: large ? "min(320px,60vw,40vh)" : "104px", height: "auto" } })
+      ),
+      h(
+        "div",
+        { style: { flex: "1 1 130px", fontSize: 13, overflowWrap: "anywhere" } },
+        h("strong", null, photo.name),
+        h("div", { style: { margin: "4px 0" } }, photo.line),
+        h("a", { href: photo.url, download: photo.skin + "-moment.png" }, t("photo.save")),
+        h("button", { type: "button", style: { ...style, marginLeft: 14 }, onClick: remove }, t("photo.remove")),
+        error && h("div", { role: "alert" }, t("photo.removeFailed"))
+      )
+    );
+  }
+
   // src/client/anchor.js
   var ANCHOR_MIN_WIDTH = 240;
   var ANCHOR_MAX_DEPTH = 8;
@@ -1654,11 +1753,26 @@ var deskPet = (() => {
       status2 && h("span", { className: "dp-note", role: "status" }, t(status2 === "role.dirty" ? "role.draftHint" : status2))
     );
   }
-  async function openChat(skin, token, origin, mode, target) {
+  function openMomentChat(skin, origin, valid) {
+    return serialized(async () => {
+      if (!services.momentDock || pending.has(skin) || store.get().settings.skin !== skin || store.get().speechScope !== origin || !valid()) throw Error("chat.unavailable");
+      const token = {};
+      pending.set(skin, token);
+      try {
+        const opened = await openChat(skin, token, origin, "resume", void 0, valid);
+        const id = readLinks().get(skin)?.id;
+        if (!opened || !id || !valid() || boundPet(id) !== skin) throw Error("chat.failed");
+        return id;
+      } finally {
+        if (pending.get(skin) === token) pending.delete(skin);
+      }
+    });
+  }
+  async function openChat(skin, token, origin, mode, target, valid = () => true) {
     const { sessions, workspace, projects } = services;
     if (!sessions?.create || !sessions.using || !workspace?.openSession || !projects?.create) throw Error("chat.unavailable");
     const bound = () => pending.get(skin) === token && services.sessions === sessions && services.workspace === workspace && services.projects === projects;
-    const active = () => bound() && store.get().speechScope === origin;
+    const active = () => valid() && bound() && store.get().speechScope === origin;
     if (!active()) return false;
     function snapshot() {
       const list = sessions.list?.getSnapshot?.();
@@ -3789,18 +3903,42 @@ var deskPet = (() => {
   function Moment({ id, t }) {
     const [scene, setScene] = React.useState(() => takeMoment());
     const [result, setResult] = React.useState(null);
+    const [status2, setStatus] = React.useState("");
     const ref = React.useRef(null);
     const [pose, zh, en] = moments[scene.key];
     const line = services.language() === "zh" ? zh : en;
+    const sent = React.useRef(null);
+    const mounted = React.useRef(null);
+    async function send(photo) {
+      const valid = () => mounted.current === photo.scene;
+      setStatus("photo.sending");
+      try {
+        const session = await openMomentChat(id, photo.origin, valid);
+        const saved = await publishMoment(session, { skin: id, name: photo.name, line: photo.line, url: photo.url });
+        if (valid()) setStatus(saved ? "photo.sent" : "photo.temporary");
+      } catch {
+        if (valid()) setStatus("photo.failed");
+      }
+    }
     React.useEffect(() => {
+      mounted.current = scene;
+      const origin = store.get().speechScope;
+      const name = companionName(id);
       let active = true;
       renderPhoto(id, scene, line, ref.current?.querySelector("svg")).then((url2) => {
-        if (active) setResult({ scene, url: url2, line });
+        if (!active) return;
+        const photo = { scene, url: url2, line, origin, name };
+        setResult(photo);
+        if (sent.current !== scene) {
+          sent.current = scene;
+          send(photo);
+        }
       }, () => {
         if (active) setResult({ scene, line });
       });
       return () => {
         active = false;
+        mounted.current = null;
       };
     }, [id, scene, line]);
     const ready = result?.scene === scene && result.line === line;
@@ -3815,6 +3953,12 @@ var deskPet = (() => {
         { className: "dp-actions" },
         h("button", { type: "button", onClick: () => setScene(takeMoment(scene.key)) }, t("photo.again")),
         url && h("a", { download: id + "-" + scene.time.replace(":", "") + ".png", href: url }, t("photo.save"))
+      ),
+      url && status2 && h(
+        "div",
+        { role: "status", className: "dp-note" },
+        t(status2),
+        status2 === "photo.failed" && h("button", { type: "button", onClick: () => send({ ...result, origin: store.get().speechScope }) }, t("photo.retry"))
       ),
       url && h(
         "details",
@@ -4143,6 +4287,10 @@ var deskPet = (() => {
     const { settings, sessionId, pauseUntil } = useSnapshot();
     const { list } = useSkins();
     const [panel, setPanel] = React.useState(false);
+    const showingPhoto = panel?.photoFor === settings.skin;
+    React.useEffect(() => {
+      if (panel?.photoFor && !showingPhoto) setPanel(false);
+    }, [panel, showingPhoto]);
     const ref = React.useRef(null);
     React.useEffect(() => {
       function dismiss(e) {
@@ -4155,7 +4303,7 @@ var deskPet = (() => {
         window.removeEventListener("keydown", dismiss);
       };
     }, []);
-    const width = Math.min(panel === "moment" ? 380 : panel ? 570 : 235, window.innerWidth - 20);
+    const width = Math.min(showingPhoto ? 380 : panel ? 570 : 235, window.innerWidth - 20);
     const top = Math.max(8, Math.min(point.y, window.innerHeight - (panel ? 650 : 405)));
     function hide(minutes) {
       store.put({ hide: minutes ? { until: Date.now() + 6e4 * minutes } : { session: sessionId } });
@@ -4179,8 +4327,8 @@ var deskPet = (() => {
         color: "var(--dsw-alias-label-primary,CanvasText)",
         fontSize: 13
       } },
-      h("div", { className: "dp-head" }, panel === "moment" ? button("‹ " + t("skin.label"), () => setPanel(false)) : h("strong", null, t("skin.label")), button("×", close, { "aria-label": t("v.close") })),
-      panel === "moment" ? h(Moment, { key: settings.skin, id: settings.skin, t }) : panel ? h(services.Panel) : h(
+      h("div", { className: "dp-head" }, showingPhoto ? button("‹ " + t("skin.label"), () => setPanel(false)) : h("strong", null, t("skin.label")), button("×", close, { "aria-label": t("v.close") })),
+      showingPhoto ? h(Moment, { key: settings.skin, id: settings.skin, t }) : panel === true ? h(services.Panel) : h(
         "div",
         { className: "dp-detail" },
         h(
@@ -4189,7 +4337,7 @@ var deskPet = (() => {
           (list || []).map((item) => h("option", { key: item.id, value: item.id }, typeof item.name?.[services.language()] === "string" ? item.name[services.language()] : item.id))
         ),
         h(PetChat, { key: settings.skin, skin: settings.skin, t, close }),
-        button(t("photo.ask"), () => setPanel("moment"), { "data-action": "moment" }),
+        button(t("photo.ask"), () => setPanel({ photoFor: settings.skin }), { "data-action": "moment" }),
         h(
           "div",
           { className: "dp-head" },
@@ -7590,7 +7738,7 @@ var deskPet = (() => {
       if (tag && !catalog.some((item) => item.tags?.includes(tag))) setTag("");
     }, [tag, catalog]);
     const byId = new Map(installed.map((skin) => [skin.id, skin]));
-    const updates = catalog.filter((item) => item.update && byId.has(item.id));
+    const updates2 = catalog.filter((item) => item.update && byId.has(item.id));
     const visible = catalog.filter((item) => {
       if (author && item.github !== author) return false;
       if (filter === "updates" && !(item.update && byId.has(item.id))) return false;
@@ -7734,7 +7882,7 @@ var deskPet = (() => {
     }
     function installedPanel() {
       const skin = byId.get(props.current);
-      const update = updates.find((item) => item.id === props.current);
+      const update = updates2.find((item) => item.id === props.current);
       const many = installed.length > 4;
       const shown = many ? installed.filter((item) => [item.id, item.name?.zh, item.name?.en, skinText(item.name)].join(" ").toLowerCase().includes(search.trim().toLowerCase())) : installed;
       if (many && sort === "name") shown.sort((a, b) => skinText(a.name).localeCompare(skinText(b.name)));
@@ -8007,7 +8155,7 @@ var deskPet = (() => {
         h(
           "div",
           { className: "dp-head" },
-          h("span", { className: "dp-note", role: "status" }, snapshot.offline ? t("skin.cached") : t("skin.updates") + " · " + updates.length),
+          h("span", { className: "dp-note", role: "status" }, snapshot.offline ? t("skin.cached") : t("skin.updates") + " · " + updates2.length),
           action(t("skin.refreshAll"), "refresh-all", () => show("store", true))
         ),
         snapshot.job && h(
@@ -8044,7 +8192,7 @@ var deskPet = (() => {
             ["all", "available", "updates", "favorites"].map((key2) => h(
               "option",
               { key: key2, value: key2 },
-              t("skin." + key2) + (key2 === "updates" ? " (" + updates.length + ")" : "")
+              t("skin." + key2) + (key2 === "updates" ? " (" + updates2.length + ")" : "")
             ))
           )
         ),
@@ -8199,7 +8347,7 @@ var deskPet = (() => {
             h("span", { className: "dp-long" }, t("skin." + key2)),
             h("span", { className: "dp-short" }, t("nav." + key2))
           ) : t("skin." + key2),
-          key2 === "store" && updates.length > 0 && h("span", { className: "dp-count" }, updates.length)
+          key2 === "store" && updates2.length > 0 && h("span", { className: "dp-count" }, updates2.length)
         )),
         ["installed", "store"].includes(tab[0]) && h("button", {
           type: "button",
@@ -8211,7 +8359,7 @@ var deskPet = (() => {
           onClick: () => show(tab[0], true)
         }, glyph("refresh"), h("span", null, t(snapshot.refreshing ? "skin.loading" : "skin.refresh")))
       ),
-      settings.updateAlerts && tab[0] === "installed" && updates.length > 0 && action(t("v.new") + " · " + updates.length, "show-updates", () => {
+      settings.updateAlerts && tab[0] === "installed" && updates2.length > 0 && action(t("v.new") + " · " + updates2.length, "show-updates", () => {
         resetStore("updates");
         show("store", false);
       }),
@@ -8309,19 +8457,19 @@ var deskPet = (() => {
           extra
         );
       }
-      const access = notificationAccess();
+      const access2 = notificationAccess();
       const notices = [
         snapshot.notifyOffline && t("notify.offline"),
         snapshot.notifyError,
         notifyMsg,
-        access.hint && t(access.hint)
+        access2.hint && t(access2.hint)
       ].filter(Boolean);
       const summaries = {
         display: size + " px",
         placement: t(settings.snapToSurface ? "prefs.snap" : "prefs.free") + (settings.passThrough ? " · " + t("passThrough.label") : ""),
         behavior: snapshot.pauseUntil ? t("hub.paused") + " " + new Date(snapshot.pauseUntil).toLocaleTimeString() : t(settings.basicMode ? "basicMode.label" : settings.focusMode ? "focusMode.label" : settings.chatter ? "prefs.bubblesOn" : "prefs.bubblesOff"),
         motion: t(settings.basicMode ? "prefs.still" : "motion." + (settings.animations ? settings.motionStyle : "still")),
-        notifications: t(!settings.notifyOnComplete ? "prefs.notifyOff" : access.hint ? access.label : settings.notifyWhenFocused ? "prefs.notifyAll" : "prefs.notifyAway")
+        notifications: t(!settings.notifyOnComplete ? "prefs.notifyOff" : access2.hint ? access2.label : settings.notifyWhenFocused ? "prefs.notifyAll" : "prefs.notifyAway")
       };
       function group(key2, action, ...items) {
         return h(
@@ -9109,6 +9257,15 @@ var deskPet = (() => {
     "meta.description": "A lightweight pixel desktop companion perched on the composer card, reacting to context pressure and session activity.",
     "finder.search": "Search settings and companion tools",
     "finder.empty": "No matches. Try “model” or “notifications”.",
+    "photo.large": "Enlarge photo",
+    "photo.small": "Shrink photo",
+    "photo.remove": "Remove photo",
+    "photo.removeFailed": "Could not remove photo. Try again.",
+    "photo.sending": "Opening companion chat…",
+    "photo.sent": "Shown in the companion chat. A new photo replaces this one.",
+    "photo.temporary": "Shown in this window only. Local storage is unavailable.",
+    "photo.failed": "Could not display in chat.",
+    "photo.retry": "Retry",
     "photo.ask": "What are you up to?",
     "photo.save": "Save photo",
     "photo.again": "Another moment",
@@ -9759,6 +9916,15 @@ var deskPet = (() => {
     "meta.description": "选择一位伙伴陪你工作，和它单独聊天，定制动作与台词。",
     "finder.search": "搜索设置和伙伴工具",
     "finder.empty": "没有匹配项，试试“模型”或“通知”。",
+    "photo.large": "放大照片",
+    "photo.small": "缩小照片",
+    "photo.remove": "移除照片",
+    "photo.removeFailed": "移除失败，请重试。",
+    "photo.sending": "正在打开专属对话…",
+    "photo.sent": "已在专属对话中显示。换一张会替换当前照片。",
+    "photo.temporary": "本地存储不可用，照片仅在本窗口显示。",
+    "photo.failed": "暂时无法在对话中显示。",
+    "photo.retry": "重试",
     "photo.ask": "你在做什么？",
     "photo.save": "保存照片",
     "photo.again": "换一张",
@@ -10038,6 +10204,14 @@ var deskPet = (() => {
           );
         });
       });
+      own("pet: conversation photo", () => ctx.slots.inject("conversation.input.dock", () => {
+        const dispose = ctx.slots.register({ name: "conversation.input.dock", id: "pet.moment", order: 20 }, MomentDock);
+        services.momentDock = true;
+        return () => {
+          services.momentDock = false;
+          dispose?.();
+        };
+      }));
       var Settings = makeSettingsSection(t, i18n.subscribe);
       services.Panel = Settings;
       own("pet: settings", function() {

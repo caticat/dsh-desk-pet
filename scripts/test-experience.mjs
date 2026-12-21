@@ -34,6 +34,8 @@ for(const [id,label] of Object.entries(bundledNames)){
 console.log('Companion order, localized names, original silhouettes and all shared layers passed')
 globalThis.window={}
 globalThis.dshRequire=()=>({})
+const {publishMoment}=await import('../src/client/moment-dock.js')
+assert.equal(await publishMoment('chat-a',{skin:'whale',url:'data:image/png;base64,AA=='}),false)
 const {takeMoment}=await import('../src/client/moment.js')
 for(let hour=0;hour<24;hour++){
   const now=new Date(2026,0,1,hour,15)

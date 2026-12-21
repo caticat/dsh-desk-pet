@@ -389,11 +389,11 @@ check('declares slots injection', Array.isArray(plugin.inject) && plugin.inject.
 const sessions = makeSessions()
 const applied = applyPlugin(plugin, env, sessions)
 
-check('injects three slots', applied.slots.length === 3, applied.slots.join(','))
+check('injects four slots including the session photo dock', applied.slots.length === 4 && applied.slots.includes('conversation.input.dock'), applied.slots.join(','))
 check('shell.overlay occupant', applied.registrations.some((r) => r.slot === 'shell.overlay' && r.id === 'pet'))
 check('session probe occupant', applied.registrations.some((r) => r.slot === 'conversation.composer.dock' && r.id === 'pet.session-probe'))
 check('settings occupant', applied.registrations.some((r) => r.slot === 'settings.section' && r.id === 'pet'))
-check('registrations, diagnostics and notify poller are owned effects', applied.effects.length === 6, applied.effects.join(' | '))
+check('registrations, diagnostics and notify poller are owned effects', applied.effects.length === 7, applied.effects.join(' | '))
 check('sessions and locale are optional injections',
   applied.injections.some((deps) => deps[0] === 'sessions') &&
   applied.injections.some((deps) => deps[0] === 'locale'),
