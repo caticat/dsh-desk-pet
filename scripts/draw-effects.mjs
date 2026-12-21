@@ -45,12 +45,12 @@ function typing(t) {
   }).join('')
 }
 
-for (const id of ['whale', 'whale-hoodie']) {
-  const size = id === 'whale' ? 256 : 512
+for (const id of ['deepseek', 'whale', 'whale-hoodie']) {
+  const size = id !== 'whale-hoodie' ? 256 : 512
   const dir = 'assets/skins/' + id + '/'
   for (const [name, draw] of Object.entries({keys, confetti, page, typing})) {
     const group = Array.from({length: N}, (_, i) =>
-      `<g transform="translate(${512*i} 0)">${draw(i/N, id === 'whale')}</g>`).join('')
+      `<g transform="translate(${512*i} 0)">${draw(i/N, id !== 'whale-hoodie')}</g>`).join('')
     const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${size*N}" height="${size}" viewBox="0 0 ${512*N} 512">${group}</svg>`
     fs.writeFileSync(dir + name + '-strip.png', new Resvg(svg).render().asPng())
   }

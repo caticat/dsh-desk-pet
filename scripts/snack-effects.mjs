@@ -1,7 +1,7 @@
 // Procedural overlay only. Existing bodies and their alignment remain untouched.
 import {writePng} from './png.mjs'
 import fs from 'node:fs'
-for(const id of ['whale','whale-hoodie']){
+for(const id of ['deepseek','whale','whale-hoodie']){
   const root=new URL('../assets/skins/'+id+'/',import.meta.url)
   const hoodie=id==='whale-hoodie'
   const size=hoodie?512:256, count=16

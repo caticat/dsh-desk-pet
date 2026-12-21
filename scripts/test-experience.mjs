@@ -1,6 +1,37 @@
 // Source-only tests. No host, model, network, or real browser storage.
 import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import {readPng} from './png.mjs'
+import {bundledNames,byCompanionOrder} from '../actions.js'
 import { normalizeMotion } from '../actions.js'
+const builtins=Object.keys(bundledNames).reverse().map(id=>({id,builtin:true}))
+assert.deepEqual(builtins.sort(byCompanionOrder).map(row=>row.id),['deepseek','whale','whale-hoodie'])
+const root=new URL('../assets/skins/',import.meta.url)
+for(const [id,label] of Object.entries(bundledNames)){
+  const manifest=JSON.parse(fs.readFileSync(new URL(id+'/manifest.json',root)))
+  assert.deepEqual(manifest.name,{zh:label,en:label})
+  if(id!=='deepseek')continue
+  assert.doesNotMatch(JSON.stringify([manifest.speech,manifest.motion.reactions]),/flower|花/i)
+  const original=JSON.parse(fs.readFileSync(new URL('whale/manifest.json',root)))
+  assert.deepEqual(manifest.poses,original.poses)
+  for(const file of new Set(Object.values(manifest.poses).flatMap(row=>Object.values(row)))){
+    const a=new URL('whale/'+file,root),b=new URL('deepseek/'+file,root)
+    if(!Object.values(manifest.poses).some(row=>row.body===file)){
+      assert.ok(fs.readFileSync(a).equals(fs.readFileSync(b)),file)
+      continue
+    }
+    const left=readPng(a).data,right=readPng(b).data
+    let changed=0
+    for(let i=0;i<left.length;i+=4){
+      const x=i/4%256,y=Math.floor(i/1024)
+      if(left.readUInt32BE(i)===right.readUInt32BE(i))continue
+      assert.ok(x>=135 && x<=192 && y>=60 && y<=126 && left[i+3]===right[i+3],file)
+      changed++
+    }
+    assert.ok(changed>1000,file)
+  }
+}
+console.log('Companion order, localized names, original silhouettes and all shared layers passed')
 globalThis.window={}
 globalThis.dshRequire=()=>({})
 const { idleChoices }=await import('../src/client/personality.js')

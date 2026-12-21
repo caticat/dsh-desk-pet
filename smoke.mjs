@@ -587,7 +587,7 @@ function blobPathOf(level) {
 }
 
 {
-  // The default Pixel Whale Maid skin is a layer skin served by the Host route.
+  // The default Deepseek(*) skin is a layer skin served by the Host route.
   // Its artwork is no longer inlined, so this uses a fresh environment whose skin
   // fetch returns the same shape the Host does.
   await (async () => {
@@ -605,7 +605,7 @@ function blobPathOf(level) {
                 renderer: 'layers',
                 builtin: true,
                 overhang: 0.18,
-                name: { en: 'Pixel Whale Maid' },
+                name: { en: 'Deepseek(*)' },
                 preview: '/dsh-desk-pet/skins/whale/files/idle-calm/body.png',
                 poses: {
                   'idle-calm': {
@@ -1049,7 +1049,7 @@ const EDITOR = { left: 232, top: 612, right: 968, bottom: 672, width: 736, heigh
               renderer: 'layers',
               builtin: true,
               overhang: 0.18,
-              name: { en: 'Pixel Whale Maid' },
+              name: { en: 'Deepseek(*)' },
               poses: {
                 'idle-calm': {
                   body: '/dsh-desk-pet/skins/whale/files/idle-calm/body.png',
@@ -1620,12 +1620,12 @@ check('size clamps to the maximum (256)', clamped.size === 256, JSON.stringify(c
   const content = () => JSON.stringify(expand(ui.render({})))
   local.document.documentElement = { lang: 'zh' }
   check('English DSH overrides Chinese browser for names and controls',
-    content().includes('Pixel Whale Maid') && content().includes('Settings'))
+    content().includes('Deepseek(*)') && content().includes('Settings'))
   language = 'zh-CN'
   local.document.documentElement.lang = 'en'
   changed()
   check('live language change updates labels and skin names together',
-    content().includes('像素大肥鱼') && content().includes('伙伴设置'))
+    content().includes('Deepseek(*)') && content().includes('伙伴设置'))
   check('activates cleanly under strict Cordis proxy without uninjected service reads',
     threw === null && regs.some((r) => r.name === 'shell.overlay' && r.id === 'pet'),
     threw ? threw.message : JSON.stringify(regs.map((r) => r.name)))
@@ -1692,7 +1692,7 @@ console.log('skin registry')
                 renderer: 'layers',
                 builtin: true,
                 overhang: 0.18,
-                name: { en: 'Pixel Whale Maid' },
+                name: { en: 'Deepseek(*)' },
                 preview: '/dsh-desk-pet/skins/whale/files/idle-calm/body.png',
                 poses: null,
               },
@@ -1701,7 +1701,7 @@ console.log('skin registry')
                 renderer: 'layers',
                 builtin: false,
                 overhang: 0.18,
-                name: { en: 'Hoodie Whale' },
+                name: { en: 'Claude(Deepseek)' },
                 preview: '/dsh-desk-pet/skins/hoodie/files/preview.png',
                 poses: {
                   'idle-calm': { body: '/dsh-desk-pet/skins/hoodie/files/idle-calm/body.png' },
@@ -2544,7 +2544,7 @@ console.log('dedicated pet chats')
   let history=[],failReset=true
   local.window.fetch = async (url,opts) => {
     if (url.endsWith('/skins')) return {ok:true,json:async()=>({skins:[
-      {id:'whale',name:{en:'Pixel Whale Maid'}},
+      {id:'whale',name:{en:'Deepseek(*)'}},
       {id:'slime',kind:'slime',name:{en:'Gel Slime (Classic)'}},
       {id:'guest',name:{en:'Guest'},source:'user',persona:authorText}
     ]})}
@@ -2599,7 +2599,7 @@ console.log('dedicated pet chats')
   await view.enter()
   check('different skins open distinct native DSH sessions',opens.join()==='pet-1,pet-2')
   check('both sessions use one project and are named after the active skin',paths.size===1 &&
-    requests[1].workspaceId==='pets' && names[0]?.[1]==='Pixel Whale Maid' && names[1]?.[1]==='Gel Slime (Classic)', JSON.stringify(names))
+    requests[1].workspaceId==='pets' && names[0]?.[1]==='Deepseek(*)' && names[1]?.[1]==='Gel Slime (Classic)', JSON.stringify(names))
   check('model personas follow the bound chat and skin',roles[0]?.role.prompt!==roles[1]?.role.prompt &&
     roles[0].sessionId==='pet-1' && roles[1].sessionId==='pet-2')
   view.find(p=>p['data-role-field']==='address').props.onChange({target:{value:'Sky'}})
@@ -2759,6 +2759,13 @@ console.log('dedicated pet chats')
   check('reset keeps chat bindings and other pets',local.storage.get('dsh-desk-pet.chats.v2')===savedLinks &&
     otherRole && local.storage.get('dsh-desk-pet.role.slime')===otherRole)
   updated.switchTab('pet-1')
+  sessions.summary.byId['pet-1'].title='Pixel Whale Maid'
+  await updated.enter()
+  check('legacy default chat title changes in place',names.at(-1)?.join('|')==='pet-1|Deepseek(*)')
+  const renameCount=names.length
+  sessions.summary.byId['pet-1'].title='Personal title'
+  await updated.enter()
+  check('custom title survives companion rename',names.length===renameCount)
   sessions.summary.byId['pet-1'].unavailable=true
   await updated.enter()
   check('temporary unavailability retries the same session without creating a duplicate',opens.at(-1)==='pet-1' && requests.length===previousCount+1)

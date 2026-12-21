@@ -2,11 +2,13 @@
 
 [中文说明](./README.md) · [Acceptance checks](#acceptance-checks)
 
-Companion sits above the composer and follows the selected conversation. Pixel Whale Maid is the default. Hoodie Whale and Gel Slime are bundled. Open **Plugins** in DSH, add the plugin directory or install the package through the plugin manager, then enable **Companion**. Requires Node.js 20 or later and DSH matching `^0.3.0-rc.2`.
+Companion sits above the composer and follows the selected conversation. `Deepseek(*)` is the default. Deepseek (without the flower), Claude(Deepseek) and Gel Slime are also bundled. Open **Plugins** in DSH, add the plugin directory or install the package through the plugin manager, then enable **Companion**. Requires Node.js 20 or later and DSH matching `^0.3.0-rc.2`.
+
+The list starts with Deepseek, `Deepseek(*)`, then Claude(Deepseek). Each has its own chat and preferences. Opening an existing companion chat upgrades only exact legacy default titles.
 
 ## What's new in 2.9
 
-- Try Quiet, Natural (focused with normal sway), or Playful in the motion panel. Companion default resets idle personality and sway only. Preview layers and strips with event timing. Pause the tour to step between scenes and edit the current scene. Both whales display only one accent per pat. Long openings speed up to fit one loop.
+- Try Quiet, Natural (focused with normal sway), or Playful in the motion panel. Companion default resets idle personality and sway only. Preview layers and strips with event timing. Pause the tour to step between scenes and edit the current scene. All three whale companions display only one accent per pat. Long openings speed up to fit one loop.
 - Name a draft, check its save time or copy it to an empty slot. Retry failed writes. Unsaved edits survive tab changes in this window. Export before closing.
 - Export one companion's private settings under Backup and diagnostics. Install the same ID on the destination first. Restore lists changed categories. Pick which to apply. Resets are unchecked by default. Inspect and opt in separately to apply included role and model data. Keep this plain-text file private. Artwork, drafts, statistics and chats are excluded.
 - Right-click for ten minutes of focus in this window. Resume early from the menu. Check the session list before retrying a timed-out chat creation.
@@ -15,7 +17,7 @@ The sidebar project is named 伙伴. Upgrades rename the old default title 宠�
 
 ## Try two reactions to one event
 
-Pat Pixel Whale Maid while idle. Wait two seconds and pat again. The first pat picks hearts or stars at random, then alternates. Pat again before the reaction finishes for a special loop. Each set combines a sequence, an effect and its own localized phrase. Personal phrases and actual companion chat replies take priority. To preview, select Pat with the companion default and press Replay twice. Enable animations and sequences and turn off basic mode and reduced motion.
+Pat `Deepseek(*)` while idle. Wait two seconds and pat again. The first pat picks hearts or stars at random, then alternates. Pat again before the reaction finishes for a special loop. Each set combines a sequence, an effect and its own localized phrase. Personal phrases and actual companion chat replies take priority. To preview, select Pat with the companion default and press Replay twice. Enable animations and sequences and turn off basic mode and reduced motion.
 
 In the maker, open **Reaction sets and idle activities** to configure up to six weighted sets per event. Each set has its own opening, loop, ending, speed, effect and optional short phrases. Equal weights avoid immediate repeats. Unequal weights reduce the chance of replaying recent sets. Idle routines stop when work starts.
 
@@ -100,7 +102,7 @@ Drag the frame slider to inspect an animated layer. Use **Import → Create a co
 
 **Installed → Actions and personality** shows the trigger for each pose. Choose **Compare all poses** to check proportions, outfit colors, eye alignment and the baseline. Click a tile, then pause the main preview to inspect a frame. Neither control changes the active companion.
 
-Only the selected downloaded or imported companion shows a trash icon. Check the name before confirming removal. The companion switches back to Pixel Whale Maid.
+Only the selected downloaded or imported companion shows a trash icon. Check the name before confirming removal. The companion switches back to `Deepseek(*)`.
 
 **Companion store** supports searches by name or ID and filters for missing companions and updates. Sakiko Togawa is an optional fan-made companion. Browsing the store can fetch catalog data. Use **View update** on the active companion to find its listing. Only the download, update or repair buttons fetch full artwork. **Clear filters** also resets the author, sorting and search.
 
@@ -112,11 +114,11 @@ Each pose can animate one layer (body, fxL, fxR or tail) with 2–32 square PNG 
 
 ## Acceptance checks
 
-1. Switch DSH to English. Check the settings, companion names, pose descriptions and import guide. Enable **Speech bubbles** with Pixel Whale Maid selected. Under Installed, open the phrase editor. **Test bubble** should show a greeting for about 3.4 seconds. Repeat immediately, then turn bubbles off to dismiss the text.
+1. Switch DSH to English. Check the settings, companion names, pose descriptions and import guide. Enable **Speech bubbles** with `Deepseek(*)` selected. Under Installed, open the phrase editor. **Test bubble** should show a greeting for about 3.4 seconds. Repeat immediately, then turn bubbles off to dismiss the text.
 2. Re-enable bubbles. Click the companion directly. If mouse-through is enabled, hold Ctrl until you move away. Expect one of the pat lines without waiting for the idle cooldown.
 3. Ask the assistant to read README.md and run git status in a test conversation. Watch the actual tool calls, reply and completion. Look for the reading pose, execution pose and a completion phrase. Loading an old conversation should not replay it.
 4. Enable **Basic mode** and reload DSH. Check that the mode persists, task poses still change, and the notification setting is unchanged. Disable it to restore previous preferences.
-5. Preview both bundled whale companions. Each should define 19 poses. Check the blinking eyes and pause the reading animation. The live companion should be unaffected.
+5. Preview all three bundled whale companions. Each should define 19 poses. Check the blinking eyes and pause the reading animation. The live companion should be unaffected.
 6. Search for Sakiko and 小祥, try the update filter and clear it. Check that no companion was installed. The sample ZIP should report 19/19 poses and five animation strips.
-7. In a visible empty conversation with no context reading or usage below 15%, enable idle activities and animations. Leave the pointer away and avoid typing. Expect an activity within 39 seconds for Pixel Whale Maid, 55 seconds for Hoodie Whale or 77 seconds for Sakiko. With idle naps enabled, wait five minutes and press a key to wake the companion.
+7. In a visible empty conversation with no context reading or usage below 15%, enable idle activities and animations. Leave the pointer away and avoid typing. Expect an activity within 39 seconds for `Deepseek(*)`, 55 seconds for Claude(Deepseek) or 77 seconds for Sakiko. With idle naps enabled, wait five minutes and press a key to wake the companion.
 8. Switch back to Chinese. Verify that the labels, built-in names and the next test bubble change together. Restore your preferred settings.

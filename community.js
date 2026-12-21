@@ -57,7 +57,7 @@ export async function prepareSubmission(input, source) {
   const { manifest: raw, read } = source
   const { id, version, name, description } = input
   requireValue(typeof id === 'string' && /^[a-z0-9][a-z0-9_-]{0,47}$/.test(id) &&
-    !/^(whale|whale-hoodie|slime|previews|catalog-previews|con|prn|aux|nul|com\d|lpt\d)$/.test(id), 'id')
+    !/^(deepseek|whale|whale-hoodie|slime|previews|catalog-previews|con|prn|aux|nul|com\d|lpt\d)$/.test(id), 'id')
   requireValue(typeof version === 'string' && /^(0|[1-9]\d{0,8})(\.(0|[1-9]\d{0,8})){2}$/.test(version), 'version')
   const info = metadata(input)
   requireValue(info.github && info.author && info.license && info.tags.length === input.tags?.length &&

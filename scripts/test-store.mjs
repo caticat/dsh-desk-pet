@@ -265,7 +265,8 @@ try {
   assert.equal(await assemble('ordinary'),undefined)
   assert.match((await assemble('whale-chat')).text,/Original preset/)
   const initial = await call('')
-  for (const id of ['whale', 'whale-hoodie']) {
+  assert.deepEqual(initial.skins.slice(0,3).map(s=>s.name.zh),['Deepseek','Deepseek(*)','Claude(Deepseek)'])
+  for (const id of ['deepseek','whale', 'whale-hoodie']) {
     const skin = initial.skins.find(s => s.id === id)
     assert.equal(Object.keys(skin.poses).length, 19)
     for (const pose of Object.values(skin.poses)) {

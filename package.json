@@ -1,7 +1,7 @@
 {
   "name": "dsh-desk-pet",
   "version": "2.9.0",
-  "description": "Companion for DeepSeek Harness with individual chats, personas, animations and phrases. Includes Pixel Whale Maid and two other built-in companions.",
+  "description": "Companion for DeepSeek Harness with individual chats, personas, animations and phrases. Includes Deepseek(*) and three other built-in companions.",
   "type": "module",
   "author": "caticat",
   "license": "MIT",

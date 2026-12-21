@@ -55,7 +55,7 @@ for (const id of dirs) {
   const names = Object.keys(poses)
   const missing = requiredPoses.filter((p) => !poses[p] || !poses[p].body)
   // Built-in layers must share a canvas, otherwise eyes and hair shift on pose changes.
-  const size = { whale: 256, 'whale-hoodie': 512 }[id]
+  const size = { deepseek: 256, whale: 256, 'whale-hoodie': 512 }[id]
   let assetCount = 0
   for (const pose of names) {
     const entry = poses[pose]

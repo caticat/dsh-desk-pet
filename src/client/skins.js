@@ -1,4 +1,4 @@
-import { publicPersona, resolvePose, normalizeSpeech, required as BASE_POSES, normalizeMotion } from '../../actions.js'
+import { bundledNames, byCompanionOrder, publicPersona, resolvePose, normalizeSpeech, required as BASE_POSES, normalizeMotion } from '../../actions.js'
 import { React } from './runtime.js'
 import { DEFAULT_SKIN, normalizeSkin, store, writeSettings } from './state.js'
 
@@ -14,17 +14,14 @@ export function perchOverhang(skin, size) {
 var ROUTE_SEGMENT = '/dsh-desk-pet'
 
 export var BUILTIN_SKINS = [
-  {
-    id: 'whale',
-    kind: 'layers',
-    builtin: true,
-    overhang: 0.18,
-    name: { zh: '像素大肥鱼', en: 'Pixel Whale Maid' },
-    description: {
-      zh: '女仆装大肥鱼，19 种姿态，支持读书、敲电脑、打盹和摸头。',
-      en: 'Maid outfit pixel whale with 19 animated poses (ahoge, blink, sparkles)',
-    },
-  },
+  ...Object.entries(bundledNames).map(([id,label])=>({
+    id,kind:'layers',builtin:true,overhang:0.18,name:{zh:label,en:label},
+    description:{
+      deepseek:{zh:'无花版 · 蓝发与白色发带，19 种姿态。',en:'Blue hair and white headband · 19 poses.'},
+      whale:{zh:'女仆装与向日葵发饰，19 种姿态。',en:'Maid outfit and sunflower · 19 poses.'},
+      'whale-hoodie':{zh:'米白卫衣与 Claude 工牌，19 种姿态。',en:'Cream hoodie and Claude badge · 19 poses.'}
+    }[id]
+  })),
   {
     id: 'slime',
     kind: 'slime',
@@ -154,7 +151,7 @@ function normalizeSkinEntry(entry) {
     motion: normalizeMotion(entry.motion), speech: normalizeSpeech(entry.speech),
     builtin: entry.source !== 'user',
     overhang: Number.isFinite(entry.overhang) ? entry.overhang : 0,
-    name: entry.name, github: entry.github, author: entry.author, license: entry.license, tags: entry.tags, category: entry.category,
+    name: entry.source!=='user' && Object.hasOwn(bundledNames,id)?{zh:bundledNames[id],en:bundledNames[id]}:entry.name, github: entry.github, author: entry.author, license: entry.license, tags: entry.tags, category: entry.category,
     description: entry.description,
     thumbUrl: mountPath(entry.preview || entry.thumbUrl),
     poses: remapPoses(entry.poses),
@@ -188,7 +185,7 @@ export function loadSkins(query) {
       // not erase a user's choice or cached artwork.
       if (!list.length) throw new Error('Empty skin list')
       putSkins({
-        list,
+        list:list.sort(byCompanionOrder),
         offline: !!data.offline, refreshing: false,
         catalog: Array.isArray(data.catalog) ? data.catalog : [],
         loaded: true,

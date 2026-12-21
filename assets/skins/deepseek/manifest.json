@@ -1,0 +1,351 @@
+{
+  "id": "deepseek",
+  "speech": {
+    "zh": {
+      "hello": [
+        "我在这儿！",
+        "今天也来帮忙～",
+        "小鱼报到！"
+      ],
+      "petted": [
+        "轻轻摸一下～",
+        "再摸一下！",
+        "今天也陪着你。"
+      ],
+      "waiting": [
+        "轮到你啦！",
+        "等你点单～",
+        "帮我看一眼？"
+      ],
+      "celebrating": [
+        "叮！任务上桌啦！",
+        "好啦，趁热看！",
+        "这单完成啦！"
+      ],
+      "error": [
+        "哎呀，洒了一点。",
+        "这单没做好。",
+        "出了一点小状况。"
+      ],
+      "idle-full": [
+        "开饭啦！",
+        "小鱼吃饱啦。",
+        "还有甜点吗？"
+      ],
+      "reading": [
+        "让我翻翻菜单～",
+        "这页有小鱼！",
+        "找找新食谱。"
+      ],
+      "working-calm": [
+        "记下今天的菜单。",
+        "嗒嗒，记订单。",
+        "练习写小票～"
+      ],
+      "peek": [
+        "偷偷看一眼～",
+        "鱼尾藏好没？",
+        "需要续杯吗？"
+      ],
+      "stretch": [
+        "伸个懒腰～",
+        "甩甩小尾巴！",
+        "围裙理一理。"
+      ]
+    },
+    "en": {
+      "hello": [
+        "Here I am!",
+        "At your service!",
+        "Your little fish is here!"
+      ],
+      "petted": [
+        "A gentle pat!",
+        "One more pat!",
+        "Right here with you."
+      ],
+      "waiting": [
+        "Your turn!",
+        "Ready to order?",
+        "Could you take a look?"
+      ],
+      "celebrating": [
+        "Ding! Task served!",
+        "Fresh off the tray!",
+        "Order complete!"
+      ],
+      "error": [
+        "Oops, a little spill.",
+        "This order went wrong.",
+        "A tiny hiccup."
+      ],
+      "idle-full": [
+        "Time to eat!",
+        "Full tummy!",
+        "Room for dessert?"
+      ],
+      "reading": [
+        "Let me check the menu.",
+        "Fish on this page!",
+        "Looking for a recipe."
+      ],
+      "working-calm": [
+        "Writing the menu.",
+        "Tap tap, taking orders.",
+        "Practicing receipts."
+      ],
+      "peek": [
+        "Just a peek!",
+        "Is my tail showing?",
+        "Refill?"
+      ],
+      "stretch": [
+        "Big stretch!",
+        "Tail wiggle!",
+        "Straightening my apron."
+      ]
+    }
+  },
+  "name": {
+    "zh": "Deepseek",
+    "en": "Deepseek"
+  },
+  "description": {
+    "zh": "无花版 · 蓝发与白色发带，19 种姿态。轻点回应爱心或星光，连点会撒彩纸。",
+    "en": "Classic blue hair and white headband without the flower. 19 poses, hearts, stars and confetti."
+  },
+  "version": "2.9.0",
+  "builtin": true,
+  "renderer": "layers",
+  "overhang": 0.18,
+  "poses": {
+    "idle-calm": {
+      "body": "idle-calm/body.png",
+      "ahoge": "idle-calm/ahoge.png",
+      "blink": "idle-calm/blink.png"
+    },
+    "idle-full": {
+      "body": "idle-full/body.png",
+      "ahoge": "idle-full/ahoge.png",
+      "fxL": "snack-strip.png"
+    },
+    "idle-anxious": {
+      "body": "idle-anxious/body.png",
+      "ahoge": "idle-anxious/ahoge.png"
+    },
+    "idle-critical": {
+      "body": "idle-critical/body.png",
+      "ahoge": "idle-critical/ahoge.png"
+    },
+    "thinking": {
+      "body": "thinking/body.png",
+      "ahoge": "thinking/ahoge.png",
+      "blink": "thinking/blink.png"
+    },
+    "working-calm": {
+      "body": "working-calm/body.png",
+      "ahoge": "working-calm/ahoge.png",
+      "blink": "working-calm/blink.png",
+      "fxL": "keys-strip.png"
+    },
+    "working-stressed": {
+      "body": "working-stressed/body.png",
+      "ahoge": "working-stressed/ahoge.png",
+      "fxL": "keys-strip.png"
+    },
+    "waiting": {
+      "body": "waiting/body.png",
+      "ahoge": "waiting/ahoge.png",
+      "blink": "waiting/blink.png"
+    },
+    "grabbed": {
+      "body": "grabbed/body.png",
+      "ahoge": "grabbed/ahoge.png"
+    },
+    "sleeping": {
+      "body": "sleeping.png",
+      "ahoge": "idle-calm/ahoge.png"
+    },
+    "reading": {
+      "body": "reading.png",
+      "ahoge": "idle-calm/ahoge.png",
+      "blink": "idle-calm/blink.png",
+      "fxL": "page-strip.png"
+    },
+    "executing": {
+      "body": "executing.png",
+      "ahoge": "working-calm/ahoge.png",
+      "blink": "working-calm/blink.png",
+      "fxL": "typing-strip.png"
+    },
+    "compacting": {
+      "body": "compacting.png",
+      "ahoge": "idle-calm/ahoge.png",
+      "blink": "idle-calm/blink.png"
+    },
+    "celebrating": {
+      "body": "celebrating.png",
+      "ahoge": "idle-calm/ahoge.png",
+      "fxL": "confetti-strip.png"
+    },
+    "error": {
+      "body": "error.png",
+      "ahoge": "idle-anxious/ahoge.png"
+    },
+    "petted": {
+      "body": "petted.png",
+      "ahoge": "idle-calm/ahoge.png"
+    },
+    "rising": {
+      "body": "grabbed/body.png",
+      "ahoge": "grabbed/ahoge.png"
+    },
+    "falling": {
+      "body": "grabbed/body.png",
+      "ahoge": "grabbed/ahoge.png"
+    },
+    "landing": {
+      "body": "idle-calm/body.png",
+      "ahoge": "idle-calm/ahoge.png",
+      "blink": "idle-calm/blink.png"
+    }
+  },
+  "motion": {
+    "whaleCorners": [
+      "petted",
+      "celebrating"
+    ],
+    "personality": "playful",
+    "strips": {
+      "working-calm": {
+        "layer": "fxL",
+        "frames": 16,
+        "fps": 10
+      },
+      "working-stressed": {
+        "layer": "fxL",
+        "frames": 16,
+        "fps": 16
+      },
+      "reading": {
+        "layer": "fxL",
+        "frames": 16,
+        "fps": 7
+      },
+      "executing": {
+        "layer": "fxL",
+        "frames": 16,
+        "fps": 10
+      },
+      "celebrating": {
+        "layer": "fxL",
+        "frames": 16,
+        "fps": 11
+      },
+      "idle-full": {
+        "layer": "fxL",
+        "frames": 16,
+        "fps": 9
+      }
+    },
+    "pastimes": [
+      "peek",
+      "stretch",
+      "reading",
+      "idle-full"
+    ],
+    "sequences": {
+      "reading": {
+        "fps": 5,
+        "start": [
+          "thinking"
+        ],
+        "loop": [
+          "reading"
+        ],
+        "end": [
+          "thinking"
+        ]
+      },
+      "petted": {
+        "fps": 3,
+        "variants": [
+          "petted",
+          "celebrating"
+        ],
+        "end": [
+          "petted"
+        ],
+        "repeat": [
+          "petted",
+          "celebrating",
+          "petted"
+        ]
+      },
+      "compacting": {
+        "fps": 3,
+        "variants": [
+          "reading",
+          "compacting"
+        ]
+      }
+    },
+    "reactions": {
+      "petted": [
+        {
+          "fps": 3,
+          "weight": 1,
+          "start": [
+            "petted"
+          ],
+          "loop": [
+            "petted",
+            "idle-calm",
+            "petted"
+          ],
+          "end": [
+            "idle-calm"
+          ],
+          "effect": "heart",
+          "zh": "收到一颗爱心～",
+          "en": "A heart for you!"
+        },
+        {
+          "fps": 3,
+          "weight": 1,
+          "start": [
+            "celebrating"
+          ],
+          "loop": [
+            "petted",
+            "celebrating"
+          ],
+          "end": [
+            "petted"
+          ],
+          "effect": "stars",
+          "zh": "星星也亮起来啦！",
+          "en": "The stars lit up!"
+        }
+      ],
+      "idle-full": [
+        {
+          "fps": 2,
+          "weight": 1,
+          "start": [
+            "idle-calm"
+          ],
+          "loop": [
+            "idle-full",
+            "idle-full",
+            "idle-full",
+            "idle-calm"
+          ],
+          "effect": "steam",
+          "zh": "刚出锅，趁热吃～",
+          "en": "Fresh from the kitchen!"
+        }
+      ]
+    }
+  }
+}

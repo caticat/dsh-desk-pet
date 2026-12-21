@@ -22,6 +22,13 @@ export const actions = {
   landing:    { zh: '着陆', en: 'Landing', priority: 99, fallback: 'idle-calm' },
 }
 
+export const bundledNames={deepseek:'Deepseek',whale:'Deepseek(*)','whale-hoodie':'Claude(Deepseek)'}
+const order=Object.keys(bundledNames)
+export function byCompanionOrder(a,b){
+  const rank=item=>item.builtin && order.includes(item.id)?order.indexOf(item.id):order.length
+  return rank(a)-rank(b)
+}
+
 export const petEffects = ['none','stars','heart','sweat','steam','surprise']
 export const poseKeys = Object.keys(actions)
 export const required = poseKeys.filter(key => !actions[key].fallback)

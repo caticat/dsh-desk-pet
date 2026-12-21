@@ -61,7 +61,7 @@ async function inspect(file) {
     }
   }
   if (motion?.personality && !normalizeMotion(motion).personality) warnings.push('Unknown personality')
-  if (['whale', 'whale-hoodie'].includes(id)) warnings.push('Bundled ID. Rename before local import.')
+  if (['deepseek', 'whale', 'whale-hoodie'].includes(id)) warnings.push('Bundled ID. Rename before local import.')
   for (const lang of ['en','zh']) if (!manifest.name?.[lang]) warnings.push('Missing name.' + lang)
   console.log(id + ' · ' + (poseKeys.length - missing.length) + '/' + poseKeys.length + ' poses · ' + unique.size + ' body files · ' +
     strips.size + ' strips · ' + (total / 1048576).toFixed(2) + ' MiB')

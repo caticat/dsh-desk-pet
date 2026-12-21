@@ -74,7 +74,7 @@ function Editor({ t, busy, install, catalog=[], installed=[],slot,switchSlot,kee
   const [art, setArt] = React.useState({})
   const effect=meta.effects?.[effectEvent]||''
   const taken=[...catalog,...installed].some(item=>item.id===meta.id.trim().toLowerCase()) ||
-    /^(whale|whale-hoodie|slime|previews|catalog-previews)$/i.test(meta.id.trim())
+    /^(deepseek|whale|whale-hoodie|slime|previews|catalog-previews)$/i.test(meta.id.trim())
   const invalidId = !!meta.id && !validNewSkinId(meta.id)
   const [error, setError] = React.useState('')
   const [working, setWorking] = React.useState(false)

@@ -60,7 +60,7 @@ assert.equal(pack.manifest.minPluginVersion,'2.0.0')
 assert.equal(pack.manifest.motion.sequences.reading.fps,5)
 assert.equal(pack.manifest.privateNote,undefined)
 assert.deepEqual(pack.entries.map(e=>e[0]),['demo/manifest.json','demo/art-0.png'])
-for (const bad of [{id:'whale'},{id:'../bad'},{version:'01.0.0'},{rightsConfirmed:false},{tags:['x'.repeat(21)]}])
+for (const bad of [{id:'deepseek'},{id:'whale'},{id:'../bad'},{version:'01.0.0'},{rightsConfirmed:false},{tags:['x'.repeat(21)]}])
   await assert.rejects(prepareSubmission({...meta,...bad},source))
 const local = {headers:{host:'localhost:8000',origin:'http://localhost:8000','x-desk-pet':'submit'},socket:{remoteAddress:'127.0.0.1'}}
 assert.ok(localOrigin(local))

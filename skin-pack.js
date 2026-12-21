@@ -48,7 +48,7 @@ export function zip(entries) {
 
 export function validNewSkinId(id) {
   return typeof id === 'string' && /^[a-z0-9][a-z0-9_-]{0,47}$/.test(id) &&
-    !/^(whale|whale-hoodie|slime|previews|catalog-previews|con|prn|aux|nul|com\d|lpt\d)$/.test(id)
+    !/^(deepseek|whale|whale-hoodie|slime|previews|catalog-previews|con|prn|aux|nul|com\d|lpt\d)$/.test(id)
 }
 
 export async function makeSkinPack({ id, zh, en, personality, files, speech, persona, bindings, sequences, effects, art={}, motion={}, reactions, pastimes, overhang, preview }) {

@@ -227,6 +227,12 @@ var deskPet = (() => {
     falling: { zh: "下落", en: "Falling", priority: 99, fallback: "grabbed" },
     landing: { zh: "着陆", en: "Landing", priority: 99, fallback: "idle-calm" }
   };
+  var bundledNames = { deepseek: "Deepseek", whale: "Deepseek(*)", "whale-hoodie": "Claude(Deepseek)" };
+  var order = Object.keys(bundledNames);
+  function byCompanionOrder(a, b) {
+    const rank = (item) => item.builtin && order.includes(item.id) ? order.indexOf(item.id) : order.length;
+    return rank(a) - rank(b);
+  }
   var petEffects = ["none", "stars", "heart", "sweat", "steam", "surprise"];
   var poseKeys = Object.keys(actions);
   var required = poseKeys.filter((key2) => !actions[key2].fallback);
@@ -639,17 +645,18 @@ var deskPet = (() => {
   }
   var ROUTE_SEGMENT = "/dsh-desk-pet";
   var BUILTIN_SKINS = [
-    {
-      id: "whale",
+    ...Object.entries(bundledNames).map(([id, label2]) => ({
+      id,
       kind: "layers",
       builtin: true,
       overhang: 0.18,
-      name: { zh: "像素大肥鱼", en: "Pixel Whale Maid" },
+      name: { zh: label2, en: label2 },
       description: {
-        zh: "女仆装大肥鱼，19 种姿态，支持读书、敲电脑、打盹和摸头。",
-        en: "Maid outfit pixel whale with 19 animated poses (ahoge, blink, sparkles)"
-      }
-    },
+        deepseek: { zh: "无花版 · 蓝发与白色发带，19 种姿态。", en: "Blue hair and white headband · 19 poses." },
+        whale: { zh: "女仆装与向日葵发饰，19 种姿态。", en: "Maid outfit and sunflower · 19 poses." },
+        "whale-hoodie": { zh: "米白卫衣与 Claude 工牌，19 种姿态。", en: "Cream hoodie and Claude badge · 19 poses." }
+      }[id]
+    })),
     {
       id: "slime",
       kind: "slime",
@@ -760,7 +767,7 @@ var deskPet = (() => {
       speech: normalizeSpeech(entry.speech),
       builtin: entry.source !== "user",
       overhang: Number.isFinite(entry.overhang) ? entry.overhang : 0,
-      name: entry.name,
+      name: entry.source !== "user" && Object.hasOwn(bundledNames, id) ? { zh: bundledNames[id], en: bundledNames[id] } : entry.name,
       github: entry.github,
       author: entry.author,
       license: entry.license,
@@ -793,7 +800,7 @@ var deskPet = (() => {
       }
       if (!list.length) throw new Error("Empty skin list");
       putSkins({
-        list,
+        list: list.sort(byCompanionOrder),
         offline: !!data.offline,
         refreshing: false,
         catalog: Array.isArray(data.catalog) ? data.catalog : [],
@@ -1692,9 +1699,16 @@ var deskPet = (() => {
     const label2 = typeof name === "string" ? name : name?.[services.language()] || name?.zh || name?.en;
     return typeof label2 === "string" && label2.trim() ? [...label2.trim()].slice(0, 80).join("") : skin;
   }
+  var legacyLabels = /* @__PURE__ */ new Map([
+    ["whale", ["像素大肥鱼", "Pixel Whale Maid"]],
+    ["whale-hoodie", ["卫衣大肥鱼 (Claude)", "Hoodie Whale (Claude)", "卫衣大肥鱼", "Hoodie Whale"]]
+  ]);
+  function displayName(id, value) {
+    return skinMeta(id)?.builtin && legacyLabels.get(id)?.includes(value) ? chatTitle(id) : value;
+  }
   var roleKey = (skin) => "dsh-desk-pet.role." + skin;
   function preset(skin, t) {
-    const defaults = /* @__PURE__ */ new Map([["whale", "whale"], ["whale-hoodie", "hoodie"], ["slime", "slime"], ["sakiko", "sakiko"]]);
+    const defaults = /* @__PURE__ */ new Map([["deepseek", "whale"], ["whale", "whale"], ["whale-hoodie", "hoodie"], ["slime", "slime"], ["sakiko", "sakiko"]]);
     const profile = skinMeta(skin)?.motion?.personality || "playful";
     const known = defaults.get(skin);
     const name = skin === "sakiko" ? services.language() === "zh" ? "丰川祥子" : "Sakiko" : known ? chatTitle(skin) : t("role.generic");
@@ -1703,7 +1717,7 @@ var deskPet = (() => {
   function readRole(skin, t) {
     try {
       const saved = JSON.parse(window.localStorage.getItem(roleKey(skin)));
-      if (saved && ["name", "address", "prompt"].every((k) => typeof saved[k] === "string")) return saved;
+      if (saved && ["name", "address", "prompt"].every((k) => typeof saved[k] === "string")) return { ...saved, name: displayName(skin, saved.name) };
     } catch {
     }
     return preset(skin, t);
@@ -1775,7 +1789,7 @@ var deskPet = (() => {
       for (const { id } of list) {
         const role = JSON.parse(window.localStorage.getItem(roleKey(id)) || "null");
         const { selected } = await modelPreference(id, "status");
-        if (role || selected) entries.push({ id, role: role && { name: role.name, address: role.address, prompt: role.prompt }, model: selected || null });
+        if (role || selected) entries.push({ id, role: role && { name: displayName(id, role.name), address: role.address, prompt: role.prompt }, model: selected || null });
       }
       return entries;
     });
@@ -1786,10 +1800,11 @@ var deskPet = (() => {
       for (const { id, role, model } of entries) {
         try {
           if (role) {
-            window.localStorage.setItem(roleKey(id), JSON.stringify(role));
+            const imported = { ...role, name: displayName(id, role.name) };
+            window.localStorage.setItem(roleKey(id), JSON.stringify(imported));
             drafts2.delete(id);
             const chat = readLinks().get(id);
-            if (chat?.id) await syncLinked(id, chat, role);
+            if (chat?.id) await syncLinked(id, chat, imported);
           }
           if (model) {
             await modelPreference(id, "save", model);
@@ -1993,6 +2008,17 @@ var deskPet = (() => {
       links.set(skin, chat);
       save(links);
     }
+    const previousTitle = rows[chat.id]?.title || rows[chat.id]?.displayTitle;
+    if (!chat.needsTitle && previousTitle && displayName(skin, previousTitle) !== previousTitle) {
+      try {
+        await bounded(sessions.using(
+          chat.id,
+          { source: "workspaceOperation" },
+          (ref) => ref.binding.session.rename(chatTitle(skin))
+        ));
+      } catch {
+      }
+    }
     if (chat.needsTitle) {
       try {
         const title = chatTitle(skin);
@@ -2051,7 +2077,7 @@ var deskPet = (() => {
             const rows = list?.byId;
             const options = project.history.filter((id) => project.sessionIds.includes(id) && rows?.[id] && !rows[id].archived && !rows[id].deleted);
             if (!rows || list.phase && list.phase !== "ready" || options.some((id) => !rows[id])) throw Error("chat.loading");
-            const titles = options.map((id) => rows[id].title || rows[id].displayTitle || id);
+            const titles = options.map((id) => displayName(skin, rows[id].title || rows[id].displayTitle || id));
             setChoice(options[0] || "");
             setHistory(options.map((id, i) => ({
               id,
@@ -2098,7 +2124,7 @@ var deskPet = (() => {
     const retry = link2?.id && (!row || row.unavailable);
     const label2 = busy ? "chat.opening" : gone ? "chat.recreate" : retry ? "chat.tryAgain" : here ? "chat.here" : link2?.id ? "chat.resume" : link2?.detached ? "chat.create" : "chat.open";
     const hint = gone || retry ? "chat.recoverHint" : other ? "chat.other" : volatileLinks ? "chat.temporary" : link2?.needsSync ? "chat.pending" : link2?.keepHost ? "chat.restored" : here ? "chat.activeHint" : link2?.id ? "chat.resumeHint" : "chat.hint";
-    const title = row?.title || row?.displayTitle;
+    const title = displayName(skin, row?.title || row?.displayTitle);
     const description = hint === "chat.resumeHint" && title ? t("chat.readyHint", { name: title }) : t(hint);
     const state = gone ? "chat.gone" : retry ? "chat.retry" : here ? "chat.viewing" : link2?.id ? "chat.ready" : "chat.none";
     return h(
@@ -3126,7 +3152,7 @@ var deskPet = (() => {
     return blob;
   }
   function validNewSkinId(id) {
-    return typeof id === "string" && /^[a-z0-9][a-z0-9_-]{0,47}$/.test(id) && !/^(whale|whale-hoodie|slime|previews|catalog-previews|con|prn|aux|nul|com\d|lpt\d)$/.test(id);
+    return typeof id === "string" && /^[a-z0-9][a-z0-9_-]{0,47}$/.test(id) && !/^(deepseek|whale|whale-hoodie|slime|previews|catalog-previews|con|prn|aux|nul|com\d|lpt\d)$/.test(id);
   }
   async function makeSkinPack({ id, zh, en, personality: personality2, files, speech, persona, bindings, sequences, effects, art = {}, motion = {}, reactions, pastimes, overhang, preview }) {
     if (!validNewSkinId(id)) throw Error("skin.badId");
@@ -4303,7 +4329,7 @@ var deskPet = (() => {
     const actual = Object.keys(meta?.poses || {}).find((key2) => meta.poses[key2] === layers);
     const clip = meta?.motion?.strips?.[actual];
     const effect = store.get().settings.effectOverrides[props.skin]?.[props.event || pose] || props.reactionEffect || meta?.motion?.effects?.[props.event || pose];
-    const corners = meta?.motion?.whaleCorners || (meta?.builtin && ["whale", "whale-hoodie"].includes(meta.id) ? ["petted", "celebrating"] : null);
+    const corners = meta?.motion?.whaleCorners || (meta?.builtin && ["deepseek", "whale", "whale-hoodie"].includes(meta.id) ? ["petted", "celebrating"] : null);
     const separate = corners?.includes(actual);
     const donor = effect === "heart" ? "petted" : effect === "stars" ? "celebrating" : !effect && separate ? actual : null;
     const accent2 = corners?.includes(donor) && meta.poses[donor]?.body;
@@ -6149,7 +6175,7 @@ var deskPet = (() => {
     const [meta, setMeta] = React.useState({ id: "", zh: "", en: "", personality: "playful" });
     const [art, setArt] = React.useState({});
     const effect = meta.effects?.[effectEvent] || "";
-    const taken = [...catalog, ...installed].some((item) => item.id === meta.id.trim().toLowerCase()) || /^(whale|whale-hoodie|slime|previews|catalog-previews)$/i.test(meta.id.trim());
+    const taken = [...catalog, ...installed].some((item) => item.id === meta.id.trim().toLowerCase()) || /^(deepseek|whale|whale-hoodie|slime|previews|catalog-previews)$/i.test(meta.id.trim());
     const invalidId = !!meta.id && !validNewSkinId(meta.id);
     const [error, setError] = React.useState("");
     const [working, setWorking] = React.useState(false);
@@ -7304,7 +7330,7 @@ var deskPet = (() => {
     const [sheet, setSheet] = React.useState("");
     const [sheetError, setSheetError] = React.useState(false);
     const [tag, setTag] = React.useState("");
-    const [order, setOrder] = React.useState("featured");
+    const [order2, setOrder] = React.useState("featured");
     const [search, setSearch] = React.useState("");
     const [compact, setCompact] = React.useState(false);
     const [sort, setSort] = React.useState("default");
@@ -7324,11 +7350,11 @@ var deskPet = (() => {
       const names = [item.id, item.author, item.github, ...item.tags || [], skinText(item.name), item.name?.zh, item.name?.en];
       return names.join(" ").toLowerCase().includes(query.trim().toLowerCase());
     });
-    if (order === "newest") visible.sort((a, b) => (b.updated || 0) - (a.updated || 0));
-    if (order === "byName") visible.sort((a, b) => skinText(a.name).localeCompare(skinText(b.name), services.language()));
+    if (order2 === "newest") visible.sort((a, b) => (b.updated || 0) - (a.updated || 0));
+    if (order2 === "byName") visible.sort((a, b) => skinText(a.name).localeCompare(skinText(b.name), services.language()));
     var busy = !!snapshot.busy || snapshot.refreshing;
     var nameStyle = { fontSize: "12px", textAlign: "center", overflowWrap: "anywhere" };
-    const filtered = query || author || tag || category !== "category" || filter !== "all" || order !== "featured";
+    const filtered = query || author || tag || category !== "category" || filter !== "all" || order2 !== "featured";
     function resetStore(next = "all") {
       setQuery("");
       setAuthor("");
@@ -7771,12 +7797,12 @@ var deskPet = (() => {
             ))
           )
         ),
-        h("details", { className: "dp-community dp-filters", name: "dp-catalog" }, h("summary", null, t("skin.advanced") + (tag || category !== "category" || order !== "featured" ? " •" : "")), h(
+        h("details", { className: "dp-community dp-filters", name: "dp-catalog" }, h("summary", null, t("skin.advanced") + (tag || category !== "category" || order2 !== "featured" ? " •" : "")), h(
           "div",
           { className: "dp-actions" },
           selector(t("skin.category"), ["category", ...categories], category, setCategory, (k) => t("skin." + k), "store-category"),
           selector(t("skin.filterTag"), ["", ...tags], tag, setTag, (k) => k || t("skin.filterTag"), "store-tag"),
-          selector(t("skin.order"), ["featured", "byName", "newest"], order, setOrder, (k) => t("skin." + k), "store-order")
+          selector(t("skin.order"), ["featured", "byName", "newest"], order2, setOrder, (k) => t("skin." + k), "store-order")
         )),
         !visible.length && !busy && !snapshot.error && !(snapshot.offline && !catalog.length) ? h(
           "div",
@@ -8370,7 +8396,7 @@ var deskPet = (() => {
     "prefs.diagnostic": "{name} · v{version} · {count} · {state}",
     "prefs.catalogCount": "{n} companions",
     "group.tools": "Backup and diagnostics",
-    "prefs.backupMissing": "“{id}” is not installed. Restoring will switch to Pixel Whale Maid.",
+    "prefs.backupMissing": "“{id}” is not installed. Restoring will switch to Deepseek(*).",
     "prefs.backupConfirm": "Restore and replace settings",
     "prefs.backupPreview": "After restore: {name} · {size} px",
     "prefs.notifyGranted": "Allowed",
@@ -8832,7 +8858,7 @@ var deskPet = (() => {
     "passThrough.label": "Mouse-through",
     "passThrough.hint": "Hover to hide the companion. Hold Ctrl to click or drag it.",
     "skin.label": "Switch companion",
-    "skin.whale": "Pixel Whale Maid",
+    "skin.whale": "Deepseek(*)",
     "skin.slime": "Gel Slime (Classic)",
     "skin.refresh": "Refresh",
     "skin.active": "In use",
@@ -9011,7 +9037,7 @@ var deskPet = (() => {
     "prefs.diagnostic": "{name} · v{version} · {count} · {state}",
     "prefs.catalogCount": "{n} 位伙伴",
     "group.tools": "设置备份与诊断",
-    "prefs.backupMissing": "本机未安装「{id}」。继续恢复会切换到像素大肥鱼。",
+    "prefs.backupMissing": "本机未安装「{id}」。继续恢复会切换到Deepseek(*)。",
     "prefs.backupConfirm": "确认替换设置",
     "prefs.backupPreview": "恢复后使用「{name}」 · {size} px",
     "prefs.notifyGranted": "已允许",
@@ -9473,7 +9499,7 @@ var deskPet = (() => {
     "passThrough.label": "鼠标穿透",
     "passThrough.hint": "鼠标经过时隐藏伙伴，按住 Ctrl 即可点击或拖动。",
     "skin.label": "切换伙伴",
-    "skin.whale": "像素大肥鱼",
+    "skin.whale": "Deepseek(*)",
     "skin.slime": "凝胶史莱姆（经典）",
     "skin.refresh": "刷新",
     "skin.active": "使用中",

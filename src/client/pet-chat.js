@@ -135,9 +135,18 @@ function chatTitle(skin) {
   return typeof label === 'string' && label.trim() ? [...label.trim()].slice(0,80).join('') : skin
 }
 
+// Only exact former defaults on built-ins qualify. Leave user titles and IDs alone.
+const legacyLabels=new Map([
+  ['whale',['像素大肥鱼','Pixel Whale Maid']],
+  ['whale-hoodie',['卫衣大肥鱼 (Claude)','Hoodie Whale (Claude)','卫衣大肥鱼','Hoodie Whale']]
+])
+function displayName(id,value){
+  return skinMeta(id)?.builtin && legacyLabels.get(id)?.includes(value)?chatTitle(id):value
+}
+
 const roleKey = skin => 'dsh-desk-pet.role.'+skin
 function preset(skin,t) {
-  const defaults = new Map([['whale','whale'],['whale-hoodie','hoodie'],['slime','slime'],['sakiko','sakiko']])
+  const defaults = new Map([['deepseek','whale'],['whale','whale'],['whale-hoodie','hoodie'],['slime','slime'],['sakiko','sakiko']])
   const profile = skinMeta(skin)?.motion?.personality || 'playful'
   const known = defaults.get(skin)
   // Imported artwork never supplies executable instructions to the model.
@@ -149,7 +158,7 @@ function preset(skin,t) {
 function readRole(skin,t) {
   try {
     const saved = JSON.parse(window.localStorage.getItem(roleKey(skin)))
-    if (saved && ['name','address','prompt'].every(k=>typeof saved[k]==='string')) return saved
+    if (saved && ['name','address','prompt'].every(k=>typeof saved[k]==='string')) return {...saved,name:displayName(skin,saved.name)}
   } catch { /* No local customization. */ }
   return preset(skin,t)
 }
@@ -219,7 +228,7 @@ export function exportPrivate(list) {
     for(const {id} of list){
       const role=JSON.parse(window.localStorage.getItem(roleKey(id))||'null')
       const {selected}=await modelPreference(id,'status')
-      if(role || selected)entries.push({id,role:role && {name:role.name,address:role.address,prompt:role.prompt},model:selected||null})
+      if(role || selected)entries.push({id,role:role && {name:displayName(id,role.name),address:role.address,prompt:role.prompt},model:selected||null})
     }
     return entries
   })
@@ -231,10 +240,11 @@ export function importPrivate(entries) {
     for(const {id,role,model} of entries) {
       try {
         if(role) {
-          window.localStorage.setItem(roleKey(id),JSON.stringify(role))
+          const imported={...role,name:displayName(id,role.name)}
+          window.localStorage.setItem(roleKey(id),JSON.stringify(imported))
           drafts.delete(id)
           const chat=readLinks().get(id)
-          if(chat?.id)await syncLinked(id,chat,role)
+          if(chat?.id)await syncLinked(id,chat,imported)
         }
         if(model) {
           await modelPreference(id,'save',model)
@@ -392,6 +402,14 @@ async function openChat(skin, token, origin,mode,target) {
     links.set(skin,chat)
     save(links)
   }
+  const previousTitle=rows[chat.id]?.title || rows[chat.id]?.displayTitle
+  if(!chat.needsTitle && previousTitle && displayName(skin,previousTitle)!==previousTitle){
+    // An optional cosmetic migration should never prevent resuming the chat.
+    try{
+      await bounded(sessions.using(chat.id,{source:'workspaceOperation'},
+        ref=>ref.binding.session.rename(chatTitle(skin))))
+    }catch{}
+  }
   if (chat.needsTitle) {
     try {
       const title = chatTitle(skin)
@@ -447,7 +465,7 @@ export function PetChat({skin,t,close,resetVersion=0}) {
           const rows=list?.byId
           const options=project.history.filter(id=>project.sessionIds.includes(id) && rows?.[id] && !rows[id].archived && !rows[id].deleted)
           if (!rows || (list.phase && list.phase!=='ready') || options.some(id=>!rows[id])) throw Error('chat.loading')
-          const titles=options.map(id=>rows[id].title || rows[id].displayTitle || id)
+          const titles=options.map(id=>displayName(skin,rows[id].title || rows[id].displayTitle || id))
           setChoice(options[0] || '')
           setHistory(options.map((id,i)=>({
             id,title:titles.indexOf(titles[i])===titles.lastIndexOf(titles[i]) ? titles[i] : titles[i]+' · '+id.slice(-8)
@@ -481,7 +499,7 @@ export function PetChat({skin,t,close,resetVersion=0}) {
   const label=busy?'chat.opening':gone?'chat.recreate':retry?'chat.tryAgain':here?'chat.here':link?.id?'chat.resume':link?.detached?'chat.create':'chat.open'
   const hint=gone || retry?'chat.recoverHint':other ? 'chat.other' : volatileLinks ? 'chat.temporary' : link?.needsSync ? 'chat.pending' :
     link?.keepHost ? 'chat.restored' : here ? 'chat.activeHint' : link?.id ? 'chat.resumeHint' : 'chat.hint'
-  const title=row?.title || row?.displayTitle
+  const title=displayName(skin,row?.title || row?.displayTitle)
   const description=hint==='chat.resumeHint' && title ? t('chat.readyHint',{name:title}) : t(hint)
   const state=gone?'chat.gone':retry?'chat.retry':here?'chat.viewing':link?.id?'chat.ready':'chat.none'
   return h('div',{className:'dp-chat-area'},

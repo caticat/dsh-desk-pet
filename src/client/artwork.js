@@ -198,7 +198,7 @@ export function WhaleArt(props) {
   const effect=store.get().settings.effectOverrides[props.skin]?.[props.event || pose] || props.reactionEffect || meta?.motion?.effects?.[props.event || pose]
 
   const corners=meta?.motion?.whaleCorners ||
-    (meta?.builtin && ['whale','whale-hoodie'].includes(meta.id)?['petted','celebrating']:null)
+    (meta?.builtin && ['deepseek','whale','whale-hoodie'].includes(meta.id)?['petted','celebrating']:null)
   const separate=corners?.includes(actual)
   const donor=effect==='heart'?'petted':effect==='stars'?'celebrating':!effect && separate?actual:null
   const accent=corners?.includes(donor) && meta.poses[donor]?.body

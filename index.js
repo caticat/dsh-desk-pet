@@ -1,7 +1,7 @@
 import { petCatalog, validateChoice, currentModel, selectPetModel } from './pet-models.js'
 import { randomUUID } from 'node:crypto'
 import { metadata, submissionRoute } from './community.js'
-import { replyText, required, publicPersona, normalizeSpeech, normalizeMotion, spriteLayers } from './actions.js'
+import { byCompanionOrder, replyText, required, publicPersona, normalizeSpeech, normalizeMotion, spriteLayers } from './actions.js'
 /**
  * Host half of dsh-desk-pet.
  *
@@ -417,7 +417,7 @@ async function bundledSkins() {
     preview: null,
     poses: null,
   })
-  return list
+  return list.sort(byCompanionOrder)
 }
 
 function upgradeAllowed(installed, candidate) {
