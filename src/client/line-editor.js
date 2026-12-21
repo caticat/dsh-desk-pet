@@ -53,6 +53,10 @@ export function LineEditor({ skin, name, settings, t, draft, onEdit, tools }) {
   function row(key) {
     const title = t((['hello', 'peek', 'stretch'].includes(key) ? 'lines.' : 'pose.') + key)
     const id = 'dpet-line-' + key
+    const enabled=draft||(!settings.basicMode && settings.animations && settings.routines && !settings.defaultActions[skin.id] && !settings.poseOverrides[skin.id]?.[key])
+    const sets=(enabled && skin.motion?.reactions?.[key]||[]).map(row=>row[lang]).filter(Boolean)
+    const samples=custom(key).trim() && !draft?customLines(custom(key)):
+      [...new Set([...sets,...(custom(key).trim()?customLines(custom(key)):[].concat(skin.speech?.[lang]?.[key]||preset(skin,key,lang)))])]
     return h('div', { key },
       h('div', { className: 'dp-line' },
         h('label', { htmlFor: id }, title),
@@ -64,7 +68,8 @@ export function LineEditor({ skin, name, settings, t, draft, onEdit, tools }) {
           onClick: () => setExample(example === key ? '' : key) }, t('lines.preview'))),
       limited === prefix + key && h('small',{ role:'status', className:'dp-note', 'data-limit':key },t('lines.limited')),
       example === key && h('div', { className: 'dp-example', role: 'status', lang },
-        (custom(key).trim() ? customLines(custom(key)) : [].concat(skin.speech?.[lang]?.[key] || preset(skin, key, lang)))
+        sets.length>0 && h('div',{className:'dp-note'},t(!draft && custom(key).trim()?'hub.localWins':'hub.setWins')),
+        samples
           .map((text, index) => h(Bubble, { key:index, text }))))
   }
 

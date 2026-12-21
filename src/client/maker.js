@@ -1,7 +1,9 @@
 import {ReactionEditor} from './reactions.js'
 import { framesFrom, fromInstalled } from './frames.js'
 import { WorkingFx } from './artwork.js'
-import { Timeline } from './sequence.js'
+import { idleDefaults,idleDuration } from './personality.js'
+import {idleActivities} from '../../actions.js'
+import { Timeline,timing,inspectMotion } from './sequence.js'
 import { draftStore } from './draft.js'
 import { LineEditor } from './line-editor.js'
 import { Submission } from './community.js'
@@ -36,11 +38,13 @@ export function SkinMaker(props) {
       return ['2','3','4','5'].includes(value)?value:'current'
     }catch{return 'current'}
   })
+  const [reload,setReload]=React.useState(0)
   const changed=React.useRef(false)
-  return h(Editor,{...props,key:slot,slot,keepOpen:changed.current,switchSlot:next=>{
+  return h(Editor,{...props,key:slot+reload,slot,keepOpen:changed.current,switchSlot:next=>{
     changed.current=true
     try{window.localStorage.setItem('dsh-desk-pet.slot',next)}catch{}
-    setSlot(next)
+    if(next===slot)setReload(n=>n+1)
+    else setSlot(next)
   }})
 }
 
@@ -54,6 +58,10 @@ function Editor({ t, busy, install, catalog=[], installed=[],slot,switchSlot,kee
   const [storage,setStorage] = React.useState(available ? 'loading' : 'temporary')
   const ready = storage !== 'loading'
   const baseline = React.useRef(null)
+  const [savedAt,setSavedAt]=React.useState(0)
+  const [retry,setRetry]=React.useState(0)
+  const [discard,setDiscard]=React.useState('')
+  const [destination,setDestination]=React.useState('')
   const [status,setStatus] = React.useState(available ? 'draft.loading' : 'draft.error')
   const [reset,setReset] = React.useState(false)
   const [draft,setDraft] = React.useState({})
@@ -70,6 +78,7 @@ function Editor({ t, busy, install, catalog=[], installed=[],slot,switchSlot,kee
   React.useEffect(()=>setRepairUndo(null),[art])
   function cancelConfirm(){
     setReset(false)
+    setDiscard('')
     setCopying(false)
   }
   React.useEffect(()=>{setSubmission(null);cancelConfirm()},[art,meta,draft])
@@ -99,6 +108,7 @@ function Editor({ t, busy, install, catalog=[], installed=[],slot,switchSlot,kee
           restored[key] = {...item,url}
         }
         baseline.current = { meta:saved.meta, draft:saved.draft, art:restored }
+        setSavedAt(saved.savedAt||0)
         setMeta(saved.meta)
         setArt(restored)
         setDraft(saved.draft)
@@ -108,22 +118,35 @@ function Editor({ t, busy, install, catalog=[], installed=[],slot,switchSlot,kee
     }).catch(()=>{window.clearTimeout(timeout);temporary()})
     return ()=>{alive=false;window.clearTimeout(timeout)}
   },[])
+  function snapshot(){
+    const items=Object.fromEntries(Object.entries(art).map(([key,item])=>[key,{...item,url:undefined}]))
+    return {meta,draft,art:items,savedAt:Date.now()}
+  }
+  async function duplicate(){
+    setWorking(true)
+    try{
+      await draftStore(snapshot(),destination,true)
+      setError('')
+      switchSlot(destination)
+    }catch(e){setError(e.message==='hub.occupied'?'hub.occupied':'draft.error')}
+    finally{setWorking(false)}
+  }
   React.useEffect(()=>{
     // Only a successful read followed by an edit may replace the existing draft.
     if (storage !== 'ready') return
     const initial = baseline.current
     if (initial && initial.meta === meta && initial.art === art && initial.draft === draft) return
     baseline.current = null
-    const items = Object.fromEntries(Object.entries(art).map(([key,item])=>[key,{...item,url:undefined}]))
-    const empty = !Object.keys(items).length && !meta.id && !meta.en && !meta.zh &&
+    const data=snapshot()
+    const empty = !Object.keys(art).length && !meta.label && !meta.id && !meta.en && !meta.zh &&
       !Object.keys(draft).length && !meta.persona && !meta.bindings && !meta.sequences && !meta.effects && !meta.reactions && !meta.pastimes && meta.personality==='playful'
     let active = true
     setStatus('draft.saving')
-    draftStore(empty ? null : {meta,draft,art:items},slot).then(()=>{
-      if (active) setStatus(empty ? '' : 'draft.saved')
+    draftStore(empty ? null : data,slot).then(()=>{
+      if (active) {setSavedAt(empty?0:data.savedAt);setStatus(empty ? '' : 'draft.saved')}
     }).catch(()=>{if(active)setStatus('draft.error')})
     return ()=>{active=false}
-  },[storage,art,meta,draft])
+  },[storage,art,meta,draft,retry])
   function clearDraft() {
     for (const url of urls.current) URL.revokeObjectURL(url)
     urls.current.clear()
@@ -153,9 +176,7 @@ function Editor({ t, busy, install, catalog=[], installed=[],slot,switchSlot,kee
     setArt(copy)
     setError('')
   }
-  const allSequences=[...Object.entries(meta.sequences||{}),...Object.entries(meta.reactions||{}).flatMap(([key,items])=>items.map(item=>[key,item]))]
-  const broken=allSequences.filter(([,seq])=>
-    Object.values(seq).some(list=>Array.isArray(list)&&list.some(k=>!art[k])))
+  const {allSequences,broken,inactive}=inspectMotion(meta,art,idleDefaults(meta.personality))
   function repair(){
     const sequences={}
     for(const [event,seq] of Object.entries(meta.sequences||{})){
@@ -232,15 +253,32 @@ function Editor({ t, busy, install, catalog=[], installed=[],slot,switchSlot,kee
       setWorking(false)
     }
   }
+  const slots=['current','2','3','4','5']
+  const fast=[...new Set(allSequences.filter(([key,seq])=>timing(key,seq,meta.motion,idleActivities.includes(key)?idleDuration(meta.personality):null).compressed).map(([key])=>key))]
+  const labels=keys=>keys.map(key=>t('pose.'+key)).join(' · ')
   return h('details', { name:'dp-import',className: 'dp-maker',open:keepOpen||undefined,onToggle:e=>{setExpanded(e.currentTarget.open);if(!e.currentTarget.open)cancelConfirm()} },
-    h('summary', null, t('maker.title')+' · '+t('hub.slot')+' '+(slot==='current'?1:slot)),
+    h('summary', null, t('maker.title')+' · '+t('hub.slot')+' '+(slot==='current'?1:slot)+(meta.label?' · '+meta.label:'')),
     h('div',{className:'dp-actions dp-community'},
-      available && h('select',{'aria-label':t('hub.slot'),'data-action':'draft-slot',value:slot,disabled:locked || status==='draft.saving'||status==='draft.error',onChange:e=>switchSlot(e.target.value)},
-        ['current','2','3','4','5'].map((s,i)=>h('option',{key:s,value:s},t('hub.slot')+' '+(i+1)))),
+      available && h('select',{'aria-label':t('hub.slot'),'data-action':'draft-slot',value:slot,disabled:locked || status==='draft.saving',onChange:e=>status==='draft.error'?setDiscard(e.target.value):switchSlot(e.target.value)},
+        slots.map((s,i)=>h('option',{key:s,value:s},t('hub.slot')+' '+(i+1)))),
       h('select',{value:source,disabled:locked,'data-action':'draft-source','aria-label':t('hub.copy'),onChange:e=>{setSource(e.target.value);setCopying(false)}},
         h('option',{value:''},t('hub.copy')),installed.filter(s=>s.poses && !s.needsRepair).map(s=>h('option',{key:s.id,value:s.id},s.name?.[services.language()]||s.name?.zh||s.name?.en||s.id))),
       source && h('button',{type:'button',disabled:locked,'data-action':'draft-import',onClick:()=>copying?copyExisting():(setReset(false),setCopying(true))},t(copying?'v.confirm':'hub.copy')),
       copying && h('button',{type:'button',disabled:locked,onClick:cancelConfirm},t('sub.cancel'))),
+    status==='draft.error' && available && h('div',{className:'dp-actions'},
+      storage==='ready' && h('button',{type:'button',disabled:locked,onClick:()=>setRetry(n=>n+1)},t('v.retry')),
+      h('button',{type:'button',disabled:locked,onClick:()=>setDiscard(slot)},t('hub.reload')),
+      discard && h('div',{className:'dp-warning',role:'alert'},t('hub.discard')+' '+(slots.indexOf(discard)+1),
+        h('button',{type:'button',disabled:locked,onClick:()=>switchSlot(discard)},t('v.confirm')),
+        h('button',{type:'button',onClick:()=>setDiscard('')},t('sub.cancel')))),
+    available && h('details',{className:'dp-community'},
+      h('summary',null,t('hub.organize')+(savedAt?' · '+new Date(savedAt).toLocaleString():'')),
+      h('label',null,t('hub.label'),h('input',{type:'text',maxLength:32,disabled:locked,'data-action':'draft-name',value:meta.label||'',onChange:e=>setMeta({...meta,label:e.target.value})})),
+      h('div',{className:'dp-actions'},
+        h('select',{value:destination,disabled:locked,'aria-label':t('hub.dest'),'data-action':'draft-target',onChange:e=>setDestination(e.target.value)},
+          h('option',{value:''},t('hub.dest')),slots.map((s,i)=>s!==slot && h('option',{key:s,value:s},t('hub.slot')+' '+(i+1)))),
+        h('button',{type:'button','data-action':'draft-copy',onClick:duplicate,disabled:locked||!destination||status==='draft.saving'},t('hub.duplicate'))),
+      error==='hub.occupied' && h('span',{role:'alert'},t(error))),
     copying && h('p',{role:'alert',className:'dp-warning'},t('hub.overwrite')),
     h('p', { className: 'dp-note' }, t('maker.hint')),
     h('div',{className:'dp-head'},
@@ -324,8 +362,14 @@ function Editor({ t, busy, install, catalog=[], installed=[],slot,switchSlot,kee
       h('p',{className:'dp-note'},t('role.author')),
       h('textarea',{className:'dp-prompt','data-action':'maker-persona','aria-label':t('role.public'),rows:5,
         disabled:locked,value:meta.persona||'',onChange:e=>setMeta({...meta,persona:e.target.value})})),
-    ready && h('fieldset',{disabled:locked,style:{border:0,minWidth:0,padding:0,margin:0}},h(LineEditor,{skin:{id:'',motion:{personality:meta.personality}},name:meta.zh || meta.en || meta.id || t('maker.title'),draft,onEdit:setDraft,t})),
+    ready && h('fieldset',{disabled:locked,style:{border:0,minWidth:0,padding:0,margin:0}},h(LineEditor,{skin:{id:'',motion:{personality:meta.personality,reactions:meta.reactions}},name:meta.zh || meta.en || meta.id || t('maker.title'),draft,onEdit:setDraft,t})),
     h('h4',null,t('hub.finish')),
+    h('div',{className:'dp-note',role:'status','data-action':'maker-review'},
+      t('hub.coverage')+' '+Object.keys(art).length+' / '+poseKeys.length+' · '+t('hub.reuse')+' '+(art['idle-calm']?poseKeys.length-Object.keys(art).length:0),
+      !meta.id && h('p',null,t('hub.needId')),
+      broken.length>0 && h('p',{className:'dp-warning'},t('maker.missingFrame')+' '+labels(broken.map(([key])=>key))),
+      inactive.length>0 && h('p',{className:'dp-warning'},t('hub.inactiveIdle')+' '+labels(inactive)),
+      fast.length>0 && h('p',null,t('hub.fit')+' '+labels(fast))),
     !art['idle-calm'] && h('p',{className:'dp-note'},t('maker.need')),
     h('div', { className: 'dp-actions' },
       h('button',{type:'button',disabled:locked || taken || invalidId,'data-action':'maker-submit',onClick:()=>build('submit')},t('sub.open')),

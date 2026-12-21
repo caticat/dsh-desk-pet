@@ -1,3 +1,4 @@
+import {hostRequest} from './deadline.js'
 import { React,h } from './runtime.js'
 import { routeBase } from './skins.js'
 
@@ -24,7 +25,7 @@ export function PetModels({skin,sessionId,t,serialized}) {
   const generation=React.useRef(0)
   const busy=status==='model.loading'
   async function request(op,choice) {
-    const res=await window.fetch(routeBase()+'/pet-models',{
+    const res=await hostRequest(routeBase()+'/pet-models',{
       method:'POST',headers:{'content-type':'application/json','x-dsh-desk-pet':'models'},
       body:JSON.stringify({op,choice,skin,sessionId})
     })
@@ -76,7 +77,7 @@ export function PetModels({skin,sessionId,t,serialized}) {
   const live=(catalog||summary)?.current
   const selected=(catalog||summary)?.selected
   const caption=live ? label(live)+(live.reasoningEffort?'':' / '+t('model.auto')) :
-    selected ? t('model.preferred')+' · '+label(selected) : ''
+    selected ? t('model.preferred')+' · '+label(selected) : summary?t('model.follow'):''
   return h('details',{className:'dp-lines dp-models',name:'dp-installed',onToggle:e=>{
     if(e.currentTarget.open && (!catalog || !dirty) && !busy)change(null,'list')
   }},

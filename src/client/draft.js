@@ -1,4 +1,4 @@
-// One draft per DSH origin. Keep File objects in IndexedDB, never base64 in settings.
+// Slots are scoped to the DSH origin. Keep File objects in IndexedDB, never base64 in settings.
 let connection
 function open() {
   if (!connection) connection = new Promise((resolve,reject)=>{
@@ -22,14 +22,19 @@ function open() {
   })
   return connection
 }
-export async function draftStore(value,key="current") {
+export async function draftStore(value,key="current",createOnly=false) {
   const db = await open()
   return new Promise((resolve,reject)=>{
     const tx = db.transaction('draft',value === undefined ? 'readonly' : 'readwrite')
     const store = tx.objectStore('draft')
     const request = value === undefined ? store.get(key) :
-      value === null ? store.delete(key) : store.put(value,key)
-    tx.oncomplete = () => resolve(request.result)
-    tx.onabort = tx.onerror = () => reject(Error('storage'))
+      value === null ? store.delete(key) : createOnly ? store.add(value,key) : store.put(value,key)
+    const timer=value!==undefined && window.setTimeout?.(()=>{
+      try { tx.abort() } catch { /* already committed */ }
+      reject(Error('draft.error'))
+    },15000)
+    function done(){if(timer)window.clearTimeout?.(timer)}
+    tx.oncomplete = () => {done();resolve(request.result)}
+    tx.onabort = tx.onerror = () => {done();reject(Error(request.readyState==='done' && request.error?.name==='ConstraintError'?'hub.occupied':'draft.error'))}
   })
 }

@@ -1,8 +1,15 @@
-# Companion for DSH 2.6.0
+# Companion for DSH 2.9.0
 
 [中文说明](./README.md) · [Acceptance checks](#acceptance-checks)
 
 Companion sits above the composer and follows the selected conversation. Pixel Whale Maid is the default. Hoodie Whale and Gel Slime are bundled. Open **Plugins** in DSH, add the plugin directory or install the package through the plugin manager, then enable **Companion**. Requires Node.js 20 or later and DSH matching `^0.3.0-rc.2`.
+
+## What's new in 2.9
+
+- Try Quiet, Natural (focused with normal sway), or Playful in the motion panel. Companion default resets idle personality and sway only. Preview layers and strips with event timing. Long openings speed up to fit one loop.
+- Name a draft, check its save time or copy it to an empty slot. Retry failed writes. Export your work before discarding unsaved edits.
+- Export one companion's private settings under Backup and diagnostics. Install the same ID on the destination first. Restore replaces only its motion, personality, effects and phrases. Inspect and opt in separately to apply included role and model data. Keep this plain-text file private. Artwork, drafts, statistics and chats are excluded.
+- Right-click for ten minutes of focus in this window. Resume early from the menu. Check the session list before retrying a timed-out chat creation.
 
 The sidebar project is named 伙伴. Upgrades rename the old default title 宠物 in place, keeping the project path, chats and preferences. Custom titles and name conflicts are left alone. The plugin ID remains `dsh-desk-pet`.
 
@@ -71,7 +78,7 @@ Removing a companion keeps personal settings and DSH history by default. Optiona
 
 Flick up to throw the companion, hold still and release to drop it, or catch it in mid-air. Impact speed controls the rebound. Disable **Throw and landing effects** under **Position and controls** to settle immediately. Turn off **Rest on the composer** to leave the companion where you release it. Basic mode and reduced motion also skip the throw.
 
-Right-click the companion to switch, resize, pause interactions, hide for 10 or 30 minutes, hide until the session changes or open the plugin panel. Hold Ctrl if mouse-through is enabled. Restore the companion early from DSH settings.
+Right-click the companion to switch, resize, start temporary focus, hide for 10 or 30 minutes, hide until the session changes or open the plugin panel. Hold Ctrl if mouse-through is enabled. Restore the companion early from DSH settings.
 
 Open a settings group to edit it. Collapsed groups show the current state. **Behavior** includes Focus mode, which pauses idle activities, bubbles and pointer reactions while preserving your choices. You can also enable bubbles for all companions from **Bubbles and phrases**. **Animation** controls effects and routines. **Position and controls** includes the context menu. **Notifications** shows permission problems. Backup restore previews the target companion and size before confirmation. Time of day adjusts greetings and idle choices. Under **Companions → Companion store**, optional companion checks refresh GitHub on startup and every six hours while visible. Downloads remain manual. The store supports author filtering, cancellation, retry and same-version repair.
 

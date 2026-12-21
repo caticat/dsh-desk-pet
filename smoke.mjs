@@ -2271,6 +2271,17 @@ console.log('extended pet actions')
   render().props.onContextMenu({clientX:100,clientY:50,preventDefault(){opened=true},stopPropagation(){}})
   check('right click opens a quick menu',opened && !!findAll(expand(panel.render({})),n=>n.props?.role==='dialog').length)
   const buttons=findAll(expand(panel.render({})),n=>n.type==='button')
+  const pause=()=>findAll(expand(panel.render({})),n=>n.props?.['data-action']==='pause-ten')[0].props.onClick()
+  pause()
+  render()
+  check('temporary focus pauses chatter but keeps saved preferences',setting('chatter').props.disabled && setting('chatter').props.checked && !setting('focusMode').props.checked)
+  pause()
+  render()
+  check('temporary focus can end early',!setting('chatter').props.disabled)
+  pause()
+  render()
+  advance(600010)
+  check('temporary focus expires without touching basic mode',!setting('chatter').props.disabled && !setting('basicMode').props.checked)
   buttons.find(n=>n.children?.[0]==='Hide for 10 minutes')?.props.onClick()
   check('temporary hide keeps pet mounted but noninteractive',render().props['data-pet-hidden']==='true' && render().props.style.pointerEvents==='none')
   findAll(preferences.render({}),n=>n.props?.['data-action']==='show-pet')[0]?.props.onClick()
@@ -2746,11 +2757,19 @@ console.log('dedicated pet chats')
   sessions.summary.byId['pet-1'].archived=true
   await updated.enter()
   check('deleted active chat can immediately open a replacement',opens.at(-1)!=='pet-1' && requests.length===previousCount+2)
-  restored.select('slime')
+  updated.select('slime')
   const totalCreated=requests.length
   workspaces.create=async()=>{throw Error('no project')}
-  await restored.enter()
+  await updated.enter()
   check('project failures cannot create a loose chat',requests.length===totalCreated)
+  local.window.setTimeout=(fn,ms)=>setTimeout(fn,ms===15000?5:ms)
+  local.window.clearTimeout=clearTimeout
+  workspaces.create=()=>new Promise(()=>{})
+  await updated.enter()
+  let retry=false
+  workspaces.create=async()=>{retry=true;throw Error('offline')}
+  await updated.enter()
+  check('a timed out workspace releases the chat queue for retry',retry && requests.length===totalCreated)
   globalThis.window=env.window
   globalThis.document=env.document
 }

@@ -1,32 +1,48 @@
-import {WorkingFx} from './artwork.js'
-import {idleDefaults} from './personality.js'
+import {timing,playback} from './sequence.js'
+import {idleDuration,idleDefaults} from './personality.js'
+import {WhaleArt} from './artwork.js'
 import {React,h,services} from './runtime.js'
 import {actions,idleActivities,reactionEvents,petEffects,poseKeys} from '../../actions.js'
 
 // Play the authored route once without changing the live companion or its history.
-function RoutePreview({event,current,art,effect,t,locked}){
+function RoutePreview({event,current,art,meta,t,locked}){
   const [step,setStep]=React.useState(-1)
   const loop=current.loop||[]
-  const frames=[...(current.start||[]),...loop,...(current.end||[])]
-  const missing=!loop.length || frames.some(k=>!art[k])
-  const key=frames[step]
-  React.useEffect(()=>setStep(-1),[current,event,art,locked])
+  const clock=timing(event,current,meta.motion,idleActivities.includes(event)?idleDuration(meta.personality):null)
+  const frames=playback({intro:current.start||[],loop,end:current.end},clock)
+  const missing=!loop.length || frames.some(f=>!art[f.key])
+  const key=frames[step]?.key
+  const [draft,setDraft]=React.useState(null)
+  const reduced=window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches
   React.useEffect(()=>{
-    if(step<0)return
-    const timer=window.setTimeout(()=>setStep(step+1<frames.length?step+1:-1),
-      step===frames.length-1?Math.max(900,1000/current.fps):1000/current.fps)
+    const urls=new Map(),poses={},strips={}
+    function url(file){
+      if(!urls.has(file))urls.set(file,URL.createObjectURL(file))
+      return urls.get(file)
+    }
+    for(const [id,item] of Object.entries(art)){
+      poses[id]={body:url(item.file)}
+      for(const [layer,file] of Object.entries(item.layers||{}))poses[id][layer]=url(file)
+      if(item.clip)strips[id]=item.clip
+    }
+    setDraft({poses,motion:{...meta.motion,effects:meta.effects,strips}})
+    return ()=>{for(const src of urls.values())URL.revokeObjectURL(src)}
+  },[art,meta.motion,meta.effects])
+  React.useEffect(()=>setStep(-1),[current,event,art,locked])
+  const delay=frames[step]?.ms
+  React.useEffect(()=>{
+    if(!delay)return
+    const timer=window.setTimeout(()=>setStep(step+1<frames.length?step+1:-1),delay)
     return ()=>window.clearTimeout(timer)
-  },[step,current,frames.length])
+  },[step,current,frames.length,delay])
   return h('div',null,
     h('div',{className:'dp-actions'},
       h('button',{type:'button','data-action':'reaction-preview',disabled:locked||missing,
         onClick:()=>setStep(step<0?0:-1)},t(step<0?'hub.trySet':'hub.stopSet')),
-      h('span',{className:'dp-note'},t(missing?'maker.missingFrame':'hub.quickHint'))),
-    key && art[key] && h('div',{className:'dp-actions','data-action':'reaction-sample'},
-      h('div',{style:{position:'relative',width:104,height:104}},
-        h('img',{width:104,height:104,alt:t('pose.'+key),src:art[key].url}),
-        !window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches &&
-          h(WorkingFx,{effect:current.effect||effect,pose:event,level:actions[event]?.level})),
+      h('span',{className:'dp-note'},t(missing?'maker.missingFrame':clock.compressed?'hub.fit':'hub.quickHint'))),
+    key && draft?.poses[key] && h('div',{className:'dp-actions','data-action':'reaction-sample'},
+      h('div',{'data-pet-pose':event,'data-pet-animated':String(!reduced),'data-pet-fx-enabled':String(!reduced),style:{position:'relative',width:104,height:104}},
+        h(WhaleArt,{draft,pose:key,event,size:104,level:actions[event]?.level,reactionEffect:current.effect,frame:reduced?0:null})),
       h('span',{style:{overflowWrap:'anywhere',flex:1}},current[services.language()]||current.zh||current.en)))
 }
 
@@ -91,6 +107,6 @@ export function ReactionEditor({meta,setMeta,art,t,locked,expanded}){
         select(t('hub.weight'),Array.from({length:10},(_,n)=>String(n+1)),String(current.weight),v=>update({weight:Number(v)}),v=>v,'reaction-weight'),
         ...['zh','en'].map(lang=>h('label',{key:lang},t('hub.'+lang),
           h('input',{type:'text',maxLength:32,disabled:locked,value:current[lang]||'','data-reaction-line':lang,onChange:e=>update({[lang]:e.target.value})})))),
-      expanded && open && h(RoutePreview,{event,current,art,effect:meta.effects?.[event],t,locked}),
+      expanded && open && h(RoutePreview,{event,current,art,meta,t,locked}),
       h('label',{className:'dp-head'},current.fps+' fps',h('input',{type:'range',min:1,max:12,value:current.fps,disabled:locked,onChange:e=>update({fps:Number(e.target.value)})}))))
 }

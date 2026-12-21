@@ -2,6 +2,8 @@ import { validNewSkinId } from '../../skin-pack.js'
 import { notificationAccess } from './notifications.js'
 import { activityPose } from './policy.js'
 import { PetChat, checkCompanion, exportPrivate, importPrivate } from './pet-chat.js'
+import {inspectMotion} from './sequence.js'
+import {personality} from './personality.js'
 import { poseKeys } from '../../actions.js'
 import { React,h,services } from './runtime.js'
 import { store,writeSettings,readSettings,clampSize,useSnapshot } from './state.js'
@@ -42,6 +44,18 @@ export function Manager({skin,t,busy,run,catalog=[]}) {
       button(t('v.confirm'),accept,{disabled:busy}),button(t('skin.cancel'),()=>setConfirm(''))))
 }
 
+// Single-companion files never carry global settings, links or other roles.
+export function companionPatch(settings,id,base={}){
+  const belongs=key=>key===id||key.startsWith(id+':')
+  const out={}
+  for(const field of ['personalities','poseOverrides','movement','defaultActions','effectOverrides','lines']){
+    const keep=Object.entries(base[field]||{}).filter(([key])=>!belongs(key))
+    const take=Object.entries(settings[field]||{}).filter(([key])=>belongs(key))
+    out[field]=Object.fromEntries([...keep,...take])
+  }
+  return out
+}
+
 export function Maintenance({t,skinText,openInstalled}) {
   const snap=useSnapshot(), skins=useSkins()
   const readVersion=React.useRef(0)
@@ -59,23 +73,25 @@ export function Maintenance({t,skinText,openInstalled}) {
   const [privateData,setPrivate]=React.useState([])
   const [include,setInclude]=React.useState(false)
   const [working,setWorking]=React.useState(false)
-  async function save(full=false) {
+  async function save(full=false,single=false) {
     setWorking(true)
     setMsg('')
     try {
-      const personal=full ? await exportPrivate(skins.list) : undefined
+      const id=snap.settings.skin
+      const personal=full ? await exportPrivate(single?[{id}]:skins.list) : undefined
+      const settings=single?{skin:id,...companionPatch(snap.settings,id)}:snap.settings
       const a=document.createElement('a')
-      const blob=new Blob([JSON.stringify({plugin:'dsh-desk-pet',schema:2,settings:snap.settings,personal},null,2)],{type:'application/json'})
+      const blob=new Blob([JSON.stringify({plugin:'dsh-desk-pet',schema:2,settings,personal,scope:single?'companion':undefined},null,2)],{type:'application/json'})
       if(blob.size>32*1048576)throw Error()
       a.href=URL.createObjectURL(blob)
-      a.download=full?'companion-private.json':'desk-pet-settings.json'
+      a.download=single?id+'-private.json':full?'companion-private.json':'desk-pet-settings.json'
       a.click()
       window.setTimeout(()=>URL.revokeObjectURL(a.href),30000)
     } catch { setMsg('hub.backupFailed') } finally { setWorking(false) }
   }
   function applyBackup(){
     const finish=failed=>{
-      const ok=writeSettings({...restore,skin:target,companionStats:store.get().settings.companionStats})
+      const ok=writeSettings(restore.single?companionPatch(restore,restore.skin,store.get().settings):{...restore,skin:target,companionStats:store.get().settings.companionStats})
       setRestore(null)
       setMsg(failed.length?{failed}:ok?'v.done':'')
       setWorking(false)
@@ -96,13 +112,16 @@ export function Maintenance({t,skinText,openInstalled}) {
     try {
       if (file.size>32*1048576) throw Error()
       const data=JSON.parse(await file.text())
+      const single=data.scope==='companion'
+      if(data.scope!==undefined&&!single)throw Error()
       if(data.plugin!=='dsh-desk-pet'||![1,2].includes(data.schema)||typeof data.settings?.skin!=='string'||
-        !/^[a-z0-9][a-z0-9_-]{0,47}$/.test(data.settings.skin)||!Number.isFinite(data.settings.size))throw Error()
+        !/^[a-z0-9][a-z0-9_-]{0,47}$/.test(data.settings.skin)||!single&&!Number.isFinite(data.settings.size))throw Error()
       const settings=readSettings(JSON.stringify(data.settings))
+      if(single)settings.single=true
       const rows=data.personal??[]
       if(!Array.isArray(rows) || new Set(rows.map(row=>row.id)).size!==rows.length)throw Error()
       const entries=rows.map(({id,role,model})=>{
-        if(typeof id!=='string'||!/^[a-z0-9][a-z0-9_-]{0,47}$/.test(id))throw Error()
+        if(single && id!==settings.skin || typeof id!=='string'||!/^[a-z0-9][a-z0-9_-]{0,47}$/.test(id))throw Error()
         if(role && (!['name','address','prompt'].every(key=>typeof role[key]==='string')||!role.name.trim()))throw Error()
         if(model && (!['provider','model'].every(key=>typeof model[key]==='string') || model.reasoningEffort!=null && typeof model.reasoningEffort!=='string'))throw Error()
         return {id,role:role && {name:role.name,address:role.address,prompt:role.prompt},model:model && {provider:model.provider,model:model.model,reasoningEffort:model.reasoningEffort}}
@@ -112,26 +131,28 @@ export function Maintenance({t,skinText,openInstalled}) {
   }
   const missing=restore && !skinMeta(restore.skin)
   const target=missing?'whale':restore?.skin
+  const audit=report && skin && inspectMotion(skin.motion||{},skin.poses||{},personality(skin).choices)
   const permission=notificationAccess()
   return h('div',{className:'dp-item'},
     h('p',{className:'dp-note'},t('v.private')),
     h('div',{className:'dp-actions'},button(t('v.backup'),()=>save(),{disabled:working}),
+      button(t('hub.single')+' · '+(skinText(skin?.name)||snap.settings.skin),()=>save(true,true),{disabled:working||!skin||!!skins.busy,'data-action':'single-export'}),
       button(t('hub.private'),()=>save(true),{disabled:working||!skins.loaded||!!skins.error||!!skins.busy||skins.refreshing,'data-action':'private-export'}),
       h('input',{type:'file',hidden:true,accept:'.json',disabled:working,'data-action':'settings-file',onChange:load}),
       button(t('v.restore'),e=>e.currentTarget.previousElementSibling.click(),{disabled:working,'data-action':'choose-backup'})),
     h('span',{className:'dp-note'},t('hub.privateHint')),
     restore && h('div',{className:'dp-actions dp-restore'},
-      missing && h('span',{role:'alert','data-action':'missing-backup-companion'},t('prefs.backupMissing',{id:restore.skin})),
-      h('div',{className:'dp-note'},t('prefs.backupPreview',{name:skinText(skinMeta(target)?.name)||target,size:restore.size})),
+      missing && h('span',{role:'alert','data-action':'missing-backup-companion'},t(restore.single?'hub.installFirst':'prefs.backupMissing',{id:restore.skin})),
+      h('div',{className:'dp-note'},restore.single?t('hub.singleReview')+' · '+restore.skin:t('prefs.backupPreview',{name:skinText(skinMeta(target)?.name)||target,size:restore.size})),
       privateData.length>0 && h('details',{style:{width:'100%'}},
         h('summary',null,t('hub.review')),
         privateData.map(({id,role,model})=>h('pre',{key:id,className:'dp-prompt'},[id,role?.name,role?.address,role?.prompt,model?.provider,model?.model,model?.reasoningEffort].filter(Boolean).join('\n'))),
         h('label',{className:'dp-toggle'},t('hub.trust'),h('input',{type:'checkbox',role:'switch',checked:include,disabled:working,'data-action':'include-private',onChange:e=>setInclude(e.target.checked)}))),
-      button(t(include?'hub.apply':'prefs.backupConfirm'),applyBackup,{disabled:working,'data-action':'restore-settings'}),
+      button(t(include?'hub.apply':'prefs.backupConfirm'),applyBackup,{disabled:working||!!(restore.single&&missing),'data-action':'restore-settings'}),
       button(t('skin.cancel'),()=>setRestore(null),{disabled:working})),
     msg && h('p',{role:'status'},msg.failed?t('hub.partial')+' '+msg.failed.join(', '):t(msg)),
     h('h4',null,t('v.diagnostics')),
-    h('div',{className:'dp-note'},t('meta.title')+' 2.6.0 · '+t('prefs.diagnostic',{
+    h('div',{className:'dp-note'},t('meta.title')+' 2.9.0 · '+t('prefs.diagnostic',{
       name:skinText(skin?.name)||snap.settings.skin,version:skin?.version||'—',
       count:skin?.kind==='slime'?'SVG':t('preview.coverage',{n:Object.keys(skin?.poses||{}).length,total:poseKeys.length}),
       state:t('pose.'+activityPose(snap.level||'calm',snap.activity||'idle',snap.running))
@@ -139,6 +160,9 @@ export function Maintenance({t,skinText,openInstalled}) {
     h('div',{className:'dp-note'},t('skin.store')+' · '+ (skins.offline||skins.error?t('skin.cached'):t('prefs.catalogCount',{n:skins.catalog.length}))+' · '+
       t('notify.label')+' · '+(!snap.settings.notifyOnComplete?t('prefs.notifyOff'):snap.notifyError || t(snap.notifyOffline?'notify.offline':permission.label))),
     skin?.needsRepair && h('p',{className:'dp-warning'},t('skin.damaged')),
+    report && skin && h('div',{className:'dp-note'},t('hub.assets')+' · '+(skin.needsRepair?t('skin.damaged'):skin.kind==='slime'?'SVG':Object.keys(skin.poses||{}).length+'/'+poseKeys.length)+' · '+t('hub.reactions')+' '+Object.values(skin.motion?.reactions||{}).flat().length+' · '+t('lines.title')+' '+Object.values(skin.speech||{}).reduce((sum,events)=>sum+Object.values(events).flat().length,0)),
+    audit?.broken.length>0 && h('p',{className:'dp-warning'},t('maker.missingFrame')+' '+audit.broken.map(([key])=>t('pose.'+key)).join(' · ')),
+    audit?.inactive.length>0 && h('p',{className:'dp-warning'},t('hub.inactiveIdle')+' '+audit.inactive.map(key=>t('pose.'+key)).join(' · ')),
     report && h('div',{className:'dp-note',role:'status'},t(report.chat),
       report.model && ' · '+report.model,report.mismatch && h('p',null,t('hub.mismatch'))),
     h('div',{className:'dp-actions'},
@@ -150,6 +174,11 @@ export function Maintenance({t,skinText,openInstalled}) {
 export function useVisibility(snapshot) {
   const [inactive,setInactive]=React.useState(!!document.hidden || document.hasFocus?.()===false)
   const hide=snapshot.hide
+  React.useEffect(()=>{
+    if(!snapshot.pauseUntil)return
+    const timer=window.setTimeout(()=>store.put({pauseUntil:null}),Math.max(0,snapshot.pauseUntil-Date.now()))
+    return ()=>window.clearTimeout(timer)
+  },[snapshot.pauseUntil])
   React.useEffect(()=>{
     const change=e=>setInactive(e.type==='blur'||document.hidden || (e.type!=='focus' && document.hasFocus?.()===false))
     document.addEventListener('visibilitychange',change)
@@ -174,7 +203,7 @@ export function useVisibility(snapshot) {
 
 export function Quick({point,close}) {
   const t=services.t
-  const {settings,sessionId}=useSnapshot()
+  const {settings,sessionId,pauseUntil}=useSnapshot()
   const {list}=useSkins()
   const [panel,setPanel]=React.useState(false)
   const ref=React.useRef(null)
@@ -199,7 +228,9 @@ export function Quick({point,close}) {
       h(PetChat,{key:settings.skin,skin:settings.skin,t,close}),
       h('div',{className:'dp-head'},button('−',()=>writeSettings({size:clampSize(settings.size-8)})),settings.size+' px',
         button('+',()=>writeSettings({size:clampSize(settings.size+8)}))),
-      button(t(settings.basicMode?'v.resume':'v.pause'),()=>writeSettings({basicMode:!settings.basicMode})),
+      settings.basicMode || settings.focusMode ?
+        button(t(settings.basicMode?'basicMode.label':'focusMode.label')+' · '+t('v.resume'),()=>{store.put({pauseUntil:null});writeSettings({basicMode:false,focusMode:false})}) :
+        button(t(pauseUntil?'hub.resume':'hub.pause'),()=>store.put({pauseUntil:pauseUntil?null:Date.now()+600000,speechTest:null}),{'data-action':'pause-ten'}),
       button(t('v.hide10'),()=>hide(10)),button(t('v.hide30'),()=>hide(30)),
       sessionId && button(t('v.session'),()=>hide(0)),
       button(t('v.openPanel'),()=>setPanel(true))))

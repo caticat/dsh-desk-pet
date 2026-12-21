@@ -1,6 +1,6 @@
 {
   "name": "dsh-desk-pet",
-  "version": "2.6.0",
+  "version": "2.9.0",
   "description": "Companion for DeepSeek Harness with individual chats, personas, animations and phrases. Includes Pixel Whale Maid and two other built-in companions.",
   "type": "module",
   "author": "caticat",
@@ -70,7 +70,7 @@
     "verify": "node scripts/check-bundle.mjs && node scripts/check-skins.mjs && node smoke.mjs && node scripts/test-store.mjs && node scripts/test-community.mjs && node scripts/inspect-skin.mjs assets/my-pet.zip",
     "inspect:skin": "node scripts/inspect-skin.mjs",
     "build": "node scripts/build-client.mjs",
-    "check:source": "node scripts/build-client.mjs --check",
+    "check:source": "node scripts/build-client.mjs --check && node scripts/test-experience.mjs",
     "check": "node --check actions.js && node --check client.js && node --check index.js && node --check pet-models.js && node --check skin-files.js && node scripts/check-bundle.mjs",
     "test": "node smoke.mjs && node scripts/test-store.mjs && node scripts/test-community.mjs",
     "check:skins": "node scripts/check-skins.mjs"

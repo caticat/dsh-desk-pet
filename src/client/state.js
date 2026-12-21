@@ -58,7 +58,7 @@ export function localPose(settings, skin, event) {
 }
 
 export function pausedByFocus(settings,key) {
-  return settings.focusMode && ['autonomous','chatter','pointerReaction'].includes(key)
+  return (settings.focusMode || !!store.get().pauseUntil) && ['autonomous','chatter','pointerReaction'].includes(key)
 }
 
 export function behavior(settings, key) {

@@ -1,4 +1,5 @@
-import { availableReactions,sequenceParts } from './sequence.js'
+import { personality,customLines,preset } from './personality.js'
+import { timing,playback,availableReactions,sequenceParts } from './sequence.js'
 import { prefersReducedMotion } from './motion.js'
 import { movement, motionStyle, behavior, store, localPose, writeSettings } from './state.js'
 import { idleActivities,rotateChoice,petEffects, poseKeys, actions, resolvePose } from '../../actions.js'
@@ -30,20 +31,13 @@ export function PosePreview({ skins, current, t, profile }) {
   const last = React.useRef({})
   function tour(){
     const frames=[]
-    for(const event of ['idle-calm','thinking','reading','executing','celebrating','idle-full','petted']){
+    for(const event of ['idle-calm','thinking','reading','executing','waiting','celebrating','idle-full','petted','grabbed','falling','landing','error']){
       const custom=localPose(settings,skin,event)
       const bundle=!idleActivities.includes(event) && !standard && !custom && settings.routines && pickReaction(event,availableReactions(skin,event))
       const seq=bundle || (!standard && !custom && settings.routines && skin.motion?.sequences?.[event])
-      const {intro,loop,pick}=sequenceParts(skin,seq,false)
-      const ms=1000/(seq?.fps||4)
-      const length=skin.motion?.durations?.[event] || (event==='celebrating'?2000:1350)
-      for(let i=0;i*ms<length;i++){
-        const key=intro[i] || (loop.length?loop[(i-intro.length)%loop.length]:pick) || custom
-        const span=Math.min(ms,length-i*ms)
-        const prev=frames.at(-1)
-        if(prev?.event===event && prev.key===key)prev.ms+=span
-        else frames.push({event,bundle,key,ms:span})
-      }
+      const {intro,loop,pick,end}=sequenceParts(skin,seq,false)
+      const clock=timing(event,seq,skin.motion)
+      for(const frame of playback({intro,loop,pick,end},clock))frames.push({...frame,event,bundle,key:frame.key||custom})
     }
     frames.push({rest:true,key:'idle-calm'})
     setFrame(null);setPaused(false);setTimeline(frames);setRun(n=>n+1);setStep(0)
@@ -53,17 +47,8 @@ export function PosePreview({ skins, current, t, profile }) {
     const seq=bundle||sequence
     const {intro,loop,pick,end} = sequenceParts(skin,seq,repeat,last.current[pose])
     if (pick) last.current[pose]=pick
-    const ms = 1000 / (seq?.fps || 4)
-    const duration = skin.motion?.durations?.[pose] || actions[pose].duration ||
-      Math.max(1800,(intro.length + loop.length)*ms)
-    const frames = []
-    for (let i=0; i*ms<duration; i++) {
-      const key = i<intro.length ? intro[i] : loop.length ? loop[(i-intro.length)%loop.length] : pick
-      const span = Math.min(ms,duration-i*ms)
-      if (frames.length && frames.at(-1).key === key) frames.at(-1).ms += span
-      else frames.push({key,bundle,ms:span})
-    }
-    for (const key of end) frames.push({key,bundle,ms:Math.min(ms,800/end.length)})
+    const clock=timing(pose,seq,skin.motion,bundle && idleActivities.includes(pose)?personality(skin).duration:null,{intro,loop})
+    const frames=playback({intro,loop,pick,end},clock).map(frame=>({...frame,bundle}))
     frames.push({key:'idle-calm',rest:true})
     setFrame(null)
     setPaused(false)
@@ -147,6 +132,21 @@ export function PosePreview({ skins, current, t, profile }) {
     selectPose(pose)
     writeSettings({effectOverrides})
   }
+  function applyStyle(style){
+    const personalities={...settings.personalities}
+    const map={...settings.movement}
+    const values={...map[skin.id]}
+    if(style==='auto'){
+      delete personalities[skin.id]
+      delete values.sway
+    }else{
+      personalities[skin.id]=style
+      values.sway=style==='quiet'?0.4:style==='playful'?1.3:1
+    }
+    if(values.sway!=null||values.seat!=null)map[skin.id]=values
+    else delete map[skin.id]
+    writeSettings({movement:map,personalities})
+  }
   const tuning=movement(skin)
   function setMovement(key,value){
     const next={...settings.movement}
@@ -179,10 +179,31 @@ export function PosePreview({ skins, current, t, profile }) {
     selectPose(pose)
     writeSettings({defaultActions:{...settings.defaultActions,[skin.id]:value}})
   }
+  const lang=services.language()
+  const displayed=sample?.event||pose
+  const local=localPose(settings,skin,displayed)
+  const activeSet=sample?.bundle
+  const candidates=sample?.event||sample?.rest||!animated?[]:groups
+  const customText=customLines(settings.lines[skin.id+':'+lang+':'+displayed])
+  const canSpeak=!sample?.event || !idleActivities.includes(displayed)
+  const text=canSpeak && (customText[0]||activeSet?.[lang]||preset(skin,displayed,lang))
+  const effect=fx[displayed]||activeSet?.effect||skin.motion?.effects?.[displayed]||'auto'
+  const drawing=(!sample?.rest && sample?.key)||local||resolvePose(skin,displayed,standard)||displayed
+  const motionSource=local?'hub.local':activeSet||candidates.length||animated && !standard && settings.routines && skin.motion?.sequences?.[displayed]?'bind.sequence':'bind.auto'
+  const effectLabel=!animated||!settings.decorations?t('hub.disabled'):
+    fx[displayed]?t('hub.local')+' · '+t('fx.'+effect):
+    !activeSet && candidates.some(g=>g.effect)?t('hub.bySet'):t('fx.'+effect)
+  const lineLabel=!behavior(settings,'chatter')?t('hub.disabled'):
+    customText.length?t('hub.local')+' · '+text:
+    !activeSet && candidates.some(g=>g[lang])?t('hub.bySet'):text
   return h('details', { name:'dp-installed',style:{fontSize:'13px'},onToggle:e=>setOpened(e.currentTarget.open) },
     h('summary', { 'data-action': 'preview-toggle', 'aria-expanded': opened,
       onClick: () => { selectPose(pose); setOpened(!opened) } }, t('preview.open')),
-    h('div',{hidden:!opened},profile),
+    h('div',{hidden:!opened},profile,
+      layerSkin && h('div',{className:'dp-actions'},
+        h('span',{className:'dp-note'},t('hub.style')),
+        ['quiet','focused','playful','auto'].map(style=>h('button',{key:style,type:'button','data-style':style,onClick:()=>applyStyle(style)},
+          t(style==='focused'?'hub.natural':'profile.'+style))))),
     opened && h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 14, justifyContent: 'center', alignItems: 'center', padding: '0 0 14px' } },
       picture(pose, 128),
       h('div', { style: { display: 'grid', gap: 8, flex: '1 1 234px', minWidth: 0 } },
@@ -198,6 +219,10 @@ export function PosePreview({ skins, current, t, profile }) {
           h('span', { 'data-action': 'trigger-hint' }, t('trigger.' + pose))),
 
           h('div', { style:{ display:'grid', gap:6 } },
+            h('div',{className:'dp-note dp-effective','data-action':'effective'},
+              h('div',null,t('hub.drawing')+' · '+t(motionSource)+' · '+t('pose.'+drawing)),
+              layerSkin && h('div',null,t('fx.title')+' · '+effectLabel),
+              text && h('div',null,t('lines.title')+' · '+lineLabel)),
             missing && h('div', { className:'dp-head', role:'status' },
               h('span', { className:'dp-note' }, t('bind.missing',{pose:t('pose.'+saved[pose])})),
               h('button', { type:'button', 'data-action':'forget-pose', onClick:()=>assign('') }, t('bind.forget'))),

@@ -379,7 +379,8 @@ function SkinPicker(props) {
         status ? h('span',{className:'dp-note'},t(status)) :
           action(t(downloadLabel),'download-skin',()=>run(downloadSkin(id,!existing),'skin.downloaded',!existing),id)),
       h('details',{className:'dp-store-info',name:'dp-catalog'},
-        h('summary',null,t('skin.more')),
+        h('summary',null,t(updating?'hub.changes':'skin.more')),
+        updating && !item.changelog && h('p',{className:'dp-note'},t('hub.noNotes')),
         item.changelog && h('p',{className:'dp-note'},item.changelog),
         updating && h('p',{className:'dp-note'},t('hub.diff',{before:Object.keys(existing.poses||{}).length,after:item.poseCount??'?',old:Object.keys(existing.motion?.strips||{}).length,next:item.stripCount??'?'})),
         item.minPluginVersion && h('span',{className:'dp-note'},t('meta.title')+' ≥ v'+item.minPluginVersion),
@@ -406,6 +407,9 @@ function SkinPicker(props) {
       filter === 'updates' ? 'skin.noUpdates' : filter === 'favorites' ? 'skin.noFavorites' :
       filter === 'available' ? 'skin.allInstalled' : 'skin.empty'
     return h('div', { style: STACK },
+      h('div',{className:'dp-head'},
+        h('span',{className:'dp-note',role:'status'},snapshot.offline?t('skin.cached'):t('skin.updates')+' · '+updates.length),
+        action(t('skin.refreshAll'),'refresh-all',()=>show('store',true))),
       snapshot.job && h('div',{className:'dp-head'},
         h('progress',{value:snapshot.progress?.done,max:snapshot.progress?.total||1}),
         snapshot.progress && snapshot.progress.done+' / '+snapshot.progress.total,
@@ -433,8 +437,7 @@ function SkinPicker(props) {
           action(t('skin.reset'),'store-reset',()=>resetStore())),
       visible.map(storeCard),
       h('div',{className:'dp-panel'},
-        h('div',{className:'dp-head'},h('span',{className:'dp-note'},t('skin.refreshHint')),
-          action(t('skin.refreshAll'),'refresh-all',()=>show('store',true))),
+        h('p',{className:'dp-note'},t('skin.refreshHint')),
         props.toggle('updateAlerts'))
     )
   }
@@ -586,7 +589,7 @@ export function makeSettingsSection(t, subscribeLocale) {
     const summaries={
       display:size+' px',
       placement:t(settings.snapToSurface?'prefs.snap':'prefs.free')+(settings.passThrough?' · '+t('passThrough.label'):''),
-      behavior:t(settings.basicMode?'basicMode.label':settings.focusMode?'focusMode.label':settings.chatter?'prefs.bubblesOn':'prefs.bubblesOff'),
+      behavior:snapshot.pauseUntil?t('hub.paused')+' '+new Date(snapshot.pauseUntil).toLocaleTimeString():t(settings.basicMode?'basicMode.label':settings.focusMode?'focusMode.label':settings.chatter?'prefs.bubblesOn':'prefs.bubblesOff'),
       motion:t(settings.basicMode?'prefs.still':'motion.'+(settings.animations?settings.motionStyle:'still')),
       notifications:t(!settings.notifyOnComplete?'prefs.notifyOff':access.hint?access.label:settings.notifyWhenFocused?'prefs.notifyAll':'prefs.notifyAway')
     }
@@ -602,8 +605,8 @@ export function makeSettingsSection(t, subscribeLocale) {
     }
     const currentSkin = skinMeta(settings.skin)
     const tools = !behavior(settings,'chatter') ? ()=>h('div',{className:'dp-actions dp-bubble-state'},
-      h('span',{className:'dp-note'},t(settings.basicMode?'lines.basic':settings.focusMode?'lines.focus':'lines.off')),
-      !settings.basicMode && !settings.focusMode && button('enable-bubbles','lines.enable',()=>{
+      h('span',{className:'dp-note'},t(snapshot.pauseUntil?'hub.paused':settings.basicMode?'lines.basic':settings.focusMode?'lines.focus':'lines.off')),
+      !snapshot.pauseUntil && !settings.basicMode && !settings.focusMode && button('enable-bubbles','lines.enable',()=>{
         writeSettings({chatter:true})
         testSpeech()
       })) : (lang => h('div', { className: 'dp-actions', role: 'status' },
@@ -663,6 +666,8 @@ export function makeSettingsSection(t, subscribeLocale) {
           settings.snapToSurface && behavior(settings, 'animations') && toggle('physicsMotion'),
           toggle('passThrough'),toggle('quickMenu')),
         group('behavior', behavior(settings,'chatter') && button('test-bubble-here','chatter.test',()=>testSpeech()),
+          snapshot.pauseUntil && h('div',{className:'dp-head dp-item'},t('hub.paused')+' · '+new Date(snapshot.pauseUntil).toLocaleTimeString(),
+            button('end-pause','hub.resume',()=>store.put({pauseUntil:null}))),
           toggle('basicMode'),
           !settings.basicMode && toggle('focusMode','focusMode.label','focusMode.hint',
             settings.focusMode && h('div',{className:'dp-note'},t('mode.saved'))),

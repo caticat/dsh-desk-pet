@@ -1,6 +1,7 @@
+import { personality } from './personality.js'
 import { localPose } from './state.js'
 import { React,h } from './runtime.js'
-import { poseKeys,chooseLine,normalizeMotion,rotateChoice,idleActivities } from '../../actions.js'
+import { actions,poseKeys,chooseLine,normalizeMotion,rotateChoice,idleActivities } from '../../actions.js'
 
 // A repeat replaces the loop. A variant is only used when there is no loop.
 function playable(skin, list) {
@@ -22,6 +23,36 @@ export function sequenceParts(skin,seq,repeat,last) {
 
 export function availableReactions(skin,event){
   return (skin?.motion?.reactions?.[event]||[]).filter(item=>playable(skin,item.loop).length)
+}
+
+// Fit a complete opening and at least one loop into short-lived events.
+export function timing(event,seq,motion,idleMs,parts){
+  const tick=1000/(seq?.fps||4)
+  const count=(parts?.intro?.length??seq?.start?.length??0)+Math.max(1,parts?.loop?.length??seq?.loop?.length??0)
+  const duration=idleMs || motion?.durations?.[event] || actions[event]?.duration || Math.max(1800,count*tick)
+  return {duration,ms:Math.min(tick,duration/count),endMs:Math.min(tick,800/(seq?.end?.length||1)),compressed:count*tick>duration}
+}
+
+export function playback(parts,clock){
+  const {intro,loop,pick,end}=parts
+  const frames=[]
+  for(let i=0;i*clock.ms<clock.duration-.001;i++){
+    const key=intro[i] || (loop.length?loop[(i-intro.length)%loop.length]:pick)
+    const ms=Math.min(clock.ms,clock.duration-i*clock.ms)
+    if(frames.length && frames.at(-1).key===key)frames.at(-1).ms+=ms
+    else frames.push({key,ms})
+  }
+  for(const key of end||[])frames.push({key,ms:clock.endMs})
+  return frames
+}
+
+export function inspectMotion(motion,art,defaults){
+  const activities=motion.pastimes?.length?motion.pastimes:defaults
+  const routes=Object.entries(motion.reactions||{}).flatMap(([key,items])=>items.map(item=>[key,item]))
+  const allSequences=[...Object.entries(motion.sequences||{}),...routes]
+  const broken=allSequences.filter(([,seq])=>Object.values(seq).some(list=>Array.isArray(list)&&list.some(key=>!art[key])))
+  const inactive=[...new Set(routes.map(([key])=>key).filter(key=>idleActivities.includes(key)&&!activities.includes(key)))]
+  return {allSequences,broken,inactive}
 }
 
 // Event selection stays with the session state machine. Only the drawing changes.
@@ -57,9 +88,10 @@ export function useSequence(skin,pose,snapshot,enabled,pastime) {
     const historyKey=skin.id+':'+pose
     const {intro,loop,pick}=sequenceParts(skin,seq,pat?.repeat,last.current[historyKey])
     if(pick)last.current[historyKey]=pick
+    const clock=timing(pose,seq,skin.motion,pastime===pose?personality(skin).duration:null,{intro,loop})
     let timer,i=0
     function step(){
-      let key,ms=1000/(seq?.fps||4)
+      let key,ms=clock.ms
       if(i<ending.length) {
         key=ending[i]
         ms=Math.min(1000/old.seq.fps,800/ending.length)

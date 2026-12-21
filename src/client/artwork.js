@@ -182,11 +182,11 @@ export function WhaleArt(props) {
   var level = props.level || 'calm'
   var size = props.size
   var failed = React.useState(null)
-  var layers = layersOf(props.skin, pose,props.literal)
+  var layers = props.draft?.poses[pose] || layersOf(props.skin, pose,props.literal)
   var broken = failed[0] && failed[0].list === skinState.list ? failed[0].urls : []
   if (layers && broken.includes(layers.body)) layers = layersOf(props.skin, 'idle-calm',true)
 
-  const meta = skinMeta(props.skin)
+  const meta = props.draft || skinMeta(props.skin)
   const actual = Object.keys(meta?.poses || {}).find(key => meta.poses[key] === layers)
   const clip = meta?.motion?.strips?.[actual]
   const effect=store.get().settings.effectOverrides[props.skin]?.[props.event || pose] || props.reactionEffect || meta?.motion?.effects?.[props.event || pose]

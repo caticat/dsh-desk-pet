@@ -16,6 +16,9 @@ export const settingsCSS = `
 .dpet-settings .dp-maker {min-width:0;overflow-wrap:anywhere}
 .dpet-settings .dp-maker :is(input,select,textarea) {max-width:100%;min-width:0}
 .dpet-settings .dp-maker .dp-maker-meta label {min-width:0}
+.dpet-settings .dp-effective,.dpet-settings [data-action=maker-review] {display:grid;gap:3px;padding:9px 12px;border-radius:9px;background:var(--soft);overflow-wrap:anywhere}
+.dpet-settings [data-action=maker-review] p {margin:3px 0}
+.dpet-settings .dp-maker summary {overflow-wrap:anywhere}
 .dpet-settings .dp-reactions {padding-block:8px}
 .dpet-settings .dp-reactions .dp-actions {gap:6px;margin-block:10px}
 .dpet-settings .dp-reactions .dp-actions label {display:inline-flex;align-items:center;gap:5px;min-width:0;max-width:100%}
