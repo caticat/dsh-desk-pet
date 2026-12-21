@@ -3,7 +3,7 @@ import { notificationAccess } from './notifications.js'
 import { activityPose } from './policy.js'
 import {photoSettings} from './photo-settings.js'
 import { Moment } from './moment.js'
-import { PetChat, checkCompanion, exportPrivate, importPrivate } from './pet-chat.js'
+import { openMomentChat, PetChat, checkCompanion, exportPrivate, importPrivate } from './pet-chat.js'
 import {inspectMotion} from './sequence.js'
 import {personality} from './personality.js'
 import { poseKeys } from '../../actions.js'
@@ -255,6 +255,28 @@ export function Quick({point,close}) {
   const {list}=useSkins()
   const [panel,setPanel]=React.useState(false)
   const showingPhoto=panel?.photoFor===settings.skin
+  const request=React.useRef(null)
+  const [asking,setAsking]=React.useState(false)
+  const mode=photoSettings(settings.skin).mode
+  React.useEffect(()=>()=>{request.current=null},[])
+  async function askPhoto(){
+    if(request.current)return
+    const id=settings.skin
+    if(mode!=='auto'){setPanel({photoFor:id});return}
+    const ticket={}
+    request.current=ticket
+    setAsking(true)
+    const valid=()=>request.current===ticket && store.get().settings.skin===id
+    try{
+      const time=new Date().toTimeString().slice(0,5)
+      await openMomentChat(id,store.get().speechScope,valid,t('photo.request',{time}))
+      if(valid())close()
+    }catch{
+      if(valid())setPanel({photoFor:id,fallback:true})
+    }finally{
+      if(request.current===ticket){request.current=null;setAsking(false)}
+    }
+  }
   React.useEffect(()=>{
     if(panel?.photoFor && !showingPhoto)setPanel(false)
   },[panel,showingPhoto])
@@ -274,11 +296,12 @@ export function Quick({point,close}) {
     borderRadius:14,boxShadow:'0 8px 32px #0003',padding:14,gap:9,background:'var(--dsw-alias-bg-layer-1,Canvas)',
     color:'var(--dsw-alias-label-primary,CanvasText)',fontSize:13}},
     h('div',{className:'dp-head'},showingPhoto?button('‹ '+t('skin.label'),()=>setPanel(false)):h('strong',null,t('skin.label')),button('×',close,{'aria-label':t('v.close')})),
-    showingPhoto ? h(Moment,{key:settings.skin,id:settings.skin,t}) : panel===true ? h(services.Panel) : h('div',{className:'dp-detail'},
+    showingPhoto ? h(Moment,{key:settings.skin,id:settings.skin,t,fallback:panel.fallback}) : panel===true ? h(services.Panel) : h('div',{className:'dp-detail'},
       h('select',{value:settings.skin,'aria-label':t('skin.label'),onChange:e=>writeSettings({skin:e.target.value})},
         (list||[]).map(item=>h('option',{key:item.id,value:item.id},typeof item.name?.[services.language()]==='string'?item.name[services.language()]:item.id))),
       h(PetChat,{key:settings.skin,skin:settings.skin,t,close}),
-      button(t('photo.ask')+(photoSettings(settings.skin).mode==='local'?'':' · '+t('photo.paid')),()=>setPanel({photoFor:settings.skin}),{'data-action':'moment'}),
+      button(asking?t('photo.sending'):t(mode==='auto'?'photo.chatAsk':'photo.ask')+(mode==='local'?'':' · '+t('photo.paid')),
+        askPhoto,{'data-action':'moment',disabled:asking}),
       h('div',{className:'dp-head'},button('−',()=>writeSettings({size:clampSize(settings.size-8)})),settings.size+' px',
         button('+',()=>writeSettings({size:clampSize(settings.size+8)}))),
       settings.basicMode || settings.focusMode ?

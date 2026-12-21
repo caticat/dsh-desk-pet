@@ -23,6 +23,7 @@
     "index.js",
     "pet-models.js",
     "pet-photos.js",
+    "photo-prompt.js",
     "skin-files.js",
     "skin-pack.js",
     "image-format.js",

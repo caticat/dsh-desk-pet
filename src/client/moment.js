@@ -1,5 +1,6 @@
 import {profileName} from './personality.js'
 import {sessionEvents} from './sessions.js'
+import {studioPhoto} from './photo-studio.js'
 import {photoSettings} from './photo-settings.js'
 import {spriteLayers,replyText} from '../../actions.js'
 import {React,h,services} from './runtime.js'
@@ -47,6 +48,7 @@ export function recentTopic(entries){
 
 function newScene(id,previous){
   const prefs=photoSettings(id)
+  if(prefs.mode==='auto')prefs.mode='local'
   const sessionId=companionSession(id)
   const profile=profileName(skinMeta(id))
   let topic
@@ -159,6 +161,8 @@ async function renderPhoto(id,moment,caption,svg){
 
 async function requestPhoto(skin,scene,reference,signal){
   const {key,profile,period,sessionId,prefs:{mode,origin,model}}=scene
+  if(scene.prefs.source)return studioPhoto(scene,reference,signal)
+  if(!origin)return null
   const response=await window.fetch(routeBase()+'/pet-photo',{
     method:'POST',signal,headers:{'content-type':'application/json','x-dsh-desk-pet':'photo'},
     body:JSON.stringify({skin,key,profile,period,sessionId,mode,origin,model,reference})
@@ -172,7 +176,7 @@ async function requestPhoto(skin,scene,reference,signal){
   return img.src
 }
 
-export function Moment({id,t}){
+export function Moment({id,t,fallback}){
   const [scene,setScene]=React.useState(()=>newScene(id))
   const [result,setResult]=React.useState(null)
   const [status,setStatus]=React.useState('')
@@ -186,7 +190,7 @@ export function Moment({id,t}){
     setStatus('photo.sending')
     try{
       const session=await openMomentChat(id,photo.origin,valid)
-      const saved=await publishMoment(session,{skin:id,name:photo.name,line:photo.line,url:photo.url})
+      const saved=await publishMoment(session,{ai:true,skin:id,name:photo.name,line:photo.line,url:photo.url})
       if(valid())setStatus(saved?'photo.sent':'photo.temporary')
     }catch{if(valid())setStatus('photo.failed')}
   }
@@ -204,7 +208,7 @@ export function Moment({id,t}){
       const photo={scene,url,line,origin,name}
       if(reference){
         setResult({...photo,generating:true})
-        timer=setTimeout(()=>controller.abort(),125000)
+        timer=setTimeout(()=>controller.abort(),scene.prefs.source?300000:125000)
         try{
           const generated=await requestPhoto(id,scene,reference,controller.signal)
           if(generated){photo.url=generated;photo.ai=true}
@@ -213,7 +217,7 @@ export function Moment({id,t}){
       }
       if(!active)return
       setResult(photo)
-      send(photo)
+      if(photo.ai)send(photo)
     },()=>{if(active)setResult({scene,line})})
     return ()=>{active=false;mounted.current=null;clearTimeout(timer);controller.abort()}
   },[id,scene,line])
@@ -223,6 +227,7 @@ export function Moment({id,t}){
     skinMeta(id)?.kind==='slime' && h('div',{ref,hidden:true},h(PetArt,{preview:'moment',pose,level:'calm',size:420})),
     url?h('img',{src:url,alt:line,style:{width:'100%',borderRadius:12}}):
       h('div',{role:'status'},t(ready?'photo.error':'skin.loading')),
+    fallback && h('div',{className:'dp-note',role:'status'},t('photo.chatFailed')),
     url && scene.prefs.mode!=='local' && h('div',{className:'dp-note',role:'status'},
       t(result.generating?'photo.generating':result.ai?'photo.generated':'photo.fallback')),
     url && scene.related && h('div',{className:'dp-note'},t('photo.related')),

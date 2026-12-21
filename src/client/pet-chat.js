@@ -363,9 +363,9 @@ function Persona({skin,t,manage,link}) {
 }
 
 // Use the same ownership checks, recovery and lock as the chat button.
-export function openMomentChat(skin,origin,valid){
+export function openMomentChat(skin,origin,valid,prompt){
   return serialized(async()=>{
-    if(!services.momentDock || pending.has(skin) || store.get().settings.skin!==skin ||
+    if((!prompt && !services.momentDock) || pending.has(skin) || store.get().settings.skin!==skin ||
         store.get().speechScope!==origin || !valid())throw Error('chat.unavailable')
     const token={}
     pending.set(skin,token)
@@ -373,6 +373,18 @@ export function openMomentChat(skin,origin,valid){
       const opened=await openChat(skin,token,origin,'resume',undefined,valid)
       const id=readLinks().get(skin)?.id
       if(!opened || !id || !valid() || boundPet(id)!==skin)throw Error('chat.failed')
+      if(prompt){
+        // Submit once to this exact binding. Never overwrite the composer or
+        // replay a paid turn if the acknowledgement is lost.
+        const sessions=services.sessions
+        const result=await bounded(sessions.using(id,{source:'workspaceOperation'},ref=>{
+          const session=ref?.binding?.session
+          if(!valid() || sessions!==services.sessions || pending.get(skin)!==token ||
+            store.get().settings.skin!==skin || boundPet(id)!==skin || !session?.prompt)throw Error('chat.unavailable')
+          return session.prompt([{type:'text',text:prompt}],'queue')
+        }))
+        if(!result?.ok)throw Error('chat.failed')
+      }
       return id
     }finally{
       if(pending.get(skin)===token)pending.delete(skin)

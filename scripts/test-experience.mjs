@@ -160,3 +160,46 @@ let failures=0
 await assert.rejects(runPhoto(input,'draw-v1',async()=>{failures++;return new Response('',{status:429})}))
 assert.equal(failures,1)
 console.log('Local activity hints, model selection, image reference and no-retry fallback passed')
+
+const {studioChoices}=await import('../src/client/photo-studio.js')
+const studio={configured:true,supportsEditing:true,provider:'openai-compat',channel:'test',
+  model:'generate-only',editModel:'draw-edit',defaultRatio:'1:1',defaultQuality:'auto'}
+const options=studioChoices({activeProvider:studio.provider,activeChannel:'test',providers:[
+  {...studio,configured:false},{...studio,supportsEditing:false},studio
+]})
+assert.deepEqual(options.map(row=>row.model),['draw-edit'])
+assert.equal(options[0].active,true)
+
+const {photoRoute}=await import('../pet-photos.js')
+const {Readable}=await import('node:stream')
+let savedRecord
+const hostServices={
+  credentials:{
+    readRecord:async()=>savedRecord,
+    modifyRecord:async(key,edit)=>{assert.equal(key,'dsh-desk-pet/image-service');savedRecord=await edit()},
+    deleteRecord:async()=>{savedRecord=undefined},
+    resolve:async()=>{throw Error('catalog must not resolve credentials')}
+  },
+  llm:{listConfigurableProviders:()=>[{provider:'demo',settingsNs:'sample',settingsPath:['providers','demo']}]},
+  settings:{describe:({redactSecrets})=>{
+    assert.equal(redactSecrets,true)
+    return [{ns:'sample',value:{providers:{demo:{apiKeyEnv:'DEMO_REF',baseURL:'https://example.org/v1',models:[{id:'image-demo'}]}}}}]
+  }}
+}
+async function configRequest(body,origin='https://local.test'){
+  const req=Readable.from([Buffer.from(JSON.stringify(body||{}))])
+  req.method=body?'PUT':'GET'
+  req.headers={'x-dsh-desk-pet':'photo',origin,host:'local.test'}
+  const result=await photoRoute(req,{},(_,status,data)=>({status,data}),null,{get:id=>hostServices[id]})
+  assert.doesNotMatch(JSON.stringify(result),/test-secret|DEMO_REF/)
+  return result
+}
+const standalone={op:'save',base:'https://example.net/v1',models:'draw',token:'test-secret'}
+assert.equal((await configRequest(standalone,'https://other.test')).status,403)
+assert.equal((await configRequest({...standalone,base:'http://example.net/v1'})).status,400)
+assert.equal((await configRequest(standalone)).data.origin,'https://example.net')
+assert.equal((await configRequest()).data.providers[0].models[0],'image-demo')
+assert.equal((await configRequest({...standalone,provider:'demo'})).data.origin,'https://example.org')
+assert.equal(savedRecord.payload.token,'')
+assert.equal((await configRequest({op:'clear'})).data.configured,false)
+console.log('Studio capability filtering, service isolation and credential redaction passed')

@@ -111,5 +111,5 @@ export function PetModels({skin,sessionId,t,serialized}) {
       }},t('hub.check')),
       diagnosis && h('span',{className:'dp-note',role:'status'},t(diagnosis)),
       message && h('span',{className:'dp-note',role:'status'},t(message))),
-    h(PhotoSettings,{key:skin,skin,t,model:(live||selected||catalog?.defaults)?.model}))
+    h(PhotoSettings,{key:skin,skin,t}))
 }

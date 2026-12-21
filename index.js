@@ -882,7 +882,7 @@ export async function handleDeskPetRequest(req, res, ctx) {
     const current=sessionId && currentModel(ctx,sessionId)
     const choice=current || await readJsonFile(modelFile(skin)) || ctx.get('agentDefaultModel')?.currentSelection()
     return choice?.model
-  })
+  },ctx)
 
   if (rest==='pet-models' && method==='POST') {
     if (req.headers?.['x-dsh-desk-pet']!=='models' || req.headers?.['sec-fetch-site']==='cross-site') {

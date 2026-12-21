@@ -59,7 +59,7 @@ function Card({id}){
     return ()=>{current=false;updates.delete(update)}
   },[id])
   const t=services.t
-  if(typeof photo?.url!=='string' || !/^data:image\/png;base64,iVBORw0KGgo/.test(photo.url))return null
+  if(photo?.ai!==true || typeof photo?.url!=='string' || !/^data:image\/png;base64,iVBORw0KGgo/.test(photo.url))return null
   const style={cursor:'pointer',background:'transparent',border:0,color:'inherit',padding:0}
   async function remove(){
     try{await access(id,null);temporary.delete(id)}
