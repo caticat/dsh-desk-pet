@@ -1,7 +1,7 @@
 import {accessoryCSS} from '../src/client/chibi-motion.js'
 // Run with node scripts/build-chibi.mjs from the plugin root (adjacent local skins repository).
 import fs from 'node:fs'
-import {spawnSync} from 'node:child_process'
+import {execFileSync,spawnSync} from 'node:child_process'
 import {pathToFileURL} from 'node:url'
 import {resolve} from 'node:path'
 import assert from 'node:assert/strict'
@@ -24,6 +24,16 @@ const parts=['body','preview',...moving,'blink',...new Set(Object.values(poses).
 const cells=parts.flatMap(p=>Array.from({length:frames[p]||1},(_,i)=>[p,i]))
 const base='docs/ai-concepts-v2/'
 const dest='.preview/chibi/'
+// Pin the published catalog used for the 2.1.1 artwork update. Fetch main
+// in the sibling store repository first. Never inherit local draft metadata.
+const storeBase='b9644b50bd204502a75a79b43faba0e112da145e'
+function storeManifest(id){
+ const raw=execFileSync('git',['-C','../dsh-desk-pet-skins','show',storeBase+':'+id+'/manifest.json'],{encoding:'utf8'})
+ const m=JSON.parse(raw)
+ assert.equal(m.id,id)
+ assert.equal(m.version,'2.1.0')
+ return m
+}
 fs.mkdirSync(dest,{recursive:true})
 if(!fs.existsSync(base+'chibi-fit.html'))throw Error('Local model sheet required. Character art is not included in the repository.')
 const source=fs.readFileSync(base+'chibi-fit.html','utf8')
@@ -64,8 +74,9 @@ const all=[], models=[]
 for(const [index,name] of names.entries()){
  const id='ai-'+name,dir=dest+id+'/'
  fs.mkdirSync(dir,{recursive:true})
- const m=JSON.parse(fs.readFileSync('../dsh-desk-pet-skins/drafts/'+id+'/manifest.json'))
- m.version='2.1.0'
+ const m=storeManifest(id)
+ m.version='2.1.1'
+ m.changelog='修正思考时多出的手臂，调整打字、阅读、捧杯、庆祝和等待动作。'
  m.minPluginVersion='2.11.0'
  m.overhang=.18
  m.motion.seat=95
@@ -94,7 +105,7 @@ for(const [index,name] of names.entries()){
   writePng(dir+part+'.png',{width:size*n,height:size,data})
  }
  models.push({id,name:m.name,poses:m.poses,motion:m.motion})
- const json=Buffer.from(JSON.stringify(m,null,2))
+ const json=Buffer.from(JSON.stringify(m,null,2)+'\n')
  fs.writeFileSync(dir+'manifest.json',json)
  const {files,strips}=skinPlan(m)
  const entries=[['manifest.json',json]]

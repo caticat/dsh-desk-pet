@@ -15,23 +15,27 @@ function props(i,part,frame=0){
     path('M86 192Q86 189 92 189H165','none','#ffffff99',2)+
     path('M78 224H178Q181 236 164 236H92Q75 236 78 224Z','#dfd9f2')+
     path('M121 202L116 207L121 212M135 202L140 207L135 212M131 201L126 213','none','white',2.6)
-  const hem=path('M90 219Q128 204 166 219L161 234Q131 245 95 234Z',c)+
-    path('M97 228Q128 239 159 228','none','#ffffff88',2)
+  // The seated body already has two hands. Keep them for gestures without
+  // props. For two-handed holds, the prop must cover both resting hands.
+  const typing=(dy,fast=false)=>at(fast?81:84,dy,
+    path('M-9 207Q-9 196 5 191L15 202L4 214Z',
+      ['#393044','#f1eafb','#413334','#ffe4e6','#393148','#fff0db','#e8ddff','#53429b','#35569c'][i])+
+    paw(0,211)+(fast?path('M-7 188L-10 181M0 186L0 177','none','#ffcf72',3):''))
+  const both=(a,b,fast)=>typing(a,fast)+'<g transform="translate(256 0) scale(-1 1)">'+typing(b,fast)+'</g>'
   if(part==='blink')return lids(false)
   if(part==='pat')return lids(true)+mirror(path('M86 148l-2 4M93 148l-2 4M100 148l-2 4','none','#f78491',1.8))
   if(part==='nap')return lids(false)+mouth('M125 154Q128 156 131 154')+
     path('M77 234Q63 228 72 198Q66 175 83 179Q128 188 173 179Q190 175 184 198Q193 228 179 234Q128 242 77 234Z',c)+
     path('M77 197Q128 210 179 197M77 222Q126 234 179 222','none','#ffffff70',3)+
     star(128,213)+paw(91,189)+paw(165,189)
-  if(part==='keys')return paw(85,211+[0,4,0,-2][frame])+paw(171,211+[0,-2,0,4][frame])+device+
+  if(part==='keys')return both([0,2,0,-3][frame],[0,-3,0,2][frame])+device+
     dot(155,228,2,frame%2?'#49b7a9':'white')
   if(part==='rush'){
     // The fastest beats alternate hands. The lid and the seated body stay fixed.
-    const left=[-10,1,4,0,-3,-6][frame], right=[0,-5,-9,0,4,2][frame]
-    const hand=(x,dy)=>at(x,dy,paw(0,207)+path('M-5 188L-6 182M1 189L4 180','none','#fff7da',3))
+    const left=[-9,-4,1,2,0,-5][frame], right=[2,0,-5,-9,-4,1][frame]
     return mouth('M120 155Q124 150 128 154Q132 150 136 155')+
       at(185,135,path('M0 -15C-26 18 24 17 0 -15Z','#72dbff','#315085',2.4)+dot(-3,1,2.8,'white'))+
-      hand(80,left)+hand(176,right)+
+      both(left,right,true)+
       path('M88 224L82 192Q81 185 89 185H166Q175 185 174 192L168 224Z','#702f50')+
       path('M85 194L85 191Q85 188 91 188H166Q171 188 171 194','none','#ff8c61',3)+
       path('M78 224H178Q181 236 164 236H92Q75 236 78 224Z','#ffd7ad')+
@@ -40,22 +44,28 @@ function props(i,part,frame=0){
   }
   if(part==='book'){
     const x=[171,169,152,128,103,84][frame]
-    return path('M128 193Q109 182 77 187L80 231Q105 233 128 239Q152 233 176 231L179 187Q147 182 128 193Z',c)+
+    return path('M128 193Q109 182 77 187L80 233Q105 235 128 239Q152 235 176 233L179 187Q147 182 128 193Z',c)+
       path('M128 193Q110 180 82 182L84 219Q109 218 128 230Q150 218 172 219L174 182Q145 180 128 193Z','#fff1cc')+
       mirror([194,202,210].map(y=>path('M91 '+y+'q15 -1 28 5','none','#b98a61',1.8)).join(''))+
       path('M128 193Q'+x+' 170 '+x+' 182L'+x+' 218Q'+x+' 212 128 230Z','#fff8e8','#996e58',1.7)+
       paw(78,209)+paw(178,209)
   }
-  if(part==='think')return path('M102 185Q111 178 123 184L129 222Q128 237 102 232Q92 218 102 185Z',c)+paw(112,176)+
-    [0,1,2].map(k=>dot(196+k*13,48-6*k,frame===k?5:3,c)).join('')
+  if(part==='think')return mouth('M124 154Q128 152 132 154')+
+    [0,1,2].map(k=>{
+      const r=frame===k?5.6:3.4
+      return at(211+k*15,38-6*k,dot(0,0,r+2,'white')+dot(0,0,r,c))
+    }).join('')
   if(part==='pack')return path('M83 193H173V235H83Z','#edb979')+
     path('M83 193L74 180H107L122 193M173 193L182 180H149L134 193','#ffda99')+
     path('M119 194H136V235H119Z',c)+paw(85,196)+paw(171,196)
-  if(part==='wait')return path('M194 54C193 36 221 39 213 56C209 61 203 59 203 68','none',c,6)+dot(203,78,3.5,c)
-  if(part==='full')return path('M97 193Q128 186 159 193L155 232Q128 241 101 232Z',c)+
-    path('M97 193Q128 186 159 193Q128 202 97 193','#733a30','white',2)+paw(98,212)+paw(158,212)+
-    path('M142 184q-6 -4 0 -10M150 182q-5 -5 0 -9','none','#bb9b9b',2.5)
-  if(part==='done')return lids(true)+mouth('M122 152Q128 165 134 152Z')+hem+path('M96 208H160L155 225H101Z',c)+at(128,209,path('M0 -27L10 -11 29 -8 16 6 18 25 0 17 -18 25 -16 6 -29 -8 -10 -11Z','#ffcd52','#884830',3)+path('M-8 1L-2 7L10 -6','none','white',4))+paw(101,214)+paw(155,214)
+  if(part==='wait')return at(24,-24,path('M194 54C193 36 221 39 213 56C209 61 203 59 203 68','none',c,6)+dot(203,78,3.5,c))
+  if(part==='full')return path('M96 194Q96 230 108 235Q128 239 148 235Q160 230 160 194Z',c)+
+    path('M96 194C96 185 160 185 160 194S96 203 96 194Z','#733a30','#fff1dc',2)+
+    path('M123 215Q118 208 128 211Q138 208 133 215L128 220Z','#fff1dc','none')+
+    paw(101,214)+paw(155,214)+path('M120 183q-6 -5 0 -12M135 182q-5 -5 0 -9','none','#ad9393',2.5)
+  if(part==='done')return lids(true)+mouth('M122 152Q128 162 134 152Z')+
+    at(128,209,path('M0 -30L11 -14 32 -9 23 7 24 22Q23 30 15 27L0 24 -15 27Q-23 30 -24 22L-23 7 -32 -9 -11 -14Z','#ffcd52','#884830',3)+
+      path('M-8 1L-2 7L10 -6','none','white',4))+paw(101,215)+paw(155,215)
   if(part==='worried')return sweat+mouth('M122 156Q128 150 134 156')
   if(part==='hot')return sweat+lids(false)+mouth('M122 156Q128 150 134 156')
   if(part==='oops')return lids(false)+mouth('M122 156Q128 150 134 156')+mirror(path('M95 142Q87 158 98 156Q104 154 95 142','#a8e6ff','#5673a4',1.6))
