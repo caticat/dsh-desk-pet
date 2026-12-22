@@ -1,3 +1,4 @@
+import { isAICompanion } from '../../actions.js'
 import { personality,customLines,preset } from './personality.js'
 import { timing,playback,availableReactions,sequenceParts } from './sequence.js'
 import { prefersReducedMotion } from './motion.js'
@@ -117,7 +118,8 @@ export function PosePreview({ skins, current, t, profile }) {
     if (playing?.rest) key='idle-calm'
     const literal = playing?.key || localPose(settings, skin, key)
     const level = actions[key].level || 'calm'
-    return h('div', { key: skin.id + key + (size === 128 ? run : ''), 'data-pet-pose': key,
+    const visualPose = isAICompanion(skin) && literal ? literal : key
+    return h('div', { key: skin.id + key + (size === 128 ? run : ''), 'data-pet-pose': visualPose, 'data-pet-skin':skin.id,
       'data-pet-motion': settings.motionStyle, 'data-pet-fx-enabled':String(settings.decorations && animated),
       'data-pet-frame': literal || key, 'data-pet-skin-kind': skin.kind,
       'data-pet-animated': String(size === 128 && animated),

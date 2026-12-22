@@ -1,10 +1,10 @@
 {
   "name": "dsh-desk-pet",
-  "version": "2.10.0",
-  "description": "Companion for DeepSeek Harness with individual chats, personas, animations and phrases. Includes Deepseek(*) and three other built-in companions.",
+  "version": "2.11.0",
+  "description": "Companion for DeepSeek Harness with individual chats, personas, animations and phrases. Includes four classic companions and supports optional skins.",
   "type": "module",
   "author": "caticat",
-  "license": "MIT",
+  "license": "SEE LICENSE IN NOTICE.md",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/caticat/dsh-desk-pet.git"
@@ -53,6 +53,7 @@
     "README.md",
     "CHECKLIST.md",
     "README.en.md",
+    "NOTICE.md",
     "LICENSE"
   ],
   "dsh": {

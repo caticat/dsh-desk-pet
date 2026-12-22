@@ -1,14 +1,17 @@
-import { bundledNames, byCompanionOrder, publicPersona, resolvePose, normalizeSpeech, required as BASE_POSES, normalizeMotion } from '../../actions.js'
+import { isChibiCompanion, isStoreCompanion, standingRoles, bundledNames, byCompanionOrder, publicPersona, resolvePose, normalizeSpeech, required as BASE_POSES, normalizeMotion } from '../../actions.js'
 import { React } from './runtime.js'
 import { DEFAULT_SKIN, normalizeSkin, store, writeSettings } from './state.js'
 
-export function perchOverhang(skin, size) {
-  // Each skin declares how far its dangling feet reach into the card's top
-  // border. Layer skins perch with an overhang for 3D depth; the vector
-  // slime rests flush on top.
-  var meta = skinMeta(skin)
-  var ratio = meta && Number.isFinite(meta.overhang) ? meta.overhang : 0
-  return Math.round(size * ratio)
+// AI art has a transparent bottom margin. Add visible overlap in 128px units.
+// Keep the contact plane fixed as the seated companion changes tools.
+const depth = {sleeping:7, celebrating:3}
+export function perchOverhang(meta, size, pose) {
+  const margin = Number.isFinite(meta?.overhang) ? meta.overhang : 0
+  // The Q art ends at y=243/256. Keep its feet above the first text line,
+  // including at the maximum 256px size.
+  if (isChibiCompanion(meta)) return Math.round(Math.min(size * margin, size * 13 / 256 + 13))
+  const extra = isStoreCompanion(meta) ? (depth[pose] ?? 12) : 0
+  return Math.round(size * (margin + extra / 128))
 }
 
 var ROUTE_SEGMENT = '/dsh-desk-pet'
@@ -202,7 +205,10 @@ export function loadSkins(query) {
           break
         }
       }
-      if (!known && current !== DEFAULT_SKIN) writeSettings({ skin: DEFAULT_SKIN })
+      if (!known && current !== DEFAULT_SKIN) {
+        const legacy = Object.hasOwn(standingRoles,current) && list.some(item => item.id === 'deepseek')
+        writeSettings({ skin: legacy ? 'deepseek' : DEFAULT_SKIN })
+      }
     })
     .catch(function (error) {
       // Keep the built-ins: the pet must stay usable without the Host half.

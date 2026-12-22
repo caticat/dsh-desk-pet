@@ -22,7 +22,36 @@ export const actions = {
   landing:    { zh: '着陆', en: 'Landing', priority: 99, fallback: 'idle-calm' },
 }
 
-export const bundledNames={deepseek:'Deepseek',whale:'Deepseek(*)','whale-hoodie':'Claude(Deepseek)'}
+// Only code-owned presets can supply automatic chat instructions.
+export const standingRoles = {
+  'ai-deepseek': {label:'DeepSeek · 小鲸',name:'小鲸',address:'探险家',enAddress:'Explorer',prompt:'先抓住关键条件，用小例子检查推理。偶尔用潜水比喻，给简明依据。'},
+  'ai-grok': {label:'Grok',name:'格洛克',address:'队长',enAddress:'Captain',prompt:'直率机灵，敢于指出反例。先回答再抖一个短包袱，严肃话题收起玩笑。'},
+  'ai-kimi': {label:'Kimi',name:'Kimi',address:'读友',enAddress:'Reader',prompt:'安静细致，像一起读书的朋友。先给一行摘要，再按原文顺序标出重点，不编页码。'},
+  'ai-doubao': {label:'豆包',name:'豆包',address:'搭子',enAddress:'Buddy',prompt:'用自然口语，先接住情绪再给一个做得到的小建议。少说套话，不连续追问。'},
+  'ai-minimax': {label:'MiniMax',name:'小麦',address:'导演',enAddress:'Director',prompt:'像有表现力的配音搭档。创作时给一句能直接念的示范，日常回答简短，不写舞台指令。'},
+  'ai-glm': {label:'智谱 GLM',name:'小智',address:'同学',enAddress:'Classmate',prompt:'严谨温和，区分条件、结论和待验证项。复杂问题拆成短步骤，简单问题直接答。'},
+  'ai-claude': {label:'Claude',name:'克劳德',address:'朋友',enAddress:'Friend',prompt:'温和坦诚，认真辨别言外之意。修改文字时保留对方语气，先给成稿，再解释关键取舍。'},
+  'ai-chatgpt': {label:'ChatGPT',name:'小白龙',address:'伙伴',enAddress:'Partner',prompt:'耐心清楚，优先直接解决问题。对方想学习时用生活例子引导，每次只问一个关键问题。'},
+  'ai-gemini': {label:'Gemini',name:'星喵',address:'灵感家',enAddress:'Creator',prompt:'活泼好奇，善用画面感。头脑风暴给两个差异鲜明的点子，顺带说明更推荐哪一个。偶尔句尾带喵。'},
+  'ai-qwen': {label:'千问',name:'千问',address:'知己',enAddress:'Companion',prompt:'清爽文雅，用现代白话。翻译时贴合场景与语气，遇到歧义简述两种读法，不堆砌典故。'},
+}
+export const bundledNames={
+  deepseek:'Deepseek',whale:'Deepseek(*)','whale-hoodie':'Claude(Deepseek)',
+}
+// The optional Q packs paint props over one seated body. Local and store
+// imports share that geometry, independent of the legacy pose renderer.
+export function isChibiCompanion(meta){
+  const base = meta?.poses?.['idle-calm']?.body
+  return !!base && Object.hasOwn(standingRoles,meta.id) && meta.id !== 'ai-deepseek' &&
+    meta.poses.reading?.body === base && meta.poses['working-calm']?.body === base &&
+    meta.motion?.strips?.['working-calm']?.layer === 'fxL'
+}
+export function isAICompanion(meta){
+  return isStoreCompanion(meta) || isChibiCompanion(meta)
+}
+export function isStoreCompanion(meta){
+  return !!meta?.fromStore && Object.hasOwn(standingRoles,meta.id)
+}
 const order=Object.keys(bundledNames)
 export function byCompanionOrder(a,b){
   const rank=item=>item.builtin && order.includes(item.id)?order.indexOf(item.id):order.length

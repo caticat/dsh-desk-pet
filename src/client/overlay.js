@@ -1,3 +1,4 @@
+import { isAICompanion, isChibiCompanion } from '../../actions.js'
 import { countGesture, useCompanionTime } from './stats.js'
 import { motionStyle } from './state.js'
 import { useSequence } from './sequence.js'
@@ -6,7 +7,7 @@ import { settingsCSS } from './settings-style.js'
 import { Speech } from './personality.js'
 import { React, h, services } from './runtime.js'
 import { composerAnchor } from './anchor.js'
-import { behavior, normalizeSkin, clampSize, store, writeSettings, useSnapshot } from './state.js'
+import { behavior, normalizeSkin, clampSize, store, writeSettings, useSnapshot, localPose } from './state.js'
 import { perchOverhang, skinMeta, skinKindOf, useSkins } from './skins.js'
 import { clearAnchorIfMissing } from './sessions.js'
 import { REVEAL_PADDING, PHYSICS, flightVisual, usePhysics } from './physics.js'
@@ -61,7 +62,7 @@ function evictStalePets() {
 }
 
 export function PetLayer() {
-  useSkins()
+  const catalog = useSkins()
   var snapshot = useSnapshot()
   const inactive = useVisibility(snapshot)
   const [point,setPoint] = React.useState(null)
@@ -110,7 +111,10 @@ export function PetLayer() {
   var size = clampSize(snapshot.settings.size)
   var skin = normalizeSkin(snapshot.settings.skin)
   var skinKind = skinKindOf(skin)
-  var overhang = perchOverhang(skin, size)
+  const meta = skinMeta(skin)
+  const loadingSkin = !meta && !catalog.loaded && typeof window.fetch === "function"
+  const geometry = loadingSkin ? {overhang:.18} : meta
+  const landingDepth = perchOverhang(geometry, size, 'landing')
   const animated = behavior(snapshot.settings, 'animations')
   const physics = animated && snapshot.settings.physicsMotion && !prefersReducedMotion()
   const attentive = behavior(snapshot.settings, 'pointerReaction')
@@ -237,8 +241,11 @@ export function PetLayer() {
 
     var observer = null
     if (typeof window.MutationObserver === 'function' && window.document && window.document.body) {
-      observer = new window.MutationObserver(function () {
-        if (pending) return
+      observer = new window.MutationObserver(function (records) {
+        // Layer changes and speech bubbles cannot move the host's composer.
+        if (pending || disposed || superseded()) return
+        const pet = petRef.current
+        if (pet && records?.length && records.every(record => pet.contains?.(record.target))) return
         pending = window.setTimeout(function () {
           pending = 0
           scheduleMeasure()
@@ -273,11 +280,6 @@ export function PetLayer() {
     }
   }, [])
 
-  usePhysics({
-    size, skin, overhang, savedX, savedY, snapToSurface, anchor, settleTick, resetPosition: snapshot.resetPosition,
-    positionRef, setPosition, flightRef, dragRef, anchorRef, preferredXRef, launchRef, enabled:physics,
-  })
-
   // Ctrl is a modifier, never a toggle: a lost keyup, a window blur or a
   // hidden page always restores the configured behavior.
   React.useEffect(function () {
@@ -311,12 +313,17 @@ export function PetLayer() {
   // Hover detection: one global passive listener, one rAF per burst, tested
   // against the pet's own rectangle. Page content is never inspected.
   React.useEffect(function () {
+    if (inactive || superseded()) {
+      hoverRef.current = false
+      setHovered(false)
+      return
+    }
     var pointer = null
     var pointerLean = null
 
     function measure() {
       frameRef.current = 0
-      if (!pointer || dragRef.current) return
+      if (!pointer || dragRef.current || superseded()) return
       var node = petRef.current
       if (!node) return
       var rect = node.getBoundingClientRect()
@@ -331,7 +338,7 @@ export function PetLayer() {
         const dy = pointer.y - (rect.top + rect.bottom) / 2
         const lean = Math.abs(dy) < 170 && Math.abs(dx) < 240 ? Math.max(-4, Math.min(4, dx / 32)) : 0
         if (lean !== pointerLean) {
-          node.style.setProperty('--pet-lean', lean + 'deg')
+          if (lean || pointerLean) node.style.setProperty('--pet-lean', lean + 'deg')
           pointerLean = lean
         }
       }
@@ -346,6 +353,7 @@ export function PetLayer() {
         ctrlRef.current=event.ctrlKey
         setCtrlDown(event.ctrlKey)
       }
+      if (dragRef.current || superseded()) return
       pointer = { x: event.clientX, y: event.clientY }
       if (frameRef.current) return
       frameRef.current = window.requestAnimationFrame(measure)
@@ -374,7 +382,7 @@ export function PetLayer() {
         frameRef.current = 0
       }
     }
-  }, [passThrough, attentive])
+  }, [inactive, attentive])
 
   var dragging = dragRef.current !== null
   // While mouse-through is on and nothing reveals it, the pet fades out
@@ -406,6 +414,7 @@ export function PetLayer() {
     } catch (error) {
       /* Capture is a nicety; ordinary moves still track. */
     }
+    hoverRef.current = false
     setHovered(false)
     bumpDrag(function (value) { return value + 1 })
   }
@@ -541,23 +550,49 @@ export function PetLayer() {
   }
 
   var level = snapshot.level || 'calm'
-  const flight = physics && flightRef.current ? flightVisual(flightRef.current,skin,overhang,size) : null
+  const flight = physics && flightRef.current ? flightVisual(flightRef.current,skin,landingDepth,size) : null
   const carrying = dragging && dragRef.current.moved
   const state = usePetPose(snapshot, carrying || !!flight, petRef,inactive)
   const pose = flight ? flight.pose : state.pose
   const pastime = state.pastime
   useCompanionTime(skin,!!snapshot.settings.companionStats && !!position && !hidden && !inactive && !superseded())
-  const {frame,bundle,pending} = useSequence(skinMeta(skin),pose,snapshot,animated && !inactive && !prefersReducedMotion(),pastime)
+  const chibi = isChibiCompanion(meta)
+  const companion = isAICompanion(meta)
+  const {frame,bundle,pending} = useSequence(meta,pose,snapshot,animated && !inactive && !prefersReducedMotion(),pastime)
+  // User remaps change body mechanics, while the event still selects speech and effects.
+  const visualPose = companion && frame ? frame : pose
+  // Hold the collision plane steady throughout a throw, including the rebound.
+  const overhang = carrying || flight ? landingDepth : perchOverhang(geometry,size,frame || pose)
+  usePhysics({
+    size, skin, overhang, savedX, savedY, snapToSurface, anchor, settleTick, resetPosition: snapshot.resetPosition,
+    positionRef, setPosition, flightRef, dragRef, anchorRef, preferredXRef, launchRef, enabled:physics,
+  })
+  const perched = companion && snapToSurface && anchor && !carrying && (!flight || pose==='landing')
+  const contact = perched && position && Math.abs(position.y + size - overhang - anchor.top) < 1
+  // Only the inner target accepts a new press. The artwork can still extend
+  // over the editor, and the outer element keeps pointer capture during drags.
+  const boundedHit = companion && !dragging && !flight && interactive
+  const hitBottom = perched && position ? Math.max(overhang,position.y+size-anchor.top) : size/32
   const previousPose = React.useRef(null)
   React.useEffect(() => {
     const old = previousPose.current
-    previousPose.current = pose
+    previousPose.current = visualPose
     const node = petRef.current?.firstElementChild
     if (!animated || inactive) {
       for (const animation of node?.getAnimations?.() || []) animation.cancel()
       return
     }
-    if (flight || old === 'grabbed' || old === 'landing' || !old || old === pose || dragging || !node?.animate || prefersReducedMotion()) return
+    if (flight || old === 'grabbed' || old === 'landing' || !old || old === visualPose || dragging || !node?.animate || prefersReducedMotion()) return
+    if (companion) {
+      // The seated layers share a clock. A second scale pulse makes tool changes jump.
+      if (chibi || visualPose !== 'sleeping') return
+      const settle = node.animate([
+        { scale:'1', transformOrigin:'50% var(--pet-seat)' },
+        { scale:'1.012 .965', transformOrigin:'50% var(--pet-seat)', offset:.45 },
+        { scale:'1', transformOrigin:'50% var(--pet-seat)' },
+      ], { duration:780, easing:'ease-in-out' })
+      return () => settle.cancel()
+    }
     const gentle = snapshot.settings.motionStyle==='gentle'
     const animation = node.animate([
       { scale: '1', transformOrigin: '50% 76%' },
@@ -566,7 +601,40 @@ export function PetLayer() {
       { scale: '1', transformOrigin: '50% 94%' },
     ], { duration: 235, easing: 'ease-out' })
     return () => animation?.cancel()
-  }, [pose, dragging, animated,inactive])
+  }, [visualPose, dragging, animated,inactive,skin])
+  // Retain decoded interaction frames only for the active skin. A click
+  // doesn't need the flight frames, and a throw doesn't need a new pat.
+  const warm = React.useRef(null)
+  React.useEffect(() => {
+    if (!companion || inactive || !meta.poses || !window.Image) return
+    const cache = new Map()
+    warm.current = cache
+    return () => {
+      cache.clear()
+      warm.current = null
+    }
+  }, [meta, inactive, companion, snapshot.settings.poseOverrides, snapshot.settings.defaultActions])
+  React.useEffect(() => {
+    const cache = warm.current
+    if (!cache || flight || (carrying && !physics)) return
+    // On the first task, prepare the other props without loading every skin at startup.
+    // Q packs share one base and use small transparent overlays. Decode those
+    // while idle so the first blink/prop swap never shows the previous tool.
+    const events = chibi ? Object.keys(meta.poses) : carrying ? ['rising','falling','landing'] : dragging ? ['petted','grabbed']
+      : snapshot.running ? ['reading','working-calm','idle-calm'] : []
+    for (const event of events) {
+      const key = localPose(snapshot.settings,meta,event) || event
+      const art = meta.poses[key]
+      for (const src of (chibi ? Object.values(art || {}) : [art?.body,art?.blink])) {
+        if (!src || cache.has(src)) continue
+        const img = new window.Image()
+        cache.set(src,img)
+        img.onerror = () => cache.delete(src)
+        img.src = src
+        img.decode?.().catch(() => cache.delete(src))
+      }
+    }
+  }, [dragging, carrying, physics, !!flight, snapshot.running, meta, inactive, snapshot.settings.poseOverrides, snapshot.settings.defaultActions])
 
   if (position) {
     var petCenterX = position.x + size / 2
@@ -579,7 +647,8 @@ export function PetLayer() {
       }
     }
   }
-  var flipped = skinKind === 'layers' && facingLeftRef.current
+  // Front-facing Q artwork has asymmetric eyes, lettering and fixed accessories.
+  var flipped = !chibi && skinKind === 'layers' && facingLeftRef.current
 
   // A reloaded module owns the overlay; the instance being replaced stops
   // painting instead of fighting it over the position.
@@ -599,13 +668,15 @@ export function PetLayer() {
         'data-pet-owner': MODULE_TOKEN,
         'data-pet-skin': skin,
         'data-pet-skin-kind': skinKind,
-        'data-pet-pose': pose,
+        'data-pet-pose': visualPose,
+        'data-pet-event': pose,
         'data-pet-frame': frame || pose,
+        'data-pet-contact':contact || undefined,
         'data-pet-flipped': flipped ? 'true' : 'false',
         'data-pet-motion': snapshot.settings.motionStyle,
         'data-pet-fx-enabled': String(snapshot.settings.decorations && animated),
         'data-pet-animated': animated ? 'true' : 'false',
-        'data-pet-attentive': attentive && !pastime && !flight && !dragging && pose === 'idle-calm' ? 'true' : 'false',
+        'data-pet-attentive': attentive && !pastime && !flight && !dragging && visualPose === 'idle-calm' ? 'true' : 'false',
         'data-pet-hidden': hidden ? 'true' : 'false',
         'aria-hidden': 'true',
         style: {
@@ -614,17 +685,21 @@ export function PetLayer() {
           top: 0,
           width: size,
           height: size,
-          ...motionStyle(skinMeta(skin)),
+          ...motionStyle(meta),
+          ...(perched && {
+            '--pet-edge':(size-overhang)+'px',
+            ...(snapshot.settings.movement?.[skin]?.seat == null && {'--pet-seat':(size-overhang)+'px'}),
+          }),
           // Positioning lives here and nowhere else: the idle float runs on
           // the inner wrapper so the two transforms never overwrite.
           transform: position
             ? 'translate3d(' + position.x + 'px,' + position.y + 'px,0)'
             : 'translate3d(-9999px,-9999px,0)',
-          transition: dragging || flight || !physics ? 'none' : 'transform 140ms ease-out',
-          pointerEvents: interactive ? 'auto' : 'none',
+          transition: chibi || dragging || flight || !physics ? 'none' : 'transform 140ms ease-out',
+          pointerEvents: interactive && !boundedHit ? 'auto' : 'none',
           touchAction: 'none',
           cursor: dragging ? 'grabbing' : 'grab',
-          visibility: position ? 'visible' : 'hidden',
+          visibility: position && !loadingSkin ? 'visible' : 'hidden',
           opacity: hidden ? 0 : 1,
         },
         'data-pet-physics':physics?'true':'false',
@@ -670,6 +745,14 @@ export function PetLayer() {
             )
           : h(PetArt, { level: level, size: size, pose: frame || pose })
       ),
+      boundedHit && h('div', {
+        className:'dsh-desk-pet__hit',
+        style:{
+          position:'absolute', top:'12%', left:'10%', right:'10%',
+          bottom:Math.min(size*.4,hitBottom), pointerEvents:'auto',
+          touchAction:'none', cursor:'grab',
+        },
+      }),
       position && !flight && behavior(snapshot.settings, 'chatter') && h(Speech, {
         key: snapshot.speechScope, speechScope:snapshot.speechScope, skin: skinMeta(skin), sample: snapshot.speechTest,
         bundle,pending,event: pastime || (['celebrating', 'error', 'petted', 'waiting'].includes(pose) ? pose : null),

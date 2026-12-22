@@ -1,3 +1,5 @@
+import { isAICompanion } from '../../actions.js'
+import { standingRoles } from '../../actions.js'
 import { clearPhotoSettings } from './photo-settings.js'
 import { bounded,hostRequest } from './deadline.js'
 import { clearStats } from './stats.js'
@@ -161,6 +163,13 @@ function displayName(id,value){
 
 const roleKey = skin => 'dsh-desk-pet.role.'+skin
 function preset(skin,t) {
+  if (isAICompanion(skinMeta(skin))) {
+    const role=standingRoles[skin]
+    const zh=services.language()==='zh'
+    const englishName={'ai-deepseek':'DeepSeek','ai-qwen':'Qwen','ai-doubao':'Doubao','ai-glm':'GLM'}[skin] || role.label
+    return {name:zh?role.name:englishName,
+      address:zh?role.address:role.enAddress,prompt:role.prompt}
+  }
   const defaults = new Map([['deepseek','whale'],['whale','whale'],['whale-hoodie','hoodie'],['slime','slime'],['sakiko','sakiko']])
   const profile = skinMeta(skin)?.motion?.personality || 'playful'
   const known = defaults.get(skin)

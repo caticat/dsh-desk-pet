@@ -1,4 +1,6 @@
+import {accessoryCSS} from './chibi-motion.js'
 export var CSS = [
+  '[data-pet-contact="true"]::before{content:"";position:absolute;pointer-events:none;left:12%;width:76%;height:7%;top:var(--pet-edge);transform:translateY(-40%);background:radial-gradient(ellipse,rgba(36,31,63,.17),rgba(36,31,63,.08) 48%,transparent 72%)}',
   '[data-pet-physics="false"][data-pet-pose="grabbed"] .dsh-desk-pet__sprite-box{animation:none!important}',
   '@media (prefers-reduced-motion:no-preference){',
   '[data-flight-preview="rising"]{animation:dsh-rise 1.2s ease-in-out infinite}',
@@ -13,7 +15,7 @@ export var CSS = [
   '[data-pet-animated="false"] *{animation:none!important;transition:none!important}',
   '@keyframes dsh-strip{from{transform:translateX(0)}to{transform:translateX(-100%)}}',
   '@media (prefers-reduced-motion: reduce){.dsh-desk-pet__strip img{animation:none!important}}',
-  '@media (prefers-reduced-motion: no-preference){[data-pet-attentive="true"] .dsh-desk-pet__float{rotate:calc(var(--pet-lean,0deg) * var(--pet-sway,1));transition:rotate .24s ease-out}}',
+  '@media (prefers-reduced-motion: no-preference){[data-pet-animated="true"] .dsh-desk-pet__float{transition:rotate .24s ease-out}[data-pet-attentive="true"] .dsh-desk-pet__float{rotate:calc(var(--pet-lean,0deg) * var(--pet-sway,1))}}',
   '.dsh-desk-pet__float{animation:dsh-desk-pet-float 4.6s ease-in-out infinite}',
   '@media (prefers-reduced-motion:no-preference){[data-pet-skin-kind="slime"][data-pet-pose="petted"] .dsh-desk-pet__blob{animation:dsh-jelly-jump .65s ease-out 2}}',
   '@keyframes dsh-jelly-jump{0%,100%{transform:translateY(0)}14%{transform:scale(1.12,.86)}40%{transform:translateY(-13%) scale(.94,1.06)}74%{transform:scale(1.08,.9)}}',
@@ -73,6 +75,7 @@ export var CSS = [
   '@keyframes dsh-whale-fx-r{0%,100%{transform:translateY(0) scale(1);opacity:.74}50%{transform:translateY(-2.5px) scale(1.06);opacity:1}}',
   '[data-pet-pose="sleeping"] .dsh-desk-pet__sprite-box{animation:dsh-nap 4.8s ease-in-out infinite}',
   '[data-pet-pose="sleeping"] .dsh-desk-pet__blink{animation:none;opacity:1}',
+  '[data-pet-pose="petted"] [data-standing] .dsh-desk-pet__blink{animation:none;opacity:1}',
   '@keyframes dsh-nap{50%{transform:rotate(3deg) scale(1.015,.96)}}',
   '[data-pet-pose="reading"] .dsh-desk-pet__sprite-box{animation:dsh-whale-think 3.6s ease-in-out infinite}',
   '[data-pet-pose="compacting"] .dsh-desk-pet__sprite-box{animation:dsh-whale-full 1.9s ease-in-out infinite}',
@@ -121,4 +124,116 @@ export var CSS = [
     @keyframes dsh-pat{22%{transform:scale(1.025,.95) rotate(1.5deg)}57%{transform:translateY(-2px) rotate(-2deg)}80%{transform:rotate(.6deg)}}
   }
   `,
+  `
+  .dsh-companion-lap,.dsh-companion-hand{display:none!important}
+  @media (prefers-reduced-motion:no-preference){
+    /* Keep the contact point on the composer. Each beat includes a recovery and a pause. */
+    [data-pet-animated="true"][data-pet-motion] [data-standing]{
+      --beat:calc(8s / var(--pet-tempo,1));
+      --lean:calc(3deg * var(--pet-sway,1));
+      --keys:calc(2.8s / var(--pet-tempo,1));
+    }
+    [data-pet-animated="true"][data-pet-motion="lively"] [data-standing]{
+      --beat:calc(6.8s / var(--pet-tempo,1));
+      --lean:calc(4.5deg * var(--pet-sway,1));
+    }
+    /* Keep the same blink phase through reading, thinking and typing. */
+    [data-pet-animated="true"][data-pet-motion] [data-seated] .dsh-desk-pet__blink{
+      animation:dsh-glance var(--beat) step-end infinite;
+    }
+    @keyframes dsh-glance{0%,17%,61%,66%,100%{opacity:0}15%,59%,64%{opacity:1}}
+    [data-pet-animated="true"][data-pet-motion][data-pet-pose="working-stressed"] [data-standing]{
+      --keys:calc(1.75s / var(--pet-tempo,1));
+    }
+    /* Seated poses share a contact line. A held character pivots from the grip instead. */
+    [data-pet-animated="true"][data-pet-motion][data-pet-pose="sleeping"] .dsh-desk-pet__sprite-box[data-standing]{
+      animation:dsh-breathe calc(5.4s / var(--pet-tempo,1)) ease-in-out infinite;
+    }
+    [data-pet-animated="true"][data-pet-motion][data-pet-pose="idle-full"] .dsh-desk-pet__sprite-box[data-standing]{
+      animation:dsh-sigh var(--beat) ease-in-out infinite;
+    }
+    [data-pet-animated="true"][data-pet-motion][data-pet-pose="idle-anxious"] .dsh-desk-pet__sprite-box[data-standing]{
+      animation:dsh-fidget calc(.55 * var(--beat)) ease-in-out infinite;
+    }
+    [data-pet-animated="true"][data-pet-motion][data-pet-pose="idle-critical"] .dsh-desk-pet__sprite-box[data-standing]{
+      animation:dsh-droop calc(.68 * var(--beat)) ease-in-out infinite;
+    }
+    [data-pet-animated="true"][data-pet-motion][data-pet-pose="waiting"] .dsh-desk-pet__sprite-box[data-standing]{
+      animation:dsh-inquire calc(.86 * var(--beat)) ease-in-out infinite;
+    }
+    [data-pet-animated="true"][data-pet-motion][data-pet-pose="error"] .dsh-desk-pet__sprite-box[data-standing]{
+      animation:dsh-droop 2.6s ease-in-out;
+    }
+    [data-pet-animated="true"][data-pet-motion][data-pet-pose="petted"] .dsh-desk-pet__sprite-box[data-standing]{
+      animation:dsh-nuzzle 1.45s ease-in-out;
+    }
+    [data-pet-animated="true"][data-pet-motion][data-pet-pose="celebrating"] .dsh-desk-pet__sprite-box[data-standing]{
+      animation:dsh-cheer 1.25s ease-in-out;
+    }
+    [data-pet-animated="true"][data-pet-motion][data-pet-pose="grabbed"] .dsh-desk-pet__sprite-box[data-standing]{
+      transform-origin:50% 9%;animation:dsh-suspend 1.55s ease-in-out infinite;
+    }
+    @keyframes dsh-suspend{25%{transform:rotate(3deg)}75%{transform:rotate(-3deg)}}
+    @keyframes dsh-breathe{39%{transform:scale(1.004,1.018)}81%{transform:scaleY(.996)}}
+    @keyframes dsh-sigh{22%{transform:scaleY(1.024)}43%,52%{transform:scale(1.01,.976)}81%{transform:scaleY(1.01)}}
+    @keyframes dsh-fidget{
+      15%,36%{transform:none}21%,31%{transform:rotate(-1.3deg) scaleY(.981)}
+      26%{transform:rotate(1.1deg)}71%{transform:scaleY(1.014)}
+    }
+    @keyframes dsh-droop{27%,51%{transform:scale(1.012,.955) rotate(-1deg)}80%{transform:scaleY(1.008)}}
+    @keyframes dsh-inquire{
+      12%{transform:scaleY(.984)}21%,38%{transform:rotate(var(--lean)) scaleY(1.018)}
+      53%{transform:none}76%{transform:scaleY(1.015)}
+    }
+    @keyframes dsh-nuzzle{
+      19%{transform:scale(1.018,.957)}43%{transform:rotate(-3deg) scaleY(1.025)}
+      67%{transform:rotate(2deg) scaleY(.98)}84%{transform:scaleY(1.01)}
+    }
+    @keyframes dsh-cheer{
+      17%{transform:scale(1.016,.962)}39%,53%{transform:scaleY(1.028) rotate(-2deg)}
+      73%{transform:scaleY(.988)}
+    }
+    /* Chibi packs animate hands, eyes and tools on one fixed seated body. */
+    [data-pet-animated="true"][data-pet-motion][data-pet][data-pet-pose]:not([data-pet-pose="grabbed"]) .dsh-desk-pet__sprite-box[data-chibi]{
+      animation:dsh-chibi-rest calc(5s / var(--pet-tempo,1)) ease-in-out infinite;
+    }
+    @keyframes dsh-chibi-rest{0%,100%{transform:none}50%{transform:rotate(calc(.55deg * var(--pet-sway,1)))}}
+    [data-pet-animated="true"][data-pet-motion] [data-chibi] .dsh-desk-pet__blink{animation-duration:4.6s}
+    /* Keep the keyboard fixed. The slight overlap hides subpixel seams at the waist. */
+    [data-pet-animated="true"][data-pet-motion][data-pet][data-pet-pose] .dsh-desk-pet__sprite-box[data-seated]{
+      animation:none;
+    }
+    @supports (clip-path:inset(0)){
+      [data-pet-animated="true"] .dsh-companion-lap{
+        display:block!important;clip-path:inset(60% 0 0);
+      }
+      [data-pet-animated="true"] .dsh-companion-upper{
+        clip-path:inset(0 0 37%);transform-origin:50% 61%;
+        mask-image:linear-gradient(black 60%,transparent 63%);
+        animation:dsh-seated-breath var(--beat) ease-in-out infinite;
+      }
+      [data-temper="quiet"] .dsh-companion-upper{--head-turn:.38deg}
+      [data-temper="playful"] .dsh-companion-upper{--head-turn:1.1deg}
+    }
+    @supports (mask-image:radial-gradient(black,transparent)){
+      [data-pet-animated="true"] .dsh-companion-hand{display:block!important}
+      .dsh-tap-left{animation:dsh-tap-left var(--keys) ease-out infinite}
+      .dsh-tap-right{animation:dsh-tap-right var(--keys) ease-out infinite}
+    }
+    @keyframes dsh-tap-left{
+      0%,10%,20%,30%,43%,54%,63%,73%,100%{transform:none}
+      6%,25%,49%,69%{transform:translateY(1%)}
+    }
+    @keyframes dsh-tap-right{
+      0%,10%,19%,30%,40%,54%,64%,73%,82%,100%{transform:none}
+      15%,35%,60%,77%{transform:translateY(1%)}
+    }
+    @keyframes dsh-seated-breath{
+      0%,46%,100%{transform:none}
+      18%,24%{transform:translateY(-.48%) rotate(calc(-1 * var(--head-turn,.7deg) * var(--pet-sway,1)))}
+      67%,75%{transform:translateY(-.52%) rotate(calc(var(--head-turn,.7deg) * var(--pet-sway,1)))}
+    }
+  }
+  `,
+  accessoryCSS,
 ].join('')

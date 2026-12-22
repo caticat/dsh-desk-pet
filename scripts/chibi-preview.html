@@ -1,0 +1,69 @@
+<!doctype html><html lang="zh"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>伙伴动作预览</title>
+<style>
+body{margin:20px auto;padding:0 12px;max-width:860px;background:#f3f5fc;color:#283356;font:14px system-ui}
+header,nav,article{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+header{justify-content:space-between}h1{font-size:21px}
+button,a{font:inherit;color:#364990;text-decoration:none;background:white;border:1px solid #d4dbef;border-radius:8px;padding:5px 10px;cursor:pointer}
+button[aria-pressed=true]{background:#4159c2;color:white}
+main{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-top:16px}
+article{background:white;border-radius:16px;flex-direction:column;gap:4px;padding:4px 0 10px}
+figure{width:min(160px,29vw);aspect-ratio:1;position:relative;margin:0;overflow:hidden}
+figure:before{position:absolute;top:max(82%,calc(94.921875% - 13px));width:100%;border-top:1px solid #ccd2ed;content:""}
+img{position:absolute;height:100%;left:0;top:0}
+a{border:none;padding:0;font-size:12px}
+@media(prefers-reduced-motion:no-preference){
+.blink{animation:blink 4.6s step-end infinite}
+.strip{animation:strip var(--duration) steps(var(--n)) infinite}
+@keyframes blink{0%,96%{opacity:0}93%{opacity:1}}
+@keyframes strip{to{transform:translateX(-100%)}}}
+.blink{opacity:0}
+</style>
+<header><h1>伙伴动作预览</h1><button id="play">依次播放</button></header>
+<nav></nav><main></main>
+<script>
+const {models,actions}=DATA
+const grid=document.querySelector('main'),nav=document.querySelector('nav')
+const keys=Object.keys(actions)
+const image=(src,css='')=>{const img=new Image();img.src=src;img.className=css;img.alt='';return img}
+for(const m of models){
+ const item=document.createElement('article')
+ item.innerHTML='<figure></figure><b>'+m.name.zh+'</b><a href="'+m.id+'.zip" download>下载角色包</a>'
+ const node=item.querySelector('figure')
+ item.dataset.petSkin=m.id
+ node.dataset.chibi='true'
+ const base=m.poses['idle-calm']
+ for(const layer of ['tail','ahoge','body','earR'])if(base[layer]){
+   node.append(image(m.id+'/'+base[layer],'dsh-desk-pet__'+(layer==='earR'?'ear-r':layer)))
+ }
+ node.dataset.fixed=node.children.length
+ grid.append(item)
+}
+let current=0,timer
+function render(n){
+ current=n
+ const key=keys[n]
+ Array.from(nav.children).forEach((b,i)=>b.setAttribute('aria-pressed',n===i))
+ models.forEach((m,i)=>{
+  const art=m.poses[key],node=grid.children[i].querySelector('figure'),dir=m.id+'/'
+  node.parentNode.dataset.petPose=key
+  while(node.children.length>Number(node.dataset.fixed))node.lastChild.remove()
+  if(art.blink)node.append(image(dir+art.blink,'blink'))
+  if(art.earL)node.append(image(dir+art.earL))
+  if(art.fxL){
+   const strip=image(dir+art.fxL,'strip'),clip=m.motion.strips[key]
+   strip.style.setProperty('--n',clip.frames)
+   strip.style.setProperty('--duration',clip.frames/clip.fps+'s')
+   node.append(strip)
+  }
+ })
+}
+const play=document.getElementById('play')
+function stop(){clearInterval(timer);timer=null;play.textContent='依次播放'}
+play.onclick=()=>{if(timer)return stop();timer=setInterval(()=>render((current+1)%keys.length),2200);play.textContent='暂停'}
+keys.forEach((key,i)=>{
+ const button=document.createElement('button');button.textContent=actions[key].zh
+ button.onclick=()=>{stop();render(i)};nav.append(button)
+})
+render(Math.max(0,keys.indexOf(location.hash.slice(1))))
+</script></html>

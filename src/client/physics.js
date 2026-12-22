@@ -91,7 +91,7 @@ export var PHYSICS = {
 // sitting line, even when the first rebound is still travelling upwards.
 export function flightVisual(flight, skin, overhang, size) {
   const gel = skin === 'slime'
-  const strength = gel ? 1.9 : skin === 'sakiko' ? .65 : skin === 'whale-hoodie' ? .87 : 1
+  const strength = gel ? 1.9 : skin?.startsWith('ai-') ? .58 : skin === 'sakiko' ? .65 : skin === 'whale-hoodie' ? .87 : 1
   const speed = Math.min(1,Math.abs(flight.vy)/950)
   const lean = Math.max(-1, Math.min(1,flight.vx/1050))
   const age = flight.contactAge
@@ -113,7 +113,9 @@ export function usePhysics({
 }) {
   const previousReset = React.useRef(resetPosition)
   const wasSnapped = React.useRef(snapToSurface)
-  React.useEffect(function () {
+  // Resolve the new perch before paint when the sprite size changes.
+  const usePlacementEffect = React.useLayoutEffect || React.useEffect
+  usePlacementEffect(function () {
     const reset = previousReset.current !== resetPosition
     previousReset.current = resetPosition
     const detach = wasSnapped.current && !snapToSurface && savedX === null && savedY === null

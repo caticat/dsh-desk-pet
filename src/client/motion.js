@@ -1,3 +1,4 @@
+import { isAICompanion } from '../../actions.js'
 import { usePastime } from './personality.js'
 import { actions } from '../../actions.js'
 import { activityPose, priorityPose } from './policy.js'
@@ -69,7 +70,7 @@ export function usePetPose(snapshot, dragging, ref,inactive) {
   var reaction = snapshot.reaction
   var impulse = snapshot.impulse
   var idle = mode === 'idle' && !snapshot.running && !dragging && !reaction
-  const canNap = idle && behavior(snapshot.settings, 'nap')
+  const canNap = idle && !liveCue && behavior(snapshot.settings, 'nap')
   var last = React.useRef(null)
   var held = React.useState(null)
 
@@ -109,12 +110,12 @@ export function usePetPose(snapshot, dragging, ref,inactive) {
   React.useEffect(function () {
     sleeping[1](false)
     if (!canNap || !window.setTimeout) return
-    var nap, asleep = false
+    var nap, wake, asleep = false
     function reset() {
       if (asleep) {
         asleep = false
         sleeping[1](false)
-        accent(ref, 'wake')
+        if (!document.hidden) wake = accent(ref, isAICompanion(skin) ? 'stretch' : 'wake')
       }
       window.clearTimeout(nap)
       nap = window.setTimeout(function () {
@@ -129,6 +130,7 @@ export function usePetPose(snapshot, dragging, ref,inactive) {
       window.removeEventListener('keydown', reset)
       window.removeEventListener('pointerdown', reset, true)
       window.clearTimeout(nap)
+      wake?.cancel?.()
     }
   }, [canNap, scope, delay])
 

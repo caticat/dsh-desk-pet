@@ -248,7 +248,7 @@ var deskPet = (() => {
     var fallback = null;
     var result = null;
     var node = seed;
-    for (var depth = 0; node && depth < ANCHOR_MAX_DEPTH; depth++) {
+    for (var depth2 = 0; node && depth2 < ANCHOR_MAX_DEPTH; depth2++) {
       if (node.classList && typeof node.classList.contains === "function" && node.classList.contains("dsh-desk-pet")) break;
       var rect = rectOf(node);
       if (rect) {
@@ -258,7 +258,7 @@ var deskPet = (() => {
         var markedCard = isComposerCard(node);
         var ok = wideEnough && insideWindow && tallEnough;
         trace.push({
-          depth,
+          depth: depth2,
           tag: node.tagName || "",
           cls: typeof node.className === "string" ? node.className.slice(0, 80) : "",
           w: Math.round(rect.width),
@@ -276,12 +276,12 @@ var deskPet = (() => {
             width: rect.width,
             height: rect.height,
             source: "composer-card",
-            depth,
+            depth: depth2,
             element: node
           };
           break;
         }
-        if (!fallback && depth > 0 && ok) {
+        if (!fallback && depth2 > 0 && ok) {
           fallback = {
             left: rect.left,
             top: rect.top,
@@ -290,7 +290,7 @@ var deskPet = (() => {
             width: rect.width,
             height: rect.height,
             source: "composer",
-            depth,
+            depth: depth2,
             // Kept out of the store comparison by `store.put`, which only looks
             // at own enumerable values; the element is what the observer needs.
             element: node
@@ -326,7 +326,33 @@ var deskPet = (() => {
     falling: { zh: "下落", en: "Falling", priority: 99, fallback: "grabbed" },
     landing: { zh: "着陆", en: "Landing", priority: 99, fallback: "idle-calm" }
   };
-  var bundledNames = { deepseek: "Deepseek", whale: "Deepseek(*)", "whale-hoodie": "Claude(Deepseek)" };
+  var standingRoles = {
+    "ai-deepseek": { label: "DeepSeek · 小鲸", name: "小鲸", address: "探险家", enAddress: "Explorer", prompt: "先抓住关键条件，用小例子检查推理。偶尔用潜水比喻，给简明依据。" },
+    "ai-grok": { label: "Grok", name: "格洛克", address: "队长", enAddress: "Captain", prompt: "直率机灵，敢于指出反例。先回答再抖一个短包袱，严肃话题收起玩笑。" },
+    "ai-kimi": { label: "Kimi", name: "Kimi", address: "读友", enAddress: "Reader", prompt: "安静细致，像一起读书的朋友。先给一行摘要，再按原文顺序标出重点，不编页码。" },
+    "ai-doubao": { label: "豆包", name: "豆包", address: "搭子", enAddress: "Buddy", prompt: "用自然口语，先接住情绪再给一个做得到的小建议。少说套话，不连续追问。" },
+    "ai-minimax": { label: "MiniMax", name: "小麦", address: "导演", enAddress: "Director", prompt: "像有表现力的配音搭档。创作时给一句能直接念的示范，日常回答简短，不写舞台指令。" },
+    "ai-glm": { label: "智谱 GLM", name: "小智", address: "同学", enAddress: "Classmate", prompt: "严谨温和，区分条件、结论和待验证项。复杂问题拆成短步骤，简单问题直接答。" },
+    "ai-claude": { label: "Claude", name: "克劳德", address: "朋友", enAddress: "Friend", prompt: "温和坦诚，认真辨别言外之意。修改文字时保留对方语气，先给成稿，再解释关键取舍。" },
+    "ai-chatgpt": { label: "ChatGPT", name: "小白龙", address: "伙伴", enAddress: "Partner", prompt: "耐心清楚，优先直接解决问题。对方想学习时用生活例子引导，每次只问一个关键问题。" },
+    "ai-gemini": { label: "Gemini", name: "星喵", address: "灵感家", enAddress: "Creator", prompt: "活泼好奇，善用画面感。头脑风暴给两个差异鲜明的点子，顺带说明更推荐哪一个。偶尔句尾带喵。" },
+    "ai-qwen": { label: "千问", name: "千问", address: "知己", enAddress: "Companion", prompt: "清爽文雅，用现代白话。翻译时贴合场景与语气，遇到歧义简述两种读法，不堆砌典故。" }
+  };
+  var bundledNames = {
+    deepseek: "Deepseek",
+    whale: "Deepseek(*)",
+    "whale-hoodie": "Claude(Deepseek)"
+  };
+  function isChibiCompanion(meta) {
+    const base = meta?.poses?.["idle-calm"]?.body;
+    return !!base && Object.hasOwn(standingRoles, meta.id) && meta.id !== "ai-deepseek" && meta.poses.reading?.body === base && meta.poses["working-calm"]?.body === base && meta.motion?.strips?.["working-calm"]?.layer === "fxL";
+  }
+  function isAICompanion(meta) {
+    return isStoreCompanion(meta) || isChibiCompanion(meta);
+  }
+  function isStoreCompanion(meta) {
+    return !!meta?.fromStore && Object.hasOwn(standingRoles, meta.id);
+  }
   var order = Object.keys(bundledNames);
   function byCompanionOrder(a, b) {
     const rank = (item) => item.builtin && order.includes(item.id) ? order.indexOf(item.id) : order.length;
@@ -737,10 +763,12 @@ var deskPet = (() => {
   }
 
   // src/client/skins.js
-  function perchOverhang(skin, size) {
-    var meta = skinMeta(skin);
-    var ratio = meta && Number.isFinite(meta.overhang) ? meta.overhang : 0;
-    return Math.round(size * ratio);
+  var depth = { sleeping: 7, celebrating: 3 };
+  function perchOverhang(meta, size, pose) {
+    const margin = Number.isFinite(meta?.overhang) ? meta.overhang : 0;
+    if (isChibiCompanion(meta)) return Math.round(Math.min(size * margin, size * 13 / 256 + 13));
+    const extra = isStoreCompanion(meta) ? depth[pose] ?? 12 : 0;
+    return Math.round(size * (margin + extra / 128));
   }
   var ROUTE_SEGMENT = "/dsh-desk-pet";
   var BUILTIN_SKINS = [
@@ -914,7 +942,10 @@ var deskPet = (() => {
           break;
         }
       }
-      if (!known && current !== DEFAULT_SKIN) writeSettings({ skin: DEFAULT_SKIN });
+      if (!known && current !== DEFAULT_SKIN) {
+        const legacy = Object.hasOwn(standingRoles, current) && list.some((item) => item.id === "deepseek");
+        writeSettings({ skin: legacy ? "deepseek" : DEFAULT_SKIN });
+      }
     }).catch(function(error) {
       if (request !== skinRequest) return;
       putSkins({ refreshing: false, loaded: true, error: String(error && error.message || error) });
@@ -1800,6 +1831,16 @@ var deskPet = (() => {
   }
   var roleKey = (skin) => "dsh-desk-pet.role." + skin;
   function preset(skin, t) {
+    if (isAICompanion(skinMeta(skin))) {
+      const role = standingRoles[skin];
+      const zh = services.language() === "zh";
+      const englishName = { "ai-deepseek": "DeepSeek", "ai-qwen": "Qwen", "ai-doubao": "Doubao", "ai-glm": "GLM" }[skin] || role.label;
+      return {
+        name: zh ? role.name : englishName,
+        address: zh ? role.address : role.enAddress,
+        prompt: role.prompt
+      };
+    }
     const defaults = /* @__PURE__ */ new Map([["deepseek", "whale"], ["whale", "whale"], ["whale-hoodie", "hoodie"], ["slime", "slime"], ["sakiko", "sakiko"]]);
     const profile = skinMeta(skin)?.motion?.personality || "playful";
     const known = defaults.get(skin);
@@ -2875,7 +2916,7 @@ var deskPet = (() => {
     var reaction = snapshot.reaction;
     var impulse = snapshot.impulse;
     var idle = mode === "idle" && !snapshot.running && !dragging && !reaction;
-    const canNap = idle && behavior(snapshot.settings, "nap");
+    const canNap = idle && !liveCue && behavior(snapshot.settings, "nap");
     var last = React.useRef(null);
     var held = React.useState(null);
     React.useEffect(function() {
@@ -2913,12 +2954,12 @@ var deskPet = (() => {
     React.useEffect(function() {
       sleeping[1](false);
       if (!canNap || !window.setTimeout) return;
-      var nap, asleep = false;
+      var nap, wake, asleep = false;
       function reset() {
         if (asleep) {
           asleep = false;
           sleeping[1](false);
-          accent(ref, "wake");
+          if (!document.hidden) wake = accent(ref, isAICompanion(skin) ? "stretch" : "wake");
         }
         window.clearTimeout(nap);
         nap = window.setTimeout(function() {
@@ -2933,6 +2974,7 @@ var deskPet = (() => {
         window.removeEventListener("keydown", reset);
         window.removeEventListener("pointerdown", reset, true);
         window.clearTimeout(nap);
+        wake?.cancel?.();
       };
     }, [canNap, scope, delay]);
     const stream = inWork && held[0]?.scope === scope ? held[0].pose : desired;
@@ -3590,7 +3632,7 @@ var deskPet = (() => {
     return blob;
   }
   function validNewSkinId(id) {
-    return typeof id === "string" && /^[a-z0-9][a-z0-9_-]{0,47}$/.test(id) && !/^(deepseek|whale|whale-hoodie|slime|previews|catalog-previews|con|prn|aux|nul|com\d|lpt\d)$/.test(id);
+    return typeof id === "string" && /^[a-z0-9][a-z0-9_-]{0,47}$/.test(id) && !Object.hasOwn(bundledNames, id) && !/^(drafts|slime|previews|catalog-previews|con|prn|aux|nul|com\d|lpt\d)$/.test(id);
   }
   async function makeSkinPack({ id, zh, en, personality: personality2, files, speech, persona, bindings, sequences, effects, art = {}, motion = {}, reactions, pastimes, overhang, preview }) {
     if (!validNewSkinId(id)) throw Error("skin.badId");
@@ -3854,6 +3896,30 @@ var deskPet = (() => {
           h("rect", { x: 88, y: 32, width: 3.5, height: 3.5, fill: "#8FE3FF" })
         )
       );
+    } else if (pose === "working-stressed") {
+      shapes.push(
+        h("path", {
+          key: "rush",
+          d: "M12 10L4 23H11L8 33L22 17H15L20 10Z",
+          fill: "#ffd45d",
+          stroke: "#aa4526",
+          strokeWidth: 1.6,
+          strokeLinejoin: "round",
+          shapeRendering: "geometricPrecision"
+        }),
+        h(
+          "g",
+          { key: "rush-drop", className: "dsh-desk-pet__fx-sweat" },
+          h("path", {
+            d: "M89 18C87 22 79 30 86 34C96 38 98 30 89 18Z",
+            fill: "#6cdaff",
+            stroke: "#24547a",
+            strokeWidth: 1.4,
+            shapeRendering: "geometricPrecision"
+          }),
+          h("circle", { cx: 87, cy: 30, r: 1.4, fill: "white" })
+        )
+      );
     } else if (level === "calm" || level === "full") {
       shapes.push(
         h(
@@ -3968,6 +4034,18 @@ var deskPet = (() => {
   var boundary = "0% 41%,16% 41%,22% 31%,22% 4%,70% 4%,70% 24%,83% 41%,100% 41%";
   var characterClip = "polygon(" + boundary + ",100% 100%,0% 100%)";
   var accentClip = "polygon(" + boundary + ",100% 0%,0% 0%)";
+  var typingHands = {
+    "ai-deepseek": [[206, 424, 20], [244, 431, 25]],
+    "ai-grok": [[212, 410, 18], [251, 417, 23]],
+    "ai-kimi": [[224, 390, 18], [259, 396, 23]],
+    "ai-doubao": [[236, 398, 18], [282, 410, 26]],
+    "ai-minimax": [[256, 410, 31], [297, 403, 18]],
+    "ai-glm": [[209, 400, 17], [242, 410, 22]],
+    "ai-claude": [[213, 389, 17], [245, 395, 23]],
+    "ai-chatgpt": [[211, 433, 18], [245, 436, 22]],
+    "ai-gemini": [[221, 405, 20], [251, 409, 22]],
+    "ai-qwen": [[204, 429, 19], [241, 433, 24]]
+  };
   function WhaleArt(props) {
     var pose = props.pose || "idle-calm";
     var level = props.level || "calm";
@@ -3978,6 +4056,12 @@ var deskPet = (() => {
     if (layers && broken.includes(layers.body)) layers = layersOf(props.skin, "idle-calm", true);
     const meta = props.draft || skinMeta(props.skin);
     const actual = Object.keys(meta?.poses || {}).find((key3) => meta.poses[key3] === layers);
+    const chibi = isChibiCompanion(meta);
+    const companion = !chibi && isStoreCompanion(meta);
+    const hasRushArt = chibi && actual === "working-stressed" && layers.fxL && layers.fxL !== meta.poses["working-calm"]?.fxL && !broken.includes(layers.fxL);
+    const atDesk = companion && actual && layers.body === meta.poses["working-calm"]?.body;
+    const seated = companion && (atDesk || actual === "idle-calm" || actual === "reading");
+    const typing = atDesk && (actual.startsWith("working-") || actual === "executing");
     const clip = meta?.motion?.strips?.[actual];
     const effect = store.get().settings.effectOverrides[props.skin]?.[props.event || pose] || props.reactionEffect || meta?.motion?.effects?.[props.event || pose];
     const corners = meta?.motion?.whaleCorners || (meta?.builtin && ["deepseek", "whale", "whale-hoodie"].includes(meta.id) ? ["petted", "celebrating"] : null);
@@ -4024,13 +4108,31 @@ var deskPet = (() => {
     if (!layers?.body || broken.includes(layers.body)) {
       return h(PetArt, { level, pose, size, preview: props.preview });
     }
+    const sprites = spriteLayers.map(([key3, css, z]) => layerImg(key3, "dsh-desk-pet__" + css, layers[key3], z));
     return h(
       "div",
       {
         className: "dsh-desk-pet__sprite-box",
+        "data-standing": companion || chibi || void 0,
+        "data-chibi": chibi || void 0,
+        "data-temper": companion ? meta.motion?.personality : void 0,
+        "data-at-desk": atDesk || void 0,
+        "data-seated": seated || void 0,
         style: { position: "relative", width: "100%", height: "100%", isolation: "isolate" }
       },
-      spriteLayers.map(([key3, css, z]) => layerImg(key3, "dsh-desk-pet__" + css, layers[key3], z)),
+      seated ? [
+        h("span", { key: "lap", className: "dsh-companion-lap", style: LAYER_STYLE }, layerImg("base", "", layers.body, 2)),
+        h("span", { key: "upper", className: "dsh-companion-upper", style: LAYER_STYLE }, sprites),
+        typing && typingHands[meta.id]?.map(([x, y, r], i) => {
+          const radius = r / 5.12 + "%";
+          const mask = "radial-gradient(ellipse " + radius + " " + radius + " at " + x / 5.12 + "% " + y / 5.12 + "%,black 65%,transparent 100%)";
+          return h("span", { key: "hand" + i, className: "dsh-companion-hand", style: {
+            ...LAYER_STYLE,
+            maskImage: mask,
+            WebkitMaskImage: mask
+          } }, layerImg("hand" + i, i ? "dsh-tap-right" : "dsh-tap-left", layers.body, 2));
+        })
+      ] : sprites,
       accent2 && !confetti ? h("img", {
         src: accent2,
         alt: "",
@@ -4041,7 +4143,7 @@ var deskPet = (() => {
         style: { ...LAYER_STYLE, clipPath: accentClip, zIndex: 5 }
       }) : (
         // Hand-drawn reactions already carry their own heart, sparkle or tears.
-        effect ? h(WorkingFx, { effect }) : meta?.motion?.decorations?.[actual]?.some((key3) => layers[key3]) || (pose === "petted" || pose === "celebrating" || pose === "error") && meta?.poses?.[pose] && !Object.values(meta.poses).some((other) => other !== layers && other.body === layers.body) ? null : h(WorkingFx, { level, pose })
+        effect ? h(WorkingFx, { effect }) : hasRushArt || meta?.motion?.decorations?.[actual]?.some((key3) => layers[key3]) || (pose === "petted" || pose === "celebrating" || pose === "error") && meta?.poses?.[pose] && !Object.values(meta.poses).some((other) => other !== layers && other.body === layers.body) ? null : h(WorkingFx, { level, pose })
       )
     );
   }
@@ -4771,7 +4873,7 @@ var deskPet = (() => {
       ),
       msg && h("p", { role: "status" }, msg.failed ? t("hub.partial") + " " + msg.failed.join(", ") : t(msg)),
       h("h4", null, t("v.diagnostics")),
-      h("div", { className: "dp-note" }, t("meta.title") + " 2.10.0 · " + t("prefs.diagnostic", {
+      h("div", { className: "dp-note" }, t("meta.title") + " 2.11.0 · " + t("prefs.diagnostic", {
         name: skinText2(skin?.name) || snap.settings.skin,
         version: skin?.version || "—",
         count: skin?.kind === "slime" ? "SVG" : t("preview.coverage", { n: Object.keys(skin?.poses || {}).length, total: poseKeys.length }),
@@ -5290,7 +5392,7 @@ var deskPet = (() => {
   };
   function flightVisual(flight, skin, overhang, size) {
     const gel = skin === "slime";
-    const strength = gel ? 1.9 : skin === "sakiko" ? 0.65 : skin === "whale-hoodie" ? 0.87 : 1;
+    const strength = gel ? 1.9 : skin?.startsWith("ai-") ? 0.58 : skin === "sakiko" ? 0.65 : skin === "whale-hoodie" ? 0.87 : 1;
     const speed = Math.min(1, Math.abs(flight.vy) / 950);
     const lean = Math.max(-1, Math.min(1, flight.vx / 1050));
     const age = flight.contactAge;
@@ -5326,7 +5428,8 @@ var deskPet = (() => {
   }) {
     const previousReset = React.useRef(resetPosition);
     const wasSnapped = React.useRef(snapToSurface);
-    React.useEffect(function() {
+    const usePlacementEffect = React.useLayoutEffect || React.useEffect;
+    usePlacementEffect(function() {
       const reset = previousReset.current !== resetPosition;
       previousReset.current = resetPosition;
       const detach = wasSnapped.current && !snapToSurface && savedX === null && savedY === null;
@@ -5488,8 +5591,55 @@ var deskPet = (() => {
     }, [size, skin, overhang, savedX, savedY, snapToSurface, anchor, resetPosition, settleTick, enabled]);
   }
 
+  // src/client/chibi-motion.js
+  var accessoryCSS = `
+@media (prefers-reduced-motion:no-preference){
+  [data-chibi] .dsh-desk-pet__ahoge {
+    transform-origin:46.5% 24%; animation:dsh-curl 3.6s ease-in-out infinite;
+  }
+  [data-pet-skin="ai-grok"] [data-chibi] .dsh-desk-pet__ahoge {
+    transform-origin:46% 18%; animation-duration:3.1s;
+  }
+  [data-chibi] .dsh-desk-pet__tail{
+    transform-origin:70% 86%; animation:dsh-tail 4.8s ease-in-out infinite;
+  }
+  [data-pet-skin="ai-gemini"] [data-chibi] .dsh-desk-pet__tail{
+    --arc:5deg;animation-duration:3.9s;
+  }
+  [data-chibi] .dsh-desk-pet__ear-r{
+    transform-origin:76% 42%;animation:dsh-pendant 3.2s ease-in-out infinite;
+  }
+  [data-pet-skin="ai-glm"] [data-chibi] .dsh-desk-pet__ear-r{
+    transform-origin:50% 59%;animation-name:dsh-earrings;
+  }
+  [data-pet-pose="sleeping"] [data-chibi] :is(.dsh-desk-pet__tail,.dsh-desk-pet__ahoge,.dsh-desk-pet__ear-r) {--arc:1deg;--curl:3deg;--swing:2deg}
+  @keyframes dsh-curl {
+    0%,48%,100%{transform:none}
+    19%{transform:rotate(var(--curl,10deg))}
+    34%{transform:rotate(calc(-.6 * var(--curl,10deg)))}
+    75%{transform:rotate(calc(-.85 * var(--curl,10deg)))}
+  }
+  @keyframes dsh-tail{
+    0%,100%{transform:none}
+    36%{transform:rotate(calc(-1 * var(--arc,3deg)))}
+    72%{transform:rotate(calc(.65 * var(--arc,3deg)))}
+  }
+  @keyframes dsh-pendant{
+    0%,65%,100%{transform:none}
+    20%{transform:rotate(var(--swing,8deg))}
+    44%{transform:rotate(calc(-.75 * var(--swing,8deg)))}
+  }
+  @keyframes dsh-earrings{
+    0%,75%,100%{transform:none}
+    26%{transform:skewX(var(--swing,8deg))}
+    51%{transform:skewX(calc(-.65 * var(--swing,8deg)))}
+  }
+}
+`;
+
   // src/client/styles.js
   var CSS = [
+    '[data-pet-contact="true"]::before{content:"";position:absolute;pointer-events:none;left:12%;width:76%;height:7%;top:var(--pet-edge);transform:translateY(-40%);background:radial-gradient(ellipse,rgba(36,31,63,.17),rgba(36,31,63,.08) 48%,transparent 72%)}',
     '[data-pet-physics="false"][data-pet-pose="grabbed"] .dsh-desk-pet__sprite-box{animation:none!important}',
     "@media (prefers-reduced-motion:no-preference){",
     '[data-flight-preview="rising"]{animation:dsh-rise 1.2s ease-in-out infinite}',
@@ -5504,7 +5654,7 @@ var deskPet = (() => {
     '[data-pet-animated="false"] *{animation:none!important;transition:none!important}',
     "@keyframes dsh-strip{from{transform:translateX(0)}to{transform:translateX(-100%)}}",
     "@media (prefers-reduced-motion: reduce){.dsh-desk-pet__strip img{animation:none!important}}",
-    '@media (prefers-reduced-motion: no-preference){[data-pet-attentive="true"] .dsh-desk-pet__float{rotate:calc(var(--pet-lean,0deg) * var(--pet-sway,1));transition:rotate .24s ease-out}}',
+    '@media (prefers-reduced-motion: no-preference){[data-pet-animated="true"] .dsh-desk-pet__float{transition:rotate .24s ease-out}[data-pet-attentive="true"] .dsh-desk-pet__float{rotate:calc(var(--pet-lean,0deg) * var(--pet-sway,1))}}',
     ".dsh-desk-pet__float{animation:dsh-desk-pet-float 4.6s ease-in-out infinite}",
     '@media (prefers-reduced-motion:no-preference){[data-pet-skin-kind="slime"][data-pet-pose="petted"] .dsh-desk-pet__blob{animation:dsh-jelly-jump .65s ease-out 2}}',
     "@keyframes dsh-jelly-jump{0%,100%{transform:translateY(0)}14%{transform:scale(1.12,.86)}40%{transform:translateY(-13%) scale(.94,1.06)}74%{transform:scale(1.08,.9)}}",
@@ -5564,6 +5714,7 @@ var deskPet = (() => {
     "@keyframes dsh-whale-fx-r{0%,100%{transform:translateY(0) scale(1);opacity:.74}50%{transform:translateY(-2.5px) scale(1.06);opacity:1}}",
     '[data-pet-pose="sleeping"] .dsh-desk-pet__sprite-box{animation:dsh-nap 4.8s ease-in-out infinite}',
     '[data-pet-pose="sleeping"] .dsh-desk-pet__blink{animation:none;opacity:1}',
+    '[data-pet-pose="petted"] [data-standing] .dsh-desk-pet__blink{animation:none;opacity:1}',
     "@keyframes dsh-nap{50%{transform:rotate(3deg) scale(1.015,.96)}}",
     '[data-pet-pose="reading"] .dsh-desk-pet__sprite-box{animation:dsh-whale-think 3.6s ease-in-out infinite}',
     '[data-pet-pose="compacting"] .dsh-desk-pet__sprite-box{animation:dsh-whale-full 1.9s ease-in-out infinite}',
@@ -5611,7 +5762,119 @@ var deskPet = (() => {
     @keyframes dsh-yay{15%{transform:scale(1.024,.96)}42%{transform:translateY(-7px) rotate(-2deg)}74%{transform:scale(1.015,.975)}}
     @keyframes dsh-pat{22%{transform:scale(1.025,.95) rotate(1.5deg)}57%{transform:translateY(-2px) rotate(-2deg)}80%{transform:rotate(.6deg)}}
   }
-  `
+  `,
+    `
+  .dsh-companion-lap,.dsh-companion-hand{display:none!important}
+  @media (prefers-reduced-motion:no-preference){
+    /* Keep the contact point on the composer. Each beat includes a recovery and a pause. */
+    [data-pet-animated="true"][data-pet-motion] [data-standing]{
+      --beat:calc(8s / var(--pet-tempo,1));
+      --lean:calc(3deg * var(--pet-sway,1));
+      --keys:calc(2.8s / var(--pet-tempo,1));
+    }
+    [data-pet-animated="true"][data-pet-motion="lively"] [data-standing]{
+      --beat:calc(6.8s / var(--pet-tempo,1));
+      --lean:calc(4.5deg * var(--pet-sway,1));
+    }
+    /* Keep the same blink phase through reading, thinking and typing. */
+    [data-pet-animated="true"][data-pet-motion] [data-seated] .dsh-desk-pet__blink{
+      animation:dsh-glance var(--beat) step-end infinite;
+    }
+    @keyframes dsh-glance{0%,17%,61%,66%,100%{opacity:0}15%,59%,64%{opacity:1}}
+    [data-pet-animated="true"][data-pet-motion][data-pet-pose="working-stressed"] [data-standing]{
+      --keys:calc(1.75s / var(--pet-tempo,1));
+    }
+    /* Seated poses share a contact line. A held character pivots from the grip instead. */
+    [data-pet-animated="true"][data-pet-motion][data-pet-pose="sleeping"] .dsh-desk-pet__sprite-box[data-standing]{
+      animation:dsh-breathe calc(5.4s / var(--pet-tempo,1)) ease-in-out infinite;
+    }
+    [data-pet-animated="true"][data-pet-motion][data-pet-pose="idle-full"] .dsh-desk-pet__sprite-box[data-standing]{
+      animation:dsh-sigh var(--beat) ease-in-out infinite;
+    }
+    [data-pet-animated="true"][data-pet-motion][data-pet-pose="idle-anxious"] .dsh-desk-pet__sprite-box[data-standing]{
+      animation:dsh-fidget calc(.55 * var(--beat)) ease-in-out infinite;
+    }
+    [data-pet-animated="true"][data-pet-motion][data-pet-pose="idle-critical"] .dsh-desk-pet__sprite-box[data-standing]{
+      animation:dsh-droop calc(.68 * var(--beat)) ease-in-out infinite;
+    }
+    [data-pet-animated="true"][data-pet-motion][data-pet-pose="waiting"] .dsh-desk-pet__sprite-box[data-standing]{
+      animation:dsh-inquire calc(.86 * var(--beat)) ease-in-out infinite;
+    }
+    [data-pet-animated="true"][data-pet-motion][data-pet-pose="error"] .dsh-desk-pet__sprite-box[data-standing]{
+      animation:dsh-droop 2.6s ease-in-out;
+    }
+    [data-pet-animated="true"][data-pet-motion][data-pet-pose="petted"] .dsh-desk-pet__sprite-box[data-standing]{
+      animation:dsh-nuzzle 1.45s ease-in-out;
+    }
+    [data-pet-animated="true"][data-pet-motion][data-pet-pose="celebrating"] .dsh-desk-pet__sprite-box[data-standing]{
+      animation:dsh-cheer 1.25s ease-in-out;
+    }
+    [data-pet-animated="true"][data-pet-motion][data-pet-pose="grabbed"] .dsh-desk-pet__sprite-box[data-standing]{
+      transform-origin:50% 9%;animation:dsh-suspend 1.55s ease-in-out infinite;
+    }
+    @keyframes dsh-suspend{25%{transform:rotate(3deg)}75%{transform:rotate(-3deg)}}
+    @keyframes dsh-breathe{39%{transform:scale(1.004,1.018)}81%{transform:scaleY(.996)}}
+    @keyframes dsh-sigh{22%{transform:scaleY(1.024)}43%,52%{transform:scale(1.01,.976)}81%{transform:scaleY(1.01)}}
+    @keyframes dsh-fidget{
+      15%,36%{transform:none}21%,31%{transform:rotate(-1.3deg) scaleY(.981)}
+      26%{transform:rotate(1.1deg)}71%{transform:scaleY(1.014)}
+    }
+    @keyframes dsh-droop{27%,51%{transform:scale(1.012,.955) rotate(-1deg)}80%{transform:scaleY(1.008)}}
+    @keyframes dsh-inquire{
+      12%{transform:scaleY(.984)}21%,38%{transform:rotate(var(--lean)) scaleY(1.018)}
+      53%{transform:none}76%{transform:scaleY(1.015)}
+    }
+    @keyframes dsh-nuzzle{
+      19%{transform:scale(1.018,.957)}43%{transform:rotate(-3deg) scaleY(1.025)}
+      67%{transform:rotate(2deg) scaleY(.98)}84%{transform:scaleY(1.01)}
+    }
+    @keyframes dsh-cheer{
+      17%{transform:scale(1.016,.962)}39%,53%{transform:scaleY(1.028) rotate(-2deg)}
+      73%{transform:scaleY(.988)}
+    }
+    /* Chibi packs animate hands, eyes and tools on one fixed seated body. */
+    [data-pet-animated="true"][data-pet-motion][data-pet][data-pet-pose]:not([data-pet-pose="grabbed"]) .dsh-desk-pet__sprite-box[data-chibi]{
+      animation:dsh-chibi-rest calc(5s / var(--pet-tempo,1)) ease-in-out infinite;
+    }
+    @keyframes dsh-chibi-rest{0%,100%{transform:none}50%{transform:rotate(calc(.55deg * var(--pet-sway,1)))}}
+    [data-pet-animated="true"][data-pet-motion] [data-chibi] .dsh-desk-pet__blink{animation-duration:4.6s}
+    /* Keep the keyboard fixed. The slight overlap hides subpixel seams at the waist. */
+    [data-pet-animated="true"][data-pet-motion][data-pet][data-pet-pose] .dsh-desk-pet__sprite-box[data-seated]{
+      animation:none;
+    }
+    @supports (clip-path:inset(0)){
+      [data-pet-animated="true"] .dsh-companion-lap{
+        display:block!important;clip-path:inset(60% 0 0);
+      }
+      [data-pet-animated="true"] .dsh-companion-upper{
+        clip-path:inset(0 0 37%);transform-origin:50% 61%;
+        mask-image:linear-gradient(black 60%,transparent 63%);
+        animation:dsh-seated-breath var(--beat) ease-in-out infinite;
+      }
+      [data-temper="quiet"] .dsh-companion-upper{--head-turn:.38deg}
+      [data-temper="playful"] .dsh-companion-upper{--head-turn:1.1deg}
+    }
+    @supports (mask-image:radial-gradient(black,transparent)){
+      [data-pet-animated="true"] .dsh-companion-hand{display:block!important}
+      .dsh-tap-left{animation:dsh-tap-left var(--keys) ease-out infinite}
+      .dsh-tap-right{animation:dsh-tap-right var(--keys) ease-out infinite}
+    }
+    @keyframes dsh-tap-left{
+      0%,10%,20%,30%,43%,54%,63%,73%,100%{transform:none}
+      6%,25%,49%,69%{transform:translateY(1%)}
+    }
+    @keyframes dsh-tap-right{
+      0%,10%,19%,30%,40%,54%,64%,73%,82%,100%{transform:none}
+      15%,35%,60%,77%{transform:translateY(1%)}
+    }
+    @keyframes dsh-seated-breath{
+      0%,46%,100%{transform:none}
+      18%,24%{transform:translateY(-.48%) rotate(calc(-1 * var(--head-turn,.7deg) * var(--pet-sway,1)))}
+      67%,75%{transform:translateY(-.52%) rotate(calc(var(--head-turn,.7deg) * var(--pet-sway,1)))}
+    }
+  }
+  `,
+    accessoryCSS
   ].join("");
 
   // src/client/overlay.js
@@ -5648,7 +5911,7 @@ var deskPet = (() => {
     }
   }
   function PetLayer() {
-    useSkins();
+    const catalog = useSkins();
     var snapshot = useSnapshot();
     const inactive = useVisibility(snapshot);
     const [point, setPoint] = React.useState(null);
@@ -5684,7 +5947,10 @@ var deskPet = (() => {
     var size = clampSize(snapshot.settings.size);
     var skin = normalizeSkin(snapshot.settings.skin);
     var skinKind = skinKindOf(skin);
-    var overhang = perchOverhang(skin, size);
+    const meta = skinMeta(skin);
+    const loadingSkin = !meta && !catalog.loaded && typeof window.fetch === "function";
+    const geometry = loadingSkin ? { overhang: 0.18 } : meta;
+    const landingDepth = perchOverhang(geometry, size, "landing");
     const animated = behavior(snapshot.settings, "animations");
     const physics = animated && snapshot.settings.physicsMotion && !prefersReducedMotion();
     const attentive = behavior(snapshot.settings, "pointerReaction");
@@ -5774,8 +6040,10 @@ var deskPet = (() => {
       window.addEventListener("scroll", scheduleMeasure, true);
       var observer = null;
       if (typeof window.MutationObserver === "function" && window.document && window.document.body) {
-        observer = new window.MutationObserver(function() {
-          if (pending3) return;
+        observer = new window.MutationObserver(function(records) {
+          if (pending3 || disposed || superseded()) return;
+          const pet = petRef.current;
+          if (pet && records?.length && records.every((record) => pet.contains?.(record.target))) return;
           pending3 = window.setTimeout(function() {
             pending3 = 0;
             scheduleMeasure();
@@ -5807,25 +6075,6 @@ var deskPet = (() => {
         }
       };
     }, []);
-    usePhysics({
-      size,
-      skin,
-      overhang,
-      savedX,
-      savedY,
-      snapToSurface,
-      anchor,
-      settleTick,
-      resetPosition: snapshot.resetPosition,
-      positionRef,
-      setPosition,
-      flightRef,
-      dragRef,
-      anchorRef,
-      preferredXRef,
-      launchRef,
-      enabled: physics
-    });
     React.useEffect(function() {
       function press(event) {
         if (event.key !== "Control" || ctrlRef.current) return;
@@ -5854,11 +6103,16 @@ var deskPet = (() => {
       };
     }, []);
     React.useEffect(function() {
+      if (inactive || superseded()) {
+        hoverRef.current = false;
+        setHovered(false);
+        return;
+      }
       var pointer = null;
       var pointerLean = null;
       function measure() {
         frameRef.current = 0;
-        if (!pointer || dragRef.current) return;
+        if (!pointer || dragRef.current || superseded()) return;
         var node = petRef.current;
         if (!node) return;
         var rect = node.getBoundingClientRect();
@@ -5869,7 +6123,7 @@ var deskPet = (() => {
           const dy = pointer.y - (rect.top + rect.bottom) / 2;
           const lean = Math.abs(dy) < 170 && Math.abs(dx) < 240 ? Math.max(-4, Math.min(4, dx / 32)) : 0;
           if (lean !== pointerLean) {
-            node.style.setProperty("--pet-lean", lean + "deg");
+            if (lean || pointerLean) node.style.setProperty("--pet-lean", lean + "deg");
             pointerLean = lean;
           }
         }
@@ -5882,6 +6136,7 @@ var deskPet = (() => {
           ctrlRef.current = event.ctrlKey;
           setCtrlDown(event.ctrlKey);
         }
+        if (dragRef.current || superseded()) return;
         pointer = { x: event.clientX, y: event.clientY };
         if (frameRef.current) return;
         frameRef.current = window.requestAnimationFrame(measure);
@@ -5909,7 +6164,7 @@ var deskPet = (() => {
           frameRef.current = 0;
         }
       };
-    }, [passThrough, attentive]);
+    }, [inactive, attentive]);
     var dragging = dragRef.current !== null;
     var hidden = !!snapshot.hide || hovered && !!passThrough !== ctrlDown && !dragging;
     var interactive = !hidden && (passThrough ? ctrlDown || dragging : true);
@@ -5935,6 +6190,7 @@ var deskPet = (() => {
         event.currentTarget.setPointerCapture(event.pointerId);
       } catch (error) {
       }
+      hoverRef.current = false;
       setHovered(false);
       bumpDrag(function(value) {
         return value + 1;
@@ -6043,23 +6299,59 @@ var deskPet = (() => {
       }
     }
     var level = snapshot.level || "calm";
-    const flight = physics && flightRef.current ? flightVisual(flightRef.current, skin, overhang, size) : null;
+    const flight = physics && flightRef.current ? flightVisual(flightRef.current, skin, landingDepth, size) : null;
     const carrying = dragging && dragRef.current.moved;
     const state = usePetPose(snapshot, carrying || !!flight, petRef, inactive);
     const pose = flight ? flight.pose : state.pose;
     const pastime2 = state.pastime;
     useCompanionTime(skin, !!snapshot.settings.companionStats && !!position && !hidden && !inactive && !superseded());
-    const { frame, bundle, pending: pending2 } = useSequence(skinMeta(skin), pose, snapshot, animated && !inactive && !prefersReducedMotion(), pastime2);
+    const chibi = isChibiCompanion(meta);
+    const companion = isAICompanion(meta);
+    const { frame, bundle, pending: pending2 } = useSequence(meta, pose, snapshot, animated && !inactive && !prefersReducedMotion(), pastime2);
+    const visualPose = companion && frame ? frame : pose;
+    const overhang = carrying || flight ? landingDepth : perchOverhang(geometry, size, frame || pose);
+    usePhysics({
+      size,
+      skin,
+      overhang,
+      savedX,
+      savedY,
+      snapToSurface,
+      anchor,
+      settleTick,
+      resetPosition: snapshot.resetPosition,
+      positionRef,
+      setPosition,
+      flightRef,
+      dragRef,
+      anchorRef,
+      preferredXRef,
+      launchRef,
+      enabled: physics
+    });
+    const perched = companion && snapToSurface && anchor && !carrying && (!flight || pose === "landing");
+    const contact = perched && position && Math.abs(position.y + size - overhang - anchor.top) < 1;
+    const boundedHit = companion && !dragging && !flight && interactive;
+    const hitBottom = perched && position ? Math.max(overhang, position.y + size - anchor.top) : size / 32;
     const previousPose = React.useRef(null);
     React.useEffect(() => {
       const old = previousPose.current;
-      previousPose.current = pose;
+      previousPose.current = visualPose;
       const node = petRef.current?.firstElementChild;
       if (!animated || inactive) {
         for (const animation2 of node?.getAnimations?.() || []) animation2.cancel();
         return;
       }
-      if (flight || old === "grabbed" || old === "landing" || !old || old === pose || dragging || !node?.animate || prefersReducedMotion()) return;
+      if (flight || old === "grabbed" || old === "landing" || !old || old === visualPose || dragging || !node?.animate || prefersReducedMotion()) return;
+      if (companion) {
+        if (chibi || visualPose !== "sleeping") return;
+        const settle = node.animate([
+          { scale: "1", transformOrigin: "50% var(--pet-seat)" },
+          { scale: "1.012 .965", transformOrigin: "50% var(--pet-seat)", offset: 0.45 },
+          { scale: "1", transformOrigin: "50% var(--pet-seat)" }
+        ], { duration: 780, easing: "ease-in-out" });
+        return () => settle.cancel();
+      }
       const gentle = snapshot.settings.motionStyle === "gentle";
       const animation = node.animate([
         { scale: "1", transformOrigin: "50% 76%" },
@@ -6068,7 +6360,34 @@ var deskPet = (() => {
         { scale: "1", transformOrigin: "50% 94%" }
       ], { duration: 235, easing: "ease-out" });
       return () => animation?.cancel();
-    }, [pose, dragging, animated, inactive]);
+    }, [visualPose, dragging, animated, inactive, skin]);
+    const warm = React.useRef(null);
+    React.useEffect(() => {
+      if (!companion || inactive || !meta.poses || !window.Image) return;
+      const cache = /* @__PURE__ */ new Map();
+      warm.current = cache;
+      return () => {
+        cache.clear();
+        warm.current = null;
+      };
+    }, [meta, inactive, companion, snapshot.settings.poseOverrides, snapshot.settings.defaultActions]);
+    React.useEffect(() => {
+      const cache = warm.current;
+      if (!cache || flight || carrying && !physics) return;
+      const events = chibi ? Object.keys(meta.poses) : carrying ? ["rising", "falling", "landing"] : dragging ? ["petted", "grabbed"] : snapshot.running ? ["reading", "working-calm", "idle-calm"] : [];
+      for (const event of events) {
+        const key3 = localPose(snapshot.settings, meta, event) || event;
+        const art = meta.poses[key3];
+        for (const src of chibi ? Object.values(art || {}) : [art?.body, art?.blink]) {
+          if (!src || cache.has(src)) continue;
+          const img = new window.Image();
+          cache.set(src, img);
+          img.onerror = () => cache.delete(src);
+          img.src = src;
+          img.decode?.().catch(() => cache.delete(src));
+        }
+      }
+    }, [dragging, carrying, physics, !!flight, snapshot.running, meta, inactive, snapshot.settings.poseOverrides, snapshot.settings.defaultActions]);
     if (position) {
       var petCenterX = position.x + size / 2;
       var midX = anchor ? anchor.left + anchor.width / 2 : (window.innerWidth || 0) / 2;
@@ -6080,7 +6399,7 @@ var deskPet = (() => {
         }
       }
     }
-    var flipped = skinKind === "layers" && facingLeftRef.current;
+    var flipped = !chibi && skinKind === "layers" && facingLeftRef.current;
     if (superseded()) return null;
     return h(
       "div",
@@ -6096,13 +6415,15 @@ var deskPet = (() => {
           "data-pet-owner": MODULE_TOKEN,
           "data-pet-skin": skin,
           "data-pet-skin-kind": skinKind,
-          "data-pet-pose": pose,
+          "data-pet-pose": visualPose,
+          "data-pet-event": pose,
           "data-pet-frame": frame || pose,
+          "data-pet-contact": contact || void 0,
           "data-pet-flipped": flipped ? "true" : "false",
           "data-pet-motion": snapshot.settings.motionStyle,
           "data-pet-fx-enabled": String(snapshot.settings.decorations && animated),
           "data-pet-animated": animated ? "true" : "false",
-          "data-pet-attentive": attentive && !pastime2 && !flight && !dragging && pose === "idle-calm" ? "true" : "false",
+          "data-pet-attentive": attentive && !pastime2 && !flight && !dragging && visualPose === "idle-calm" ? "true" : "false",
           "data-pet-hidden": hidden ? "true" : "false",
           "aria-hidden": "true",
           style: {
@@ -6111,15 +6432,19 @@ var deskPet = (() => {
             top: 0,
             width: size,
             height: size,
-            ...motionStyle(skinMeta(skin)),
+            ...motionStyle(meta),
+            ...perched && {
+              "--pet-edge": size - overhang + "px",
+              ...snapshot.settings.movement?.[skin]?.seat == null && { "--pet-seat": size - overhang + "px" }
+            },
             // Positioning lives here and nowhere else: the idle float runs on
             // the inner wrapper so the two transforms never overwrite.
             transform: position ? "translate3d(" + position.x + "px," + position.y + "px,0)" : "translate3d(-9999px,-9999px,0)",
-            transition: dragging || flight || !physics ? "none" : "transform 140ms ease-out",
-            pointerEvents: interactive ? "auto" : "none",
+            transition: chibi || dragging || flight || !physics ? "none" : "transform 140ms ease-out",
+            pointerEvents: interactive && !boundedHit ? "auto" : "none",
             touchAction: "none",
             cursor: dragging ? "grabbing" : "grab",
-            visibility: position ? "visible" : "hidden",
+            visibility: position && !loadingSkin ? "visible" : "hidden",
             opacity: hidden ? 0 : 1
           },
           "data-pet-physics": physics ? "true" : "false",
@@ -6163,6 +6488,19 @@ var deskPet = (() => {
             h(WhaleArt, { reactionEffect: bundle?.effect, event: pose, pose: frame || pose, literal: !!frame, level, size, skin })
           ) : h(PetArt, { level, size, pose: frame || pose })
         ),
+        boundedHit && h("div", {
+          className: "dsh-desk-pet__hit",
+          style: {
+            position: "absolute",
+            top: "12%",
+            left: "10%",
+            right: "10%",
+            bottom: Math.min(size * 0.4, hitBottom),
+            pointerEvents: "auto",
+            touchAction: "none",
+            cursor: "grab"
+          }
+        }),
         position && !flight && behavior(snapshot.settings, "chatter") && h(Speech, {
           key: snapshot.speechScope,
           speechScope: snapshot.speechScope,
@@ -7152,7 +7490,7 @@ var deskPet = (() => {
     const [meta, setMeta] = React.useState({ id: "", zh: "", en: "", personality: "playful" });
     const [art, setArt] = React.useState({});
     const effect = meta.effects?.[effectEvent] || "";
-    const taken = [...catalog, ...installed].some((item) => item.id === meta.id.trim().toLowerCase()) || /^(deepseek|whale|whale-hoodie|slime|previews|catalog-previews)$/i.test(meta.id.trim());
+    const taken = [...catalog, ...installed].some((item) => item.id === meta.id.trim().toLowerCase()) || Object.hasOwn(bundledNames, meta.id.trim().toLowerCase()) || /^(slime|previews|catalog-previews)$/i.test(meta.id.trim());
     const invalidId = !!meta.id && !validNewSkinId(meta.id);
     const [error, setError] = React.useState("");
     const [working, setWorking] = React.useState(false);
@@ -7782,11 +8120,13 @@ var deskPet = (() => {
       if (playing?.rest) key3 = "idle-calm";
       const literal = playing?.key || localPose(settings, skin, key3);
       const level = actions[key3].level || "calm";
+      const visualPose = isAICompanion(skin) && literal ? literal : key3;
       return h(
         "div",
         {
           key: skin.id + key3 + (size === 128 ? run : ""),
-          "data-pet-pose": key3,
+          "data-pet-pose": visualPose,
+          "data-pet-skin": skin.id,
           "data-pet-motion": settings.motionStyle,
           "data-pet-fx-enabled": String(settings.decorations && animated),
           "data-pet-frame": literal || key3,

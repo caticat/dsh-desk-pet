@@ -2,7 +2,7 @@ import {ReactionEditor} from './reactions.js'
 import { framesFrom, fromInstalled } from './frames.js'
 import { WorkingFx,WhaleArt } from './artwork.js'
 import { idleDefaults,idleDuration } from './personality.js'
-import {idleActivities} from '../../actions.js'
+import {bundledNames,idleActivities} from '../../actions.js'
 import { Timeline,timing,inspectMotion } from './sequence.js'
 import { draftStore } from './draft.js'
 import { LineEditor } from './line-editor.js'
@@ -74,7 +74,8 @@ function Editor({ t, busy, install, catalog=[], installed=[],slot,switchSlot,kee
   const [art, setArt] = React.useState({})
   const effect=meta.effects?.[effectEvent]||''
   const taken=[...catalog,...installed].some(item=>item.id===meta.id.trim().toLowerCase()) ||
-    /^(deepseek|whale|whale-hoodie|slime|previews|catalog-previews)$/i.test(meta.id.trim())
+    Object.hasOwn(bundledNames,meta.id.trim().toLowerCase()) ||
+    /^(slime|previews|catalog-previews)$/i.test(meta.id.trim())
   const invalidId = !!meta.id && !validNewSkinId(meta.id)
   const [error, setError] = React.useState('')
   const [working, setWorking] = React.useState(false)

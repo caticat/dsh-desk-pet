@@ -2,7 +2,7 @@ import { isDeepStrictEqual } from 'node:util'
 // Read-only preflight. Use the same ZIP, filename and layer rules as the Host.
 import fs from 'node:fs'
 import path from 'node:path'
-import { poseKeys, normalizeMotion, normalizeSpeech } from '../actions.js'
+import { bundledNames, poseKeys, normalizeMotion, normalizeSpeech } from '../actions.js'
 import { MAX_ASSET_BYTES, MAX_SKIN_BYTES, parseImport, parseManifest, skinPlan, validateArtwork } from '../skin-files.js'
 
 async function openPack(file) {
@@ -61,7 +61,7 @@ async function inspect(file) {
     }
   }
   if (motion?.personality && !normalizeMotion(motion).personality) warnings.push('Unknown personality')
-  if (['deepseek', 'whale', 'whale-hoodie'].includes(id)) warnings.push('Bundled ID. Rename before local import.')
+  if (Object.hasOwn(bundledNames,id)) warnings.push('Bundled ID. Rename before local import.')
   for (const lang of ['en','zh']) if (!manifest.name?.[lang]) warnings.push('Missing name.' + lang)
   console.log(id + ' · ' + (poseKeys.length - missing.length) + '/' + poseKeys.length + ' poses · ' + unique.size + ' body files · ' +
     strips.size + ' strips · ' + (total / 1048576).toFixed(2) + ' MiB')

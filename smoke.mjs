@@ -769,7 +769,7 @@ console.log('surface detection (composer anchor only)')
 // given intermediate wrappers. Returns the pet transform.
 // Uses explicit slime skin + size 56 by default so existing geometry assertions
 // stay exact, while dedicated tests below verify the whale skin's ledge overhang.
-function renderWithEditor(cardRect, editorRect, wrappers, stored) {
+function renderWithEditor(cardRect, editorRect, wrappers, stored, inspect) {
   const local = makeEnv()
   local.storage.set('dsh-desk-pet.settings', JSON.stringify(Object.assign({ skin: 'slime', size: 56 }, stored || {})))
   local.React = makeReact()
@@ -804,17 +804,82 @@ function renderWithEditor(cardRect, editorRect, wrappers, stored) {
     return selector.indexOf('contenteditable') >= 0 ? [editor] : []
   }
 
+  if (stored?.skin === "ai-glm") local.window.fetch = async () => ({ok:true,json:async()=>({skins:[{id:stored.skin,source:"user",fromStore:true,poses:{"idle-calm":{body:"rest.png"}},overhang:1/32}]})})
   const reloaded = loadPlugin(local)
   const applied = applyPlugin(reloaded, local, makeSessions())
   const ProbeX = prepare(applied.registrations.find((r) => r.id === 'pet.session-probe').component)
   const PetX = prepare(applied.registrations.find((r) => r.id === 'pet').component)
   ProbeX.render({ sessionId: 'session-anchor' })
   local.flushFrames()
-  return styleOf(petOf(PetX.render({}))).transform
+  const pet = petOf(PetX.render({}))
+  if (inspect && stored?.skin === "ai-glm") return new Promise(resolve=>setTimeout(resolve,0)).then(()=>inspect(petOf(PetX.render({})),local,PetX))
+  inspect?.(pet, local, PetX)
+  return styleOf(pet).transform
 }
 
 const CARD = { left: 200, top: 600, right: 1000, bottom: 720, width: 800, height: 120 }
 const EDITOR = { left: 232, top: 612, right: 968, bottom: 672, width: 736, height: 60 }
+
+for (const skin of ['ai-deepseek','ai-gemini']) {
+  const local = makeEnv()
+  local.React = makeReact()
+  local.window.fetch = async () => ({ok:true,json:async()=>({skins:[
+    {id:'deepseek',source:'bundled'}, {id:'whale',source:'bundled'}
+  ]})})
+  applyPlugin(loadPlugin(local,{skin,size:128}),local,makeSessions())
+  await new Promise(resolve=>setTimeout(resolve,0))
+  const saved = local.window.__DSH_DESK_PET__.settings()
+  check('missing '+skin+' migrates to original Deepseek',saved.skin==='deepseek' && saved.size===128)
+}
+
+for (const size of [64,128,256]) {
+  await renderWithEditor(CARD, EDITOR, [], {skin:'ai-glm',size,passThrough:false}, (pet,local,PetX)=>{
+    const hit = n=>findAll(n, child=>child.props?.className==='dsh-desk-pet__hit')[0]
+    const target=styleOf(hit(pet))
+    check('AI sprite leaves the input clickable at '+size,styleOf(pet).pointerEvents==='none' &&
+      target.pointerEvents==='auto' && target.bottom===size/8,JSON.stringify(target))
+    const pointer={button:0,pointerId:9,clientX:856,clientY:570,currentTarget:{},preventDefault(){},stopPropagation(){}}
+    pet.props.onPointerDown(pointer)
+    pet.props.onPointerMove({...pointer,clientX:892})
+    const carried=petOf(PetX.render({}))
+    check('drag keeps capture beyond the smaller target at '+size, !hit(carried) && styleOf(carried).pointerEvents==='auto')
+    carried.props.onPointerUp(pointer)
+  })
+}
+
+{
+  const local = makeEnv()
+  local.React = makeReact()
+  const skin = 'ai-glm'
+  const poses = {'idle-calm':{body:'rest.png'},reading:{body:'book.png'},
+    petted:{body:'pat.png'},grabbed:{body:'lift.png'},rising:{body:'air.png'},
+    falling:{body:'air.png'},landing:{body:'rest.png',blink:'rest-blink.png'}}
+  const decoded = []
+  local.window.Image = class { async decode(){ decoded.push(this.src) } }
+  local.window.fetch = async () => ({ok:true,json:async()=>({skins:[{id:skin,source:'user',fromStore:true,poses,overhang:1/32}]})})
+  const app = applyPlugin(loadPlugin(local,{skin,poseOverrides:{[skin]:{'idle-calm':'reading'}}}),local,makeSessions())
+  const panel = prepare(app.registrations.find(r=>r.id==='pet').component)
+  await new Promise(resolve=>setTimeout(resolve,0))
+  const view = () => petOf(panel.render({})).props
+  const props = view()
+  check('overridden AI pose follows the art while retaining the idle event',
+    props['data-pet-pose']==='reading' && props['data-pet-event']==='idle-calm' && props['data-pet-attentive']==='false')
+  const listeners = local.listenerCount('window','pointermove')
+  local.fire('window','blur',{type:'blur'})
+  view()
+  check('inactive pet releases pointer tracking',local.listenerCount('window','pointermove')===listeners-1)
+  local.fire('window','focus',{type:'focus'})
+  view()
+  check('focus restores pointer tracking once',local.listenerCount('window','pointermove')===listeners)
+  const pointer={button:0,pointerId:3,clientX:1050,clientY:696,currentTarget:{},preventDefault(){},stopPropagation(){}}
+  view().onPointerDown(pointer)
+  const pressed=view()
+  check('press prepares only pat and lift',decoded.join(',')==='pat.png,lift.png',decoded)
+  pressed.onPointerMove({...pointer,clientX:920})
+  const carried=view()
+  check('drag decodes the shared flight frame only once',decoded.join(',')==='pat.png,lift.png,air.png,rest.png,rest-blink.png',decoded)
+  carried.onPointerUp(pointer)
+}
 
 {
   // Contact: y = card.top - size = 600 - 56 = 544.

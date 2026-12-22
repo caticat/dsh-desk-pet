@@ -1,4 +1,6 @@
-# Companion for DSH 2.10.0
+# Companion for DSH 2.11.0
+
+High-pressure output adds a lightning bolt and sweat cue. Layered seated companions can animate individual accessories while keeping their position on the composer. See [artwork credits](NOTICE.md).
 
 [中文说明](./README.md) · [Acceptance checks](#acceptance-checks)
 

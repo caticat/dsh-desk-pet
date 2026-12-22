@@ -1,3 +1,4 @@
+import { isChibiCompanion, isStoreCompanion } from '../../actions.js'
 import { store } from './state.js'
 import { spriteLayers } from '../../actions.js'
 import { React, h } from './runtime.js'
@@ -60,6 +61,16 @@ export function WorkingFx(props) {
         h('rect', { x: 8, y: 34, width: 3.5, height: 3.5, fill: '#FFE47A' }),
         h('rect', { x: 88, y: 32, width: 3.5, height: 3.5, fill: '#8FE3FF' })
       )
+    )
+  } else if (pose === 'working-stressed') {
+    // Keep pressure legible in old packs that reuse the same keyboard strip.
+    shapes.push(
+      h('path',{key:'rush',d:'M12 10L4 23H11L8 33L22 17H15L20 10Z',
+        fill:'#ffd45d',stroke:'#aa4526',strokeWidth:1.6,strokeLinejoin:'round',shapeRendering:'geometricPrecision'}),
+      h('g',{key:'rush-drop',className:'dsh-desk-pet__fx-sweat'},
+        h('path',{d:'M89 18C87 22 79 30 86 34C96 38 98 30 89 18Z',
+          fill:'#6cdaff',stroke:'#24547a',strokeWidth:1.4,shapeRendering:'geometricPrecision'}),
+        h('circle',{cx:87,cy:30,r:1.4,fill:'white'}))
     )
   } else if (level === 'calm' || level === 'full') {
     // Crisp 4-point pixel sparkles, alternating sides so they breathe.
@@ -183,6 +194,20 @@ const boundary='0% 41%,16% 41%,22% 31%,22% 4%,70% 4%,70% 24%,83% 41%,100% 41%'
 const characterClip='polygon('+boundary+',100% 100%,0% 100%)'
 const accentClip='polygon('+boundary+',100% 0%,0% 0%)'
 
+// Fingertip centres and radii on each 512px keyboard portrait.
+export const typingHands = {
+  'ai-deepseek':[[206,424,20],[244,431,25]],
+  'ai-grok':[[212,410,18],[251,417,23]],
+  'ai-kimi':[[224,390,18],[259,396,23]],
+  'ai-doubao': [[236,398,18],[282,410,26]],
+  'ai-minimax': [[256,410,31],[297,403,18]],
+  'ai-glm': [[209,400,17],[242,410,22]],
+  'ai-claude':[[213,389,17],[245,395,23]],
+  'ai-chatgpt':[[211,433,18],[245,436,22]],
+  'ai-gemini':[[221,405,20],[251,409,22]],
+  'ai-qwen':[[204,429,19],[241,433,24]],
+}
+
 export function WhaleArt(props) {
   var pose = props.pose || 'idle-calm'
   var level = props.level || 'calm'
@@ -194,6 +219,13 @@ export function WhaleArt(props) {
 
   const meta = props.draft || skinMeta(props.skin)
   const actual = Object.keys(meta?.poses || {}).find(key => meta.poses[key] === layers)
+  const chibi = isChibiCompanion(meta)
+  const companion = !chibi && isStoreCompanion(meta)
+  const hasRushArt = chibi && actual === 'working-stressed' &&
+    layers.fxL && layers.fxL !== meta.poses['working-calm']?.fxL && !broken.includes(layers.fxL)
+  const atDesk = companion && actual && layers.body === meta.poses['working-calm']?.body
+  const seated = companion && (atDesk || actual==='idle-calm' || actual==='reading')
+  const typing = atDesk && (actual.startsWith('working-') || actual==='executing')
   const clip = meta?.motion?.strips?.[actual]
   const effect=store.get().settings.effectOverrides[props.skin]?.[props.event || pose] || props.reactionEffect || meta?.motion?.effects?.[props.event || pose]
 
@@ -238,17 +270,33 @@ export function WhaleArt(props) {
     return h(PetArt, { level: level, pose: pose, size: size, preview: props.preview })
   }
 
+  const sprites = spriteLayers.map(([key, css, z]) => layerImg(key, 'dsh-desk-pet__' + css, layers[key], z))
   return h(
     'div',
     {
       className: 'dsh-desk-pet__sprite-box',
+      'data-standing': companion || chibi || undefined,
+      'data-chibi': chibi || undefined,
+      'data-temper': companion ? meta.motion?.personality : undefined,
+      'data-at-desk': atDesk || undefined,
+      'data-seated': seated || undefined,
       style: { position: 'relative', width: '100%', height: '100%', isolation: 'isolate' },
     },
-    spriteLayers.map(([key, css, z]) => layerImg(key, 'dsh-desk-pet__' + css, layers[key], z)),
+    seated ? [
+      h('span',{key:'lap',className:'dsh-companion-lap',style:LAYER_STYLE},layerImg('base','',layers.body,2)),
+      h('span',{key:'upper',className:'dsh-companion-upper',style:LAYER_STYLE},sprites),
+      typing && typingHands[meta.id]?.map(([x,y,r],i)=>{
+        const radius=(r/5.12)+'%'
+        const mask='radial-gradient(ellipse '+radius+' '+radius+' at '+(x/5.12)+'% '+(y/5.12)+'%,black 65%,transparent 100%)'
+        return h('span',{key:'hand'+i,className:'dsh-companion-hand',style:{
+          ...LAYER_STYLE,maskImage:mask,WebkitMaskImage:mask,
+        }},layerImg('hand'+i,i?'dsh-tap-right':'dsh-tap-left',layers.body,2))
+      }),
+    ] : sprites,
     accent && !confetti ? h('img',{src:accent,alt:'',draggable:false,'data-decoration':'true','data-explicit':effect||undefined,
       className:'dsh-desk-pet__accent',style:{...LAYER_STYLE,clipPath:accentClip,zIndex:5}}) :
     // Hand-drawn reactions already carry their own heart, sparkle or tears.
-    effect ? h(WorkingFx,{effect}) : (meta?.motion?.decorations?.[actual]?.some(key=>layers[key]) ||
+    effect ? h(WorkingFx,{effect}) : (hasRushArt || meta?.motion?.decorations?.[actual]?.some(key=>layers[key]) ||
     (pose === 'petted' || pose === 'celebrating' || pose === 'error') &&
       meta?.poses?.[pose] && !Object.values(meta.poses).some(other => other !== layers && other.body === layers.body)) ? null : h(WorkingFx, { level: level, pose: pose })
   )

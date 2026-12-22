@@ -6,7 +6,7 @@ import path from 'node:path'
 import semver from 'semver'
 import { parseImport, readLimited, skinPlan, validateArtwork, MAX_SKIN_BYTES, MAX_ASSET_BYTES } from './skin-files.js'
 import { zip } from './skin-pack.js'
-import { publicPersona, normalizeMotion, normalizeSpeech, poseKeys } from './actions.js'
+import { bundledNames, publicPersona, normalizeMotion, normalizeSpeech, poseKeys } from './actions.js'
 
 const repo = 'caticat/dsh-desk-pet-skins'
 const api = 'repos/' + repo
@@ -57,7 +57,7 @@ export async function prepareSubmission(input, source) {
   const { manifest: raw, read } = source
   const { id, version, name, description } = input
   requireValue(typeof id === 'string' && /^[a-z0-9][a-z0-9_-]{0,47}$/.test(id) &&
-    !/^(deepseek|whale|whale-hoodie|slime|previews|catalog-previews|con|prn|aux|nul|com\d|lpt\d)$/.test(id), 'id')
+    !Object.hasOwn(bundledNames,id) && !/^(drafts|slime|previews|catalog-previews|con|prn|aux|nul|com\d|lpt\d)$/.test(id), 'id')
   requireValue(typeof version === 'string' && /^(0|[1-9]\d{0,8})(\.(0|[1-9]\d{0,8})){2}$/.test(version), 'version')
   const info = metadata(input)
   requireValue(info.github && info.author && info.license && info.tags.length === input.tags?.length &&

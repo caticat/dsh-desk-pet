@@ -1,5 +1,5 @@
 import { matchesArtwork } from './image-format.js'
-import { publicPersona, poseKeys, required, normalizeMotion, normalizeSpeech } from './actions.js'
+import { bundledNames, publicPersona, poseKeys, required, normalizeMotion, normalizeSpeech } from './actions.js'
 
 // ZIP STORE keeps already-compressed artwork intact. Paths are UTF-8.
 function crc32(bytes) {
@@ -48,7 +48,7 @@ export function zip(entries) {
 
 export function validNewSkinId(id) {
   return typeof id === 'string' && /^[a-z0-9][a-z0-9_-]{0,47}$/.test(id) &&
-    !/^(deepseek|whale|whale-hoodie|slime|previews|catalog-previews|con|prn|aux|nul|com\d|lpt\d)$/.test(id)
+    !Object.hasOwn(bundledNames,id) && !/^(drafts|slime|previews|catalog-previews|con|prn|aux|nul|com\d|lpt\d)$/.test(id)
 }
 
 export async function makeSkinPack({ id, zh, en, personality, files, speech, persona, bindings, sequences, effects, art={}, motion={}, reactions, pastimes, overhang, preview }) {

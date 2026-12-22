@@ -4,4 +4,8 @@ node_modules/
 dsh-image-gen/
 
 .preview/
-.preview/
+# Local reference art and generated drafts pending distribution clearance
+/docs/ai-concepts/
+/docs/ai-references/
+/docs/ai-concepts-v2/
+/scripts/companion-parts/

@@ -3,13 +3,89 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import {readPng} from './png.mjs'
 import {bundledNames,byCompanionOrder} from '../actions.js'
-import { normalizeMotion } from '../actions.js'
+import { normalizeMotion,standingRoles,speechEvents,normalizeSpeech } from '../actions.js'
 const builtins=Object.keys(bundledNames).reverse().map(id=>({id,builtin:true}))
 assert.deepEqual(builtins.sort(byCompanionOrder).map(row=>row.id),['deepseek','whale','whale-hoodie'])
 const root=new URL('../assets/skins/',import.meta.url)
-for(const [id,label] of Object.entries(bundledNames)){
+assert.ok(!fs.readdirSync(root).some(id=>id.startsWith('ai-')))
+const drafts=new URL('../../dsh-desk-pet-skins/drafts/',import.meta.url)
+const optional=Object.keys(standingRoles).filter(id=>fs.existsSync(new URL(id+'/manifest.json',drafts)))
+for(const id of [...Object.keys(bundledNames),...optional]){
+  const root=optional.includes(id)?drafts:new URL('../assets/skins/',import.meta.url)
+  const label=bundledNames[id]??standingRoles[id].label
   const manifest=JSON.parse(fs.readFileSync(new URL(id+'/manifest.json',root)))
   assert.deepEqual(manifest.name,{zh:label,en:label})
+  if(Object.hasOwn(standingRoles,id)){
+    const role=standingRoles[id]
+    assert.ok(manifest.persona.includes(role.prompt))
+    assert.ok(role.address && role.enAddress && role.name)
+    const speech=normalizeSpeech(manifest.speech)
+    for(const lang of ['zh','en']) for(const event of speechEvents) assert.ok(speech[lang][event]?.length,id+' '+event)
+    const {width,height,data}=readPng(new URL(id+'/body.png',root))
+    assert.equal(width,512)
+    assert.equal(height,512)
+    const rows=[]
+    for(let y=0;y<height;y++){
+      let count=0
+      for(let x=0;x<width;x++)if(data[(y*width+x)*4+3]>100){
+        assert.ok(x>=8 && x<width-8,id+' clipped at side')
+        count++
+      }
+      if(count>=3)rows.push(y)
+    }
+    assert.ok(rows[0]>=16,id+' clipped at top')
+    assert.ok(Math.abs(rows.at(-1)+1-height*(1-manifest.overhang))<=2,id+' foot baseline')
+    assert.equal(normalizeMotion(manifest.motion).seat,100*(1-manifest.overhang))
+    const poses=manifest.poses
+    for(const key of ['thinking','working-calm','working-stressed','compacting','executing']){
+      assert.deepEqual(poses[key],{body:'work.png',blink:'rest-blink.png'})
+    }
+    assert.deepEqual(poses.sleeping,{body:'nap.png'})
+    assert.deepEqual(poses.landing,poses['idle-calm'])
+    assert.notEqual(poses.grabbed.body,poses.rising.body)
+    assert.deepEqual(poses.rising,poses.falling)
+    const files=new Set(Object.values(poses).map(p=>p.body))
+    assert.equal(files.size,13,id+' distinct poses')
+    const images=new Map()
+    for(const file of files){
+      const img=readPng(new URL(id+'/'+file,root))
+      assert.equal(img.width,width)
+      assert.equal(img.height,height)
+      const end=img.data.findLastIndex((v,i)=>i%4===3 && v>100)
+      assert.ok(Math.abs(Math.floor(end/(4*width))-495)<=2,id+' baseline '+file)
+      // Measure the opaque silhouette, not the padded canvas. A curled nap may lie flat.
+      if(file!==poses.sleeping.body){
+        const start=img.data.findIndex((v,i)=>i%4===3 && v>100)
+        const visibleHeight=Math.floor(end/(4*width))-Math.floor(start/(4*width))+1
+        assert.equal(visibleHeight,416,id+' pose height '+file)
+      }
+      for(let i=3;i<img.data.length;i+=4)if(img.data[i]>100){
+        const x=(i>>2)%width
+        assert.ok(i>=16*width*4 && x>=8 && x<width-8,id+' clipped '+file)
+      }
+      for(const other of images.values())assert.ok(!img.data.equals(other),id+' duplicate '+file)
+      images.set(file,img.data)
+    }
+    const seated=poses['idle-calm']
+    const portrait=images.get(seated.body).subarray(0,280*512*4)
+    for(const name of ['reading','thinking','working-calm','working-stressed','executing','compacting']){
+      const p=poses[name]
+      assert.equal(p.blink,seated.blink,id+' shared eyes '+name)
+      assert.ok(portrait.equals(images.get(p.body).subarray(0,portrait.length)),id+' shared head '+name)
+    }
+    for(const {blink:file,body} of Object.values(poses).filter(p=>p.blink)){
+      const backing=images.get(body)
+      const lid=readPng(new URL(id+'/'+file,root))
+      assert.equal(lid.width,width)
+      assert.equal(lid.height,height)
+      let pixels=0
+      for(let i=3;i<lid.data.length;i+=4)if(lid.data[i]>100){
+        assert.ok(backing[i]>100,id+' eyelid outside silhouette')
+        pixels++
+      }
+      assert.ok(pixels>500 && pixels<(id==='ai-doubao'?14000:6000),id+' face layer '+file+' '+pixels)
+    }
+  }
   if(id!=='deepseek')continue
   assert.doesNotMatch(JSON.stringify([manifest.speech,manifest.motion.reactions]),/flower|花/i)
   const original=JSON.parse(fs.readFileSync(new URL('whale/manifest.json',root)))
@@ -33,7 +109,54 @@ for(const [id,label] of Object.entries(bundledNames)){
 }
 console.log('Companion order, localized names, original silhouettes and all shared layers passed')
 globalThis.window={}
-globalThis.dshRequire=()=>({})
+globalThis.dshRequire=()=>({
+  createElement:(tag,props,...children)=>({tag,props,children:children.flat(Infinity).filter(Boolean)}),
+  useState:value=>[value],
+})
+const {WhaleArt}=await import('../src/client/artwork.js')
+const rushDraft={id:'ai-claude',fromStore:false,overhang:.18,poses:{
+  'idle-calm':{body:'base.png'},reading:{body:'base.png'},
+  'working-calm':{body:'base.png',fxL:'keys.png'},
+  'working-stressed':{body:'base.png',fxL:'rush.png'}
+},motion:{strips:{'working-calm':{layer:'fxL',frames:4,fps:4},'working-stressed':{layer:'fxL',frames:6,fps:12}}}}
+const stressArt=()=>WhaleArt({skin:rushDraft.id,draft:rushDraft,pose:'working-stressed',size:128})
+assert.ok(stressArt().props['data-chibi'])
+assert.ok(!stressArt().children.some(n=>typeof n.tag==='function'))
+rushDraft.poses['working-stressed'].fxL='keys.png'
+assert.ok(stressArt().children.some(n=>typeof n.tag==='function'))
+const {flightVisual}=await import('../src/client/physics.js')
+const {perchOverhang}=await import('../src/client/skins.js')
+assert.equal(perchOverhang({id:'deepseek',builtin:true,overhang:.18},128,'sleeping'),23)
+assert.equal(perchOverhang({id:'ai-custom',builtin:false,overhang:0},128,'idle-calm'),0)
+for(const id of optional){
+  const draft=JSON.parse(fs.readFileSync(new URL(id+'/manifest.json',drafts)))
+  assert.equal(draft.builtin,false)
+  draft.fromStore=true
+  for(const pose of Object.keys(draft.poses)){
+    const art=WhaleArt({draft,skin:id,pose,size:128})
+    const hands=art.children.filter(node=>node.props?.className==='dsh-companion-hand')
+    const typing=['working-calm','working-stressed','executing'].includes(pose)
+    const seated=typing||['thinking','compacting','reading','idle-calm'].includes(pose)
+    assert.equal(!!art.props['data-seated'],seated,id+' seated '+pose)
+    if(seated){
+      assert.deepEqual(art.children.slice(0,2).map(n=>n.props.key),['lap','upper'])
+      assert.equal(perchOverhang(draft,128,pose),16)
+    }
+    assert.equal(hands.length,typing?2:0,id+' hands '+pose)
+    assert.equal(!!art.props['data-at-desk'],typing||pose==='thinking'||pose==='compacting',id+' keyboard '+pose)
+  }
+  const airborne=vy=>flightVisual({vy,vx:180},id,4,128)
+  assert.equal(airborne(-300).pose,'rising')
+  assert.equal(airborne(300).pose,'falling')
+  assert.notEqual(airborne(-300).transform,airborne(300).transform)
+  for(const [pose,visible] of Object.entries({'idle-calm':12,petted:12,landing:12,'working-calm':12,thinking:12,reading:12,sleeping:7,celebrating:3})){
+    assert.equal(perchOverhang(draft,128,pose),4+visible)
+    assert.equal(perchOverhang(draft,256,pose),8+2*visible)
+  }
+  const contact=flightVisual({vy:-100,vx:0,contactAge:0,impact:1},id,perchOverhang(draft,128,'landing'),128)
+  assert.equal(contact.pose,'landing')
+  assert.equal(contact.origin,'50% 87.5%')
+}
 const {publishMoment}=await import('../src/client/moment-dock.js')
 assert.equal(await publishMoment('chat-a',{skin:'whale',url:'data:image/png;base64,AA=='}),false)
 const {takeMoment}=await import('../src/client/photo-activities.js')
