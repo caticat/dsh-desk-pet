@@ -6,7 +6,7 @@ import {studioPhoto} from './photo-studio.js'
 import {photoSettings} from './photo-settings.js'
 import {spriteLayers,replyText} from '../../actions.js'
 import {React,h,services} from './runtime.js'
-import {routeBase,skinMeta,layersOf} from './skins.js'
+import {skinMeta,layersOf} from './skins.js'
 import {readRole,companionName,openMomentChat,companionSession} from './pet-chat.js'
 import {publishMoment} from './moment-dock.js'
 import {store} from './state.js'
@@ -63,7 +63,7 @@ function newScene(id,previous,native=false){
   const history=previous && !last.includes(previous)?[previous,...last].slice(0,2):last
   const role=readRole(id,services.t).prompt
   const moment=takeMoment(history,new Date(),Math.random,profile,topic,id,role,meta?.motion?.pastimes)
-  return {...moment,profile,prefs,sessionId,origin:store.get().speechScope,lang:services.language()}
+  return {...moment,profile,prefs,origin:store.get().speechScope,lang:services.language()}
 }
 
 export function chatPhotoPrompt(id,t){
@@ -145,7 +145,7 @@ async function renderPhoto(id,moment,caption,svg){
   // The bundled executing pose already includes a laptop.
   drawActivity(ctx,key==='code' && skinMeta(id)?.builtin?'tea':key,oval)
   let reference
-  if(moment.prefs.mode!=='local'){
+  if(moment.prefs.mode==='custom' && moment.prefs.source){
     const crop=document.createElement('canvas')
     crop.width=720
     crop.height=530
@@ -162,23 +162,6 @@ async function renderPhoto(id,moment,caption,svg){
   ctx.font='24px sans-serif'
   ctx.fillText(caption,32,610,656)
   return {url:canvas.toDataURL('image/png'),reference}
-}
-
-async function requestPhoto(skin,scene,reference,signal){
-  const {key,profile,period,sessionId,prefs:{mode,origin,model}}=scene
-  if(scene.prefs.source)return studioPhoto(scene,reference,signal)
-  if(!origin)return null
-  const response=await window.fetch(routeBase()+'/pet-photo',{
-    method:'POST',signal,headers:{'content-type':'application/json','x-dsh-desk-pet':'photo'},
-    body:JSON.stringify({skin,key,profile,period,sessionId,mode,origin,model,reference})
-  })
-  if(!response.ok)return null
-  const {png}=await response.json()
-  if(!png || typeof png!=='string' || png.length>12000000)return null
-  const img=new Image()
-  img.src='data:image/png;base64,'+png
-  await img.decode()
-  return img.src
 }
 
 export function Moment({id,t,fallback}){
@@ -214,9 +197,9 @@ export function Moment({id,t,fallback}){
       const photo={scene,url,line,origin,name}
       if(reference){
         setResult({...photo,generating:true})
-        timer=setTimeout(()=>controller.abort(),scene.prefs.source?300000:125000)
+        timer=setTimeout(()=>controller.abort(),300000)
         try{
-          const generated=await requestPhoto(id,scene,reference,controller.signal)
+          const generated=await studioPhoto(scene,reference,controller.signal)
           if(generated){photo.url=generated;photo.ai=true}
         }catch{ /* Retain the local card. Never automatically repeat a paid request. */ }
         finally{clearTimeout(timer)}

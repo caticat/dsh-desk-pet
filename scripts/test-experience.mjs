@@ -258,48 +258,6 @@ for(const id of [...ids,'custom']){
     }
   }
 }
-const {imageService,generatePhoto}=await import('../pet-photos.js')
-const cfg={DSH_PET_IMAGE_API_KEY:'test-key',DSH_PET_IMAGE_MODELS:'draw-v1,draw-v2'}
-const service=imageService(cfg)
-assert.equal(imageService({}),null)
-assert.equal(imageService({...cfg,DSH_PET_IMAGE_BASE_URL:'http://example.com'}),null)
-const input={mode:'auto',model:'draw-v2',profile:'quiet',key:'music',period:2,prompt:'PRIVATE_TEXT'}
-const {writePng}=await import('./png.mjs')
-const {tmpdir}=await import('node:os')
-const photoDir=fs.mkdtempSync(tmpdir()+'/desk-pet-photo-')
-const file=photoDir+'/test.png'
-try{
-  writePng(file,{width:720,height:530,data:Buffer.alloc(720*530*4)})
-  input.reference=fs.readFileSync(file).toString('base64')
-}finally{
-  fs.rmSync(file,{force:true})
-  fs.rmdirSync(photoDir)
-}
-let calls=0
-const mockImage=async(endpoint,options)=>{
-  calls++
-  assert.equal(endpoint.href,'https://api.openai.com/v1/images/edits')
-  assert.equal(options.redirect,'error')
-  assert.equal(options.body.get('model'),calls===1?'draw-v1':'draw-v2')
-  assert.match(options.body.get('prompt'),/piano/)
-  assert.doesNotMatch(options.body.get('prompt'),/PRIVATE_TEXT/)
-  assert.equal(options.body.get('image').type,'image/png')
-  return Response.json({data:[{b64_json:input.reference}]})
-}
-const runPhoto=(request,model,transport=mockImage)=>generatePhoto(service,request,model,undefined,transport)
-assert.equal(await runPhoto(input,'chat-only'),null)
-assert.equal(await runPhoto({...input,mode:'local'},'draw-v1'),null)
-assert.equal(calls,0)
-assert.equal(await runPhoto(input,'draw-v1'),input.reference)
-assert.equal(await runPhoto({...input,mode:'custom'},'chat-only'),input.reference)
-assert.equal(calls,2)
-await assert.rejects(runPhoto({...input,key:'unknown'},'draw-v1'))
-await assert.rejects(runPhoto(input,'draw-v1',async()=>Response.json({data:[{url:'https://example.com'}]})))
-let failures=0
-await assert.rejects(runPhoto(input,'draw-v1',async()=>{failures++;return new Response('',{status:429})}))
-assert.equal(failures,1)
-console.log('Local activity hints, model selection, image reference and no-retry fallback passed')
-
 const {studioChoices}=await import('../src/client/photo-studio.js')
 const studio={configured:true,supportsEditing:true,provider:'openai-compat',channel:'test',
   model:'generate-only',editModel:'draw-edit',defaultRatio:'1:1',defaultQuality:'auto'}
@@ -309,36 +267,42 @@ const options=studioChoices({activeProvider:studio.provider,activeChannel:'test'
 assert.deepEqual(options.map(row=>row.model),['draw-edit'])
 assert.equal(options[0].active,true)
 
-const {photoRoute}=await import('../pet-photos.js')
-const {Readable}=await import('node:stream')
-let savedRecord
-const hostServices={
-  credentials:{
-    readRecord:async()=>savedRecord,
-    modifyRecord:async(key,edit)=>{assert.equal(key,'dsh-desk-pet/image-service');savedRecord=await edit()},
-    deleteRecord:async()=>{savedRecord=undefined},
-    resolve:async()=>{throw Error('catalog must not resolve credentials')}
-  },
-  llm:{listConfigurableProviders:()=>[{provider:'demo',settingsNs:'sample',settingsPath:['providers','demo']}]},
-  settings:{describe:({redactSecrets})=>{
-    assert.equal(redactSecrets,true)
-    return [{ns:'sample',value:{providers:{demo:{apiKeyEnv:'DEMO_REF',baseURL:'https://example.org/v1',models:[{id:'image-demo'}]}}}}]
-  }}
+
+const {photoSettings}=await import('../src/client/photo-settings.js')
+const {studioPhoto}=await import('../src/client/photo-studio.js')
+let prefs={mode:'custom',model:'legacy',origin:'https://old.example',context:true}
+window.localStorage={getItem:()=>JSON.stringify(prefs)}
+assert.deepEqual(photoSettings('ai-claude'),{mode:'local',model:'',source:'',context:true})
+prefs={mode:'auto'}
+assert.equal(photoSettings('ai-claude').mode,'auto')
+prefs={mode:'custom',model:'draw-edit',source:options[0].source}
+const scene={prefs:photoSettings('ai-claude'),profile:'quiet',key:'music',period:2,prompt:'PRIVATE_TEXT'}
+assert.equal(scene.prefs.mode,'custom')
+const posts=[]
+window.fetch=async(url,init)=>{
+  assert.equal(url,'/plugins/dsh-image-gen/studio')
+  assert.equal(init.redirect,'error')
+  if(!init.method)return Response.json({providers:[studio]})
+  assert.equal(init.method,'POST')
+  posts.push(JSON.parse(init.body))
+  return new Response('',{status:429})
 }
-async function configRequest(body,origin='https://local.test'){
-  const req=Readable.from([Buffer.from(JSON.stringify(body||{}))])
-  req.method=body?'PUT':'GET'
-  req.headers={'x-dsh-desk-pet':'photo',origin,host:'local.test'}
-  const result=await photoRoute(req,{},(_,status,data)=>({status,data}),null,{get:id=>hostServices[id]})
-  assert.doesNotMatch(JSON.stringify(result),/test-secret|DEMO_REF/)
-  return result
+const abort=new AbortController()
+assert.equal(await studioPhoto(scene,'ref',abort.signal),null)
+assert.equal(posts.length,1)
+assert.equal(posts[0].model,studio.editModel)
+assert.equal(posts[0].reference.data,'ref')
+assert.match(posts[0].prompt,/piano/)
+assert.doesNotMatch(JSON.stringify(posts),/PRIVATE_TEXT/)
+assert.equal(await studioPhoto({...scene,prefs:{source:'unknown'}},'ref',abort.signal),null)
+assert.equal(posts.length,1)
+console.log('Legacy fallback, chat, Studio-only request, unavailable model and no retries passed')
+
+const {handleDeskPetRequest}=await import('../index.js')
+for(const method of ['GET','PUT','POST']){
+  let status
+  await handleDeskPetRequest({
+    url:'/dsh-desk-pet/pet-photo',method,headers:{'x-dsh-desk-pet':'photo'}
+  },{writeHead(code){status=code},end(){}},{get(){assert.fail('Retired route accessed a host service')}})
+  assert.equal(status,404)
 }
-const standalone={op:'save',base:'https://example.net/v1',models:'draw',token:'test-secret'}
-assert.equal((await configRequest(standalone,'https://other.test')).status,403)
-assert.equal((await configRequest({...standalone,base:'http://example.net/v1'})).status,400)
-assert.equal((await configRequest(standalone)).data.origin,'https://example.net')
-assert.equal((await configRequest()).data.providers[0].models[0],'image-demo')
-assert.equal((await configRequest({...standalone,provider:'demo'})).data.origin,'https://example.org')
-assert.equal(savedRecord.payload.token,'')
-assert.equal((await configRequest({op:'clear'})).data.configured,false)
-console.log('Studio capability filtering, service isolation and credential redaction passed')

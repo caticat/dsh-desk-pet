@@ -200,7 +200,7 @@ export function Maintenance({t,skinText,openInstalled}) {
       button(t('skin.cancel'),()=>setRestore(null),{disabled:working})),
     msg && h('p',{role:'status'},msg.failed?t('hub.partial')+' '+msg.failed.join(', '):t(msg)),
     h('h4',null,t('v.diagnostics')),
-    h('div',{className:'dp-note'},t('meta.title')+' 2.11.0 · '+t('prefs.diagnostic',{
+    h('div',{className:'dp-note'},t('meta.title')+' 2.12.0 · '+t('prefs.diagnostic',{
       name:skinText(skin?.name)||snap.settings.skin,version:skin?.version||'—',
       count:skin?.kind==='slime'?'SVG':t('preview.coverage',{n:Object.keys(skin?.poses||{}).length,total:poseKeys.length}),
       state:t('pose.'+activityPose(snap.level||'calm',snap.activity||'idle',snap.running))

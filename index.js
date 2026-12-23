@@ -1,4 +1,3 @@
-import { photoRoute } from './pet-photos.js'
 import { petCatalog, validateChoice, currentModel, selectPetModel } from './pet-models.js'
 import { randomUUID } from 'node:crypto'
 import { metadata, submissionRoute } from './community.js'
@@ -547,7 +546,7 @@ const jobs = new Map()
 const backupDir = id => path.join(USER_SKINS_DIR,'.backup-'+id)
 function compatible(m) {
   return m.minPluginVersion === undefined || (typeof m.minPluginVersion==='string' &&
-    !!semver.valid(m.minPluginVersion) && semver.lte(m.minPluginVersion,'2.11.0'))
+    !!semver.valid(m.minPluginVersion) && semver.lte(m.minPluginVersion,'2.12.0'))
 }
 async function diskSource(dir,id) {
   if (!(await fsp.lstat(dir)).isDirectory()) throw Error('Invalid skin directory')
@@ -874,15 +873,6 @@ export async function handleDeskPetRequest(req, res, ctx) {
     res.end(png)
     return
   }
-
-  if(rest==='pet-photo')return photoRoute(req,res,sendJson,async({skin,sessionId,mode})=>{
-    if(!isValidSkinId(skin))throw Error()
-    if(mode!=='auto')return
-    if(sessionId && !await linkedSession(ctx,skin,sessionId))throw Error()
-    const current=sessionId && currentModel(ctx,sessionId)
-    const choice=current || await readJsonFile(modelFile(skin)) || ctx.get('agentDefaultModel')?.currentSelection()
-    return choice?.model
-  },ctx)
 
   if (rest==='pet-models' && method==='POST') {
     if (req.headers?.['x-dsh-desk-pet']!=='models' || req.headers?.['sec-fetch-site']==='cross-site') {

@@ -1,4 +1,4 @@
-# Companion for DSH 2.11.0
+# Companion for DSH 2.12.0
 
 High-pressure output adds a lightning bolt and sweat cue. Layered seated companions can animate individual accessories while keeping their position on the composer. See [artwork credits](NOTICE.md).
 
@@ -52,7 +52,7 @@ Open **Settings → Companion** and choose the **Settings** tab for display, beh
 - **Search settings and companion tools** to jump to a section by label, such as model, notifications or backup.
 - **Right-click → What are you up to?** Select the mode per companion under Model and reasoning. Local (default) only previews a snapshot in the menu. Auto sends a visible message in the companion’s DSH chat asking its model and tools to create and embed the picture. It uses normal chat history and permissions. The model may be unable to return an image.
 - **Choose image model** lists editing models from DSH Image Gen. Successful images appear above the composer as a local card, separate from chat history. Only the latest card per session is retained. Failed requests stay local. This mode sends reference artwork and a preset description. Snapshots vary with local time, personality, interests in the saved persona and companion pastimes. Each companion skips its two most recent activities in the current window. Optional recent chat matching in Local and Choose image model uses up to six loaded messages locally.
-- **Configure image API** reuses an eligible HTTPS provider with a credential reference or stores a custom Base URL, key and comma-separated model IDs in DSH credentials. The shared host configuration requires [multipart image edits](https://developers.openai.com/api/docs/guides/image-generation) at `/images/edits` with a base64 PNG. Removing it restores the optional environment defaults `DSH_PET_IMAGE_API_KEY`, `DSH_PET_IMAGE_MODELS` and `DSH_PET_IMAGE_BASE_URL`. Both AI modes may incur charges, including canceled requests. No automatic retries. Use a trusted host only.
+- Upgrading from a standalone image service restores local snapshots. Old service records remain untouched. AI modes use DSH chat or DSH Image Gen and may incur charges even when canceled. No automatic retries.
 - **Completion notifications** include the companion name and conversation title. Dedicated chats use their own companion. Other chats use the active one. Avatar display depends on the OS.
 - **Mouse-through** is off by default. Hold Ctrl over the companion to temporarily click through it. When enabled, it hides the companion when the pointer is over it. Hold Ctrl while clicking or dragging. Move away before releasing Ctrl. Turn mouse-through off for direct interaction.
 - **Rest on the composer** follows the input card. Disable it to keep a custom position. The default size is 128 px, adjustable from 32 to 256 px.

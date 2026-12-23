@@ -1,6 +1,6 @@
 {
   "name": "dsh-desk-pet",
-  "version": "2.11.0",
+  "version": "2.12.0",
   "description": "Companion for DeepSeek Harness with individual chats, personas, animations and phrases. Includes four classic companions and supports optional skins.",
   "type": "module",
   "author": "caticat",
@@ -22,7 +22,6 @@
   "files": [
     "index.js",
     "pet-models.js",
-    "pet-photos.js",
     "photo-prompt.js",
     "skin-files.js",
     "skin-pack.js",

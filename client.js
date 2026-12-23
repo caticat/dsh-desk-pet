@@ -1251,108 +1251,38 @@ var deskPet = (() => {
   function photoSettings(id) {
     try {
       const value = JSON.parse(window.localStorage.getItem(key(id)));
-      if (value && ["local", "auto", "custom"].includes(value.mode)) return {
-        mode: value.mode,
-        context: value.context === true,
-        model: value.model || "",
-        origin: value.origin || "",
-        source: value.source || ""
-      };
+      if (value && ["local", "auto", "custom"].includes(value.mode)) {
+        const studio = value.mode === "custom" && typeof value.source === "string" && !!value.source;
+        return {
+          mode: studio ? "custom" : value.mode === "auto" ? "auto" : "local",
+          context: value.context === true,
+          model: studio ? value.model : "",
+          source: studio ? value.source : ""
+        };
+      }
     } catch {
     }
-    return { mode: "local", context: false, model: "", origin: "", source: "" };
-  }
-  async function serviceConfig(body) {
-    const response = await hostRequest(routeBase() + "/pet-photo", {
-      method: body ? "PUT" : "GET",
-      redirect: "error",
-      headers: { "x-dsh-desk-pet": "photo", "content-type": "application/json" },
-      body: body ? JSON.stringify(body) : void 0
-    });
-    if (!response.ok) throw Error();
-    const data = await response.json();
-    if (!Array.isArray(data?.models)) throw Error();
-    return data;
-  }
-  function Connection({ api, t, updated }) {
-    const providers = api.providers || [];
-    const [provider, choose] = React.useState(api.provider || "");
-    const selected = providers.find((p) => p.provider === provider);
-    const [base, setBase] = React.useState(api.provider ? "" : api.base || "");
-    const [models, setModels] = React.useState(api.configured ? api.models.join(", ") : "");
-    const secret = React.useRef(null);
-    const [status2, setStatus] = React.useState("");
-    const busy = status2 === "model.loading";
-    async function save2(op) {
-      if (busy) return;
-      setStatus("model.loading");
-      try {
-        const data = await serviceConfig(op === "clear" ? { op } : { op, provider, models, base, token: secret.current?.value });
-        if (secret.current) secret.current.value = "";
-        setStatus("photo.saved");
-        updated(data);
-      } catch {
-        setStatus("photo.invalid");
-      }
-    }
-    const field = (label2, node) => h("label", { className: "dp-line" }, h("span", null, label2), node);
-    if (!api.writable) return h("p", { className: "dp-note" }, t("photo.readonly"));
-    return h(
-      "div",
-      { className: "dp-detail" },
-      h("span", { className: "dp-note" }, t("photo.scope")),
-      field(t("photo.connection"), h("select", { value: provider, disabled: busy, onChange: (e) => {
-        const next = e.target.value;
-        choose(next);
-        setModels(providers.find((p) => p.provider === next)?.models.join(", ") || "");
-        setStatus("");
-      } }, h("option", { value: "" }, t("photo.manual")), providers.map((p) => h("option", { key: p.provider, value: p.provider }, "DSH · " + p.provider)))),
-      provider ? h("span", { className: "dp-note", style: { overflowWrap: "anywhere" } }, selected?.base || t("photo.unavailable")) : h(
-        "div",
-        { className: "dp-detail" },
-        field("Base URL", h("input", { type: "url", value: base, placeholder: "https://api.openai.com/v1", disabled: busy, onChange: (e) => setBase(e.target.value) })),
-        field("API Key", h("input", { ref: secret, type: "password", autoComplete: "new-password", disabled: busy, placeholder: t("photo.key") }))
-      ),
-      field(t("photo.ids"), h("input", { value: models, disabled: busy, onChange: (e) => setModels(e.target.value), placeholder: "gpt-image-1" })),
-      h(
-        "div",
-        { className: "dp-actions" },
-        h("button", {
-          type: "button",
-          disabled: busy || !models.trim() || !(provider ? selected : base.trim()),
-          "data-action": "photo-save",
-          onClick: () => save2("save")
-        }, t("photo.saveService")),
-        api.configured && h(
-          "button",
-          { type: "button", disabled: busy, onClick: () => status2 === "photo.confirmClear" ? save2("clear") : setStatus("photo.confirmClear") },
-          t(status2 === "photo.confirmClear" ? "photo.confirmClear" : "photo.clear")
-        )
-      ),
-      status2 && status2 !== "photo.confirmClear" && h("span", { role: "status", className: "dp-note" }, t(status2))
-    );
+    return { mode: "local", context: false, model: "", source: "" };
   }
   function PhotoSettings({ skin, t }) {
     const [value, set] = React.useState(() => photoSettings(skin));
     const [catalog, update] = React.useState(null);
     const [failed, fail] = React.useState(false);
-    const [config, expand] = React.useState(false);
     const [revision, reload] = React.useState(0);
     const remote = value.mode === "custom";
     const first = React.useRef(false);
     React.useEffect(() => {
       if (!remote) return;
       let active = true;
-      Promise.all([serviceConfig().catch(() => ({ models: [] })), studioCatalog()]).then(([api2, studio2]) => {
-        if (active) update({ api: api2, studio: studio2 });
+      studioCatalog().then((rows2) => {
+        if (active) update(rows2);
       });
       return () => {
         active = false;
       };
     }, [revision, remote]);
-    const { api, studio } = catalog || { api: { models: [] }, studio: [] };
-    const rows = [...studio, ...api.models.map((id) => ({ source: "", model: id, name: (api.provider || "API") + " · " + id }))];
-    const selected = rows.find((r) => r.source === value.source && r.model === value.model && (r.source || api.origin === value.origin));
+    const rows = catalog || [];
+    const selected = rows.find((r) => r.source === value.source && r.model === value.model);
     function save2(patch) {
       const next = { ...value, ...patch };
       try {
@@ -1363,20 +1293,13 @@ var deskPet = (() => {
         fail(true);
       }
     }
-    function pick(mode, row, service = api) {
-      save2({ mode, source: row?.source || "", model: row?.model || "", origin: row && !row.source ? service.origin : "" });
-    }
-    function updated(data) {
-      update({ api: data, studio });
-      if (data.configured && data.models.length && remote) pick("custom", { model: data.models[0] }, data);
-      else if (!data.configured && !value.source) pick("local");
-      expand(false);
+    function pick(mode, row) {
+      save2({ mode, source: row?.source || "", model: row?.model || "" });
     }
     React.useEffect(() => {
       if (!remote || !catalog || !first.current) return;
       first.current = false;
       if (rows.length) pick("custom", rows[0]);
-      else expand(true);
     }, [catalog, remote]);
     const unavailable = !selected;
     return h(
@@ -1391,7 +1314,6 @@ var deskPet = (() => {
           first.current = mode === "custom";
           update(null);
           pick(mode, null);
-          expand(false);
         } }, ["local", "auto", "custom"].map((mode) => h("option", { key: mode, value: mode }, t("photo." + mode))))
       ),
       value.mode === "auto" && h("span", { className: "dp-note" }, t("photo.chatHint")),
@@ -1410,16 +1332,10 @@ var deskPet = (() => {
         ),
         unavailable && h("span", { className: "dp-note" }, t(rows.length ? "photo.unavailable" : "photo.setup")),
         h("span", { className: "dp-note" }, t("photo.cost")),
-        h(
-          "div",
-          { className: "dp-actions" },
-          h("button", { type: "button", "aria-expanded": config, "data-action": "photo-config", onClick: () => expand(!config) }, t("photo.config")),
-          h("button", { type: "button", onClick: () => {
-            update(null);
-            reload((n) => n + 1);
-          } }, t("skin.refresh"))
-        ),
-        config && h(Connection, { api, t, updated })
+        h("button", { type: "button", onClick: () => {
+          update(null);
+          reload((n) => n + 1);
+        } }, t("skin.refresh"))
       ),
       remote && !catalog && h("span", { className: "dp-note" }, t("model.loading")),
       value.mode !== "auto" && h(
@@ -4404,7 +4320,7 @@ var deskPet = (() => {
     const history = previous && !last.includes(previous) ? [previous, ...last].slice(0, 2) : last;
     const role = readRole(id, services.t).prompt;
     const moment = takeMoment(history, /* @__PURE__ */ new Date(), Math.random, profile, topic, id, role, meta?.motion?.pastimes);
-    return { ...moment, profile, prefs, sessionId, origin: store.get().speechScope, lang: services.language() };
+    return { ...moment, profile, prefs, origin: store.get().speechScope, lang: services.language() };
   }
   function chatPhotoPrompt(id, t) {
     const scene = newScene(id, null, true);
@@ -4485,7 +4401,7 @@ var deskPet = (() => {
     }
     drawActivity(ctx, key3 === "code" && skinMeta(id)?.builtin ? "tea" : key3, oval);
     let reference;
-    if (moment.prefs.mode !== "local") {
+    if (moment.prefs.mode === "custom" && moment.prefs.source) {
       const crop = document.createElement("canvas");
       crop.width = 720;
       crop.height = 530;
@@ -4502,24 +4418,6 @@ var deskPet = (() => {
     ctx.font = "24px sans-serif";
     ctx.fillText(caption, 32, 610, 656);
     return { url: canvas.toDataURL("image/png"), reference };
-  }
-  async function requestPhoto(skin, scene, reference, signal) {
-    const { key: key3, profile, period, sessionId, prefs: { mode, origin, model } } = scene;
-    if (scene.prefs.source) return studioPhoto(scene, reference, signal);
-    if (!origin) return null;
-    const response = await window.fetch(routeBase() + "/pet-photo", {
-      method: "POST",
-      signal,
-      headers: { "content-type": "application/json", "x-dsh-desk-pet": "photo" },
-      body: JSON.stringify({ skin, key: key3, profile, period, sessionId, mode, origin, model, reference })
-    });
-    if (!response.ok) return null;
-    const { png: png2 } = await response.json();
-    if (!png2 || typeof png2 !== "string" || png2.length > 12e6) return null;
-    const img = new Image();
-    img.src = "data:image/png;base64," + png2;
-    await img.decode();
-    return img.src;
   }
   function Moment({ id, t, fallback }) {
     const [scene, setScene] = React.useState(() => newScene(id));
@@ -4556,9 +4454,9 @@ var deskPet = (() => {
         const photo = { scene, url: url2, line, origin, name };
         if (reference) {
           setResult({ ...photo, generating: true });
-          timer = setTimeout(() => controller.abort(), scene.prefs.source ? 3e5 : 125e3);
+          timer = setTimeout(() => controller.abort(), 3e5);
           try {
-            const generated = await requestPhoto(id, scene, reference, controller.signal);
+            const generated = await studioPhoto(scene, reference, controller.signal);
             if (generated) {
               photo.url = generated;
               photo.ai = true;
@@ -4873,7 +4771,7 @@ var deskPet = (() => {
       ),
       msg && h("p", { role: "status" }, msg.failed ? t("hub.partial") + " " + msg.failed.join(", ") : t(msg)),
       h("h4", null, t("v.diagnostics")),
-      h("div", { className: "dp-note" }, t("meta.title") + " 2.11.0 · " + t("prefs.diagnostic", {
+      h("div", { className: "dp-note" }, t("meta.title") + " 2.12.0 · " + t("prefs.diagnostic", {
         name: skinText2(skin?.name) || snap.settings.skin,
         version: skin?.version || "—",
         count: skin?.kind === "slime" ? "SVG" : t("preview.coverage", { n: Object.keys(skin?.poses || {}).length, total: poseKeys.length }),
@@ -10199,24 +10097,12 @@ var deskPet = (() => {
     "photo.mode": "Snapshot generation",
     "photo.local": "Local · Free",
     "photo.auto": "Auto · Ask in chat",
-    "photo.custom": "Choose image model",
+    "photo.custom": "DSH Image Gen model",
     "photo.cost": "AI sends a reference image and a scene description. Each request may incur charges. Only AI results appear in chat.",
     "photo.context": "Use recent chat",
     "photo.privacy": "Matches activities locally in up to six loaded messages from this companion. No chat text is sent.",
-    "photo.setup": "No image provider detected. Configure an API here or enable DSH Image Gen and refresh.",
+    "photo.setup": "Enable an editing model in DSH Image Gen and refresh. Until then, snapshots stay local.",
     "photo.unavailable": "No matching service. Choose a model or keep the local preview.",
-    "photo.config": "Configure image API",
-    "photo.connection": "Connection",
-    "photo.manual": "Custom API",
-    "photo.scope": "Shared on this host. Requires OpenAI-compatible /images/edits. Saving selects the first model for this companion. Keys stay in DSH credentials.",
-    "photo.key": "Enter a new key to save",
-    "photo.ids": "Image model IDs, comma-separated",
-    "photo.saveService": "Save and use",
-    "photo.clear": "Remove API",
-    "photo.confirmClear": "Remove for all companions?",
-    "photo.saved": "Saved",
-    "photo.invalid": "Check the URL, key, model IDs and DSH credential permissions.",
-    "photo.readonly": "This host cannot save credentials. Use DSH Image Gen or configure environment variables.",
     "photo.unsaved": "Could not save. Previous settings kept.",
     "photo.generating": "Drawing… Local preview shown. Closing may still incur charges.",
     "photo.generated": "AI snapshot",
@@ -10897,24 +10783,12 @@ var deskPet = (() => {
     "photo.mode": "生活照生成方式",
     "photo.local": "本地生成 · 免费",
     "photo.auto": "智能生成 · 在专属对话中发送",
-    "photo.custom": "指定生图模型",
+    "photo.custom": "指定生图模型（DSH Image Gen）",
     "photo.cost": "AI 会发送参考图和场景描述，每次可能收费。仅 AI 成图会显示在专属对话中。",
     "photo.context": "参考近期对话",
     "photo.privacy": "仅在本机从本伙伴已加载的最近 6 条消息中匹配活动，如读书、弹琴。不发送原文。",
-    "photo.setup": "未发现可用生图服务。可在下方配置 API，或启用 DSH 生图插件后刷新。",
+    "photo.setup": "请在 DSH Image Gen 中配置支持参考图的模型后刷新。当前仅本地预览。",
     "photo.unavailable": "未匹配到服务，请选择生图模型。当前仅本地预览。",
-    "photo.config": "配置生图 API",
-    "photo.connection": "连接来源",
-    "photo.manual": "独立 API",
-    "photo.scope": "本机伙伴共用，需支持 OpenAI 兼容的 /images/edits。保存后本伙伴使用首个模型。密钥仅保存在 DSH 凭据库。",
-    "photo.key": "保存时需输入密钥",
-    "photo.ids": "生图模型 ID，多个用英文逗号分隔",
-    "photo.saveService": "保存并使用",
-    "photo.clear": "移除配置",
-    "photo.confirmClear": "确认移除全部伙伴的共用配置？",
-    "photo.saved": "已保存",
-    "photo.invalid": "请检查服务地址、密钥、模型 ID 和 DSH 凭据写入权限。",
-    "photo.readonly": "当前主机不支持保存凭据，可使用 DSH 生图插件或环境变量。",
     "photo.unsaved": "偏好保存失败，仍使用原设置。",
     "photo.generating": "正在绘制，先看本地预览。关闭窗口后服务仍可能计费。",
     "photo.generated": "AI 生活照",

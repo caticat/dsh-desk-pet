@@ -1749,7 +1749,7 @@ console.log('skin registry')
   await (async () => {
     const local = makeEnv()
     local.React = makeReact()
-    local.document.baseURI = 'http://host/app/x/'
+    local.document.baseURI = 'http://localhost/app/x/'
     const fakeFetch = () =>
       Promise.resolve({
         ok: true,
@@ -1837,7 +1837,7 @@ console.log('optional skin download')
 {
   const local = makeEnv()
   local.React = makeReact()
-  local.document.baseURI = 'http://host/app/x/'
+  local.document.baseURI = 'https://host.test/app/x/'
   const item = JSON.parse(fs.readFileSync(path.join(here, 'assets/skins/catalog.json'), 'utf8')).skins.find(s => s.id === 'sakiko')
   let failList = false, installed = false, offline = true, downloads = 0, imported = false, single = null, requests = 0
   const tick = () => new Promise(resolve => setTimeout(resolve, 0))
