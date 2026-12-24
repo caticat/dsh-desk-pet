@@ -18,8 +18,9 @@ var ROUTE_SEGMENT = '/dsh-desk-pet'
 
 export var BUILTIN_SKINS = [
   ...Object.entries(bundledNames).map(([id,label])=>({
-    id,kind:'layers',builtin:true,overhang:0.18,name:{zh:label,en:label},
+    id,kind:'layers',builtin:true,overhang:id==='deepseek-3d'?.137:.18,name:{zh:label,en:label},
     description:{
+      'deepseek-3d':{zh:'Blender 骨骼模型 · 六种动作。',en:'Blender model with six animations.'},
       deepseek:{zh:'无花版 · 蓝发与白色发带，19 种姿态。',en:'Blue hair and white headband · 19 poses.'},
       whale:{zh:'女仆装与向日葵发饰，19 种姿态。',en:'Maid outfit and sunflower · 19 poses.'},
       'whale-hoodie':{zh:'米白卫衣与 Claude 工牌，19 种姿态。',en:'Cream hoodie and Claude badge · 19 poses.'}
@@ -146,6 +147,7 @@ function normalizeSkinEntry(entry) {
   if (id !== entry.id) return null
   return {
     id: id,
+    rig: ['glb','live2d'].includes(entry.renderer) && entry.model ? {...entry.model,type:entry.renderer} : null,
     kind: entry.renderer === 'slime' || entry.kind === 'slime' ? 'slime' : 'layers',
     // Older Hosts returned builtin=false for bundled skins. Only user copies are removable.
     fromStore: !!entry.fromStore, needsRepair: !!entry.needsRepair,
@@ -322,6 +324,7 @@ export async function importSkin(files, kind, replace) {
       try { data = JSON.parse((await manifest.text()).replace(/^\uFEFF/, '')) }
       catch (error) { throw new Error('Invalid manifest.json') }
       var paths = new Set(['manifest.json', data.preview])
+      if(['glb','live2d'].includes(data.renderer))for(const f of data.model.files)paths.add(f)
       Object.values(data.poses || {}).forEach(function (pose) {
         if (typeof pose === 'string') paths.add(pose)
         else Object.values(pose || {}).forEach(function (file) { paths.add(file) })
@@ -329,7 +332,7 @@ export async function importSkin(files, kind, replace) {
       body = new FormData()
       files.forEach(function (file) {
         var rel = file.webkitRelativePath.split('/').slice(1).join('/')
-        if (!paths.has(rel) || (rel !== 'manifest.json' && !/\.(png|webp|gif)$/i.test(rel))) return
+        if (!paths.has(rel) || (rel !== 'manifest.json' && !/\.(png|webp|gif|glb|moc3|json)$/i.test(rel))) return
         limit -= file.size
         if (limit < 0) throw new Error('Skin exceeds 32 MiB')
         body.append(rel, file)

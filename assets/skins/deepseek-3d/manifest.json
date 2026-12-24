@@ -1,0 +1,141 @@
+{
+  "id": "deepseek-3d",
+  "name": {
+    "zh": "DeepSeek · 3D",
+    "en": "DeepSeek · 3D"
+  },
+  "description": {
+    "zh": "Blender 骨骼模型 · 待机、思考、轻松输出、高压输出、阅读和打盹。",
+    "en": "Blender rig with six animations including reading and typing."
+  },
+  "version": "1.0.0",
+  "renderer": "glb",
+  "model": {
+    "entry": "whale.glb",
+    "files": [
+      "whale.glb"
+    ],
+    "clips": {
+      "idle-calm": "Idle",
+      "thinking": "Think",
+      "working-calm": "Type",
+      "working-stressed": "Rush",
+      "executing": "Type",
+      "reading": "Read",
+      "sleeping": "Sleep",
+      "waiting": "Think"
+    },
+    "scale": 1,
+    "offset": 0
+  },
+  "overhang": 0.137,
+  "preview": "preview.png",
+  "author": "上善无形 / ZipZipPipe / caticat",
+  "license": "CC BY-NC-SA 4.0",
+  "speech": {
+    "zh": {
+      "hello": [
+        "我在这儿！",
+        "今天也来帮忙～",
+        "小鱼报到！"
+      ],
+      "petted": [
+        "轻轻摸一下～",
+        "再摸一下！",
+        "今天也陪着你。"
+      ],
+      "waiting": [
+        "轮到你啦！",
+        "等你点单～",
+        "帮我看一眼？"
+      ],
+      "celebrating": [
+        "叮！任务上桌啦！",
+        "好啦，趁热看！",
+        "这单完成啦！"
+      ],
+      "error": [
+        "哎呀，洒了一点。",
+        "这单没做好。",
+        "出了一点小状况。"
+      ],
+      "idle-full": [
+        "开饭啦！",
+        "小鱼吃饱啦。",
+        "还有甜点吗？"
+      ],
+      "reading": [
+        "让我翻翻菜单～",
+        "这页有小鱼！",
+        "找找新食谱。"
+      ],
+      "working-calm": [
+        "记下今天的菜单。",
+        "嗒嗒，记订单。",
+        "练习写小票～"
+      ],
+      "peek": [
+        "偷偷看一眼～",
+        "鱼尾藏好没？",
+        "需要续杯吗？"
+      ],
+      "stretch": [
+        "伸个懒腰～",
+        "甩甩小尾巴！",
+        "围裙理一理。"
+      ]
+    },
+    "en": {
+      "hello": [
+        "Here I am!",
+        "At your service!",
+        "Your little fish is here!"
+      ],
+      "petted": [
+        "A gentle pat!",
+        "One more pat!",
+        "Right here with you."
+      ],
+      "waiting": [
+        "Your turn!",
+        "Ready to order?",
+        "Could you take a look?"
+      ],
+      "celebrating": [
+        "Ding! Task served!",
+        "Fresh off the tray!",
+        "Order complete!"
+      ],
+      "error": [
+        "Oops, a little spill.",
+        "This order went wrong.",
+        "A tiny hiccup."
+      ],
+      "idle-full": [
+        "Time to eat!",
+        "Full tummy!",
+        "Room for dessert?"
+      ],
+      "reading": [
+        "Let me check the menu.",
+        "Fish on this page!",
+        "Looking for a recipe."
+      ],
+      "working-calm": [
+        "Writing the menu.",
+        "Tap tap, taking orders.",
+        "Practicing receipts."
+      ],
+      "peek": [
+        "Just a peek!",
+        "Is my tail showing?",
+        "Refill?"
+      ],
+      "stretch": [
+        "Big stretch!",
+        "Tail wiggle!",
+        "Straightening my apron."
+      ]
+    }
+  }
+}

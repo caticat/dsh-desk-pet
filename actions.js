@@ -36,7 +36,7 @@ export const standingRoles = {
   'ai-qwen': {label:'千问',name:'千问',address:'知己',enAddress:'Companion',prompt:'清爽文雅，用现代白话。翻译时贴合场景与语气，遇到歧义简述两种读法，不堆砌典故。'},
 }
 export const bundledNames={
-  deepseek:'Deepseek',whale:'Deepseek(*)','whale-hoodie':'Claude(Deepseek)',
+  deepseek:'Deepseek',whale:'Deepseek(*)','whale-hoodie':'Claude(Deepseek)','deepseek-3d':'DeepSeek · 3D',
 }
 // The optional Q packs paint props over one seated body. Local and store
 // imports share that geometry, independent of the legacy pose renderer.

@@ -1,7 +1,7 @@
 {
   "name": "dsh-desk-pet",
-  "version": "2.12.0",
-  "description": "Companion for DeepSeek Harness with individual chats, personas, animations and phrases. Includes four classic companions and supports optional skins.",
+  "version": "2.13.0",
+  "description": "Companion for DeepSeek Harness with individual chats, personas, animations and phrases. Includes five companions including a Blender GLB model and supports optional skins.",
   "type": "module",
   "author": "caticat",
   "license": "SEE LICENSE IN NOTICE.md",
@@ -24,6 +24,9 @@
     "pet-models.js",
     "photo-prompt.js",
     "skin-files.js",
+    "model-files.js",
+    "runtime/glb.mjs",
+    "runtime/THREE-LICENSE.txt",
     "skin-pack.js",
     "image-format.js",
     "community.js",
@@ -39,6 +42,7 @@
     "assets/skin-store.png",
     "assets/my-pet.zip",
     "assets/whale/*.png",
+    "assets/skins/deepseek-3d/whale.glb",
     "assets/skins/**/*.png",
     "assets/skins/**/*.json",
     "locale/*.json",
@@ -71,7 +75,7 @@
   "scripts": {
     "verify": "node scripts/check-bundle.mjs && node scripts/check-skins.mjs && node smoke.mjs && node scripts/test-store.mjs && node scripts/test-community.mjs && node scripts/inspect-skin.mjs assets/my-pet.zip",
     "inspect:skin": "node scripts/inspect-skin.mjs",
-    "build": "node scripts/build-client.mjs",
+    "build": "node scripts/build-client.mjs && node scripts/build-rigs.mjs",
     "check:source": "node scripts/build-client.mjs --check && node scripts/test-experience.mjs",
     "check": "node --check actions.js && node --check client.js && node --check index.js && node --check pet-models.js && node --check skin-files.js && node scripts/check-bundle.mjs",
     "test": "node smoke.mjs && node scripts/test-store.mjs && node scripts/test-community.mjs",
@@ -91,6 +95,7 @@
     "yauzl": "3.4.0"
   },
   "devDependencies": {
-    "esbuild": "0.25.12"
+    "esbuild": "0.25.12",
+    "three": "0.180.0"
   }
 }

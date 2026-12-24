@@ -1,3 +1,4 @@
+import {isRig,withPoster,rigPlan,validateRig} from './model-files.js'
 import { petCatalog, validateChoice, currentModel, selectPetModel } from './pet-models.js'
 import { randomUUID } from 'node:crypto'
 import { metadata, submissionRoute } from './community.js'
@@ -253,6 +254,7 @@ function normalizeSkinManifest(manifest, source, baseId) {
   if (!manifest || typeof manifest !== 'object') return null
   const id = isValidSkinId(manifest.id) ? manifest.id : baseId
   if (!isValidSkinId(id)) return null
+  try { manifest=withPoster(manifest) } catch { return null }
   const poses = normalizePoses(id, manifest.poses, source === 'bundled' ? manifest.version : manifest.revision)
   if (source !== 'code' && Object.keys(poses).length === 0) return null
   return {
@@ -263,10 +265,11 @@ function normalizeSkinManifest(manifest, source, baseId) {
     version: typeof manifest.version === 'string' ? manifest.version : '0.1.0',
     builtin: source === 'bundled',
     fromStore: manifest.installSource === 'store' || (id === 'sakiko' && manifest.version === '1.0.0' && !manifest.installSource),
-    revision: manifest.revision,
+    revision: source === 'bundled' ? manifest.version : manifest.revision,
     source,
     installed: true,
-    renderer: manifest.renderer === 'slime' ? 'slime' : 'layers',
+    renderer: isRig(manifest) ? manifest.renderer : manifest.renderer === 'slime' ? 'slime' : 'layers',
+    ...(isRig(manifest)?{model:manifest.model}:{}),
     motion: normalizeMotion(manifest.motion),
     speech: normalizeSpeech(manifest.speech),
     persona: publicPersona(manifest.persona),
@@ -456,6 +459,9 @@ async function listUserSkins() {
     if (!entry.isDirectory() || !isValidSkinId(entry.name)) continue
     const manifest = await readJsonFile(path.join(USER_SKINS_DIR, entry.name, 'manifest.json'))
     if (manifest?.id !== entry.name || CODE_SKINS.has(entry.name)) continue
+    if(isRig(manifest)){
+      try { manifest.poses=withPoster(manifest).poses } catch { continue }
+    }
     const normalized = normalizeSkinManifest(manifest, 'user', entry.name)
     if (!normalized) continue
     // Validate every installed layer once per file, including shared images.
@@ -480,6 +486,10 @@ async function listUserSkins() {
         else delete layers[layer]
       }
     }))
+    if(normalized.model)for(const file of normalized.model.files){
+      const stat=await fsp.lstat(path.join(root,file)).catch(()=>null)
+      if(!stat?.isFile() || stat.size>MAX_ASSET_BYTES){normalized.needsRepair=true; delete normalized.model; break}
+    }
     const previewOK = manifest.preview && await present(manifest.preview)
     if (required.some(key => !normalized.poses[key]) || (manifest.preview && !previewOK)) normalized.needsRepair = true
     if (!previewOK) {
@@ -604,14 +614,18 @@ async function installSkin(manifest, read, origin, revision, options={}) {
       }
       if (!rollback && !replace && !upgradeAllowed(old.version, manifest.version)) throw new Error('Refusing skin downgrade')
     }
+    manifest=withPoster(manifest)
     const saved = { ...manifest, installSource: origin, revision:revision || randomUUID() }
     await fsp.mkdir(USER_SKINS_DIR, { recursive: true })
     const tmp = await fsp.mkdtemp(path.join(USER_SKINS_DIR, '.tmp-'))
     try {
       let total = 0
+      const rigBytes=isRig(manifest)?new Map():null
       for (const file of files) {
         const bytes = await read(file)
-        validateArtwork(file, bytes, strips.get(file))
+        if(bytes.length>MAX_ASSET_BYTES)throw Error('Asset exceeds 4 MiB')
+        if(rigBytes)rigBytes.set(file,bytes)
+        if(!rigBytes || file===manifest.preview)validateArtwork(file, bytes, strips.get(file))
         total += bytes.length
         if (total > MAX_SKIN_BYTES) throw new Error('Skin exceeds 32 MiB')
         const dest = resolveInside(tmp, file)
@@ -620,6 +634,7 @@ async function installSkin(manifest, read, origin, revision, options={}) {
         await fsp.writeFile(dest, bytes, { flag: 'wx' })
         if (job) job.done++
       }
+      if(rigBytes)validateRig(manifest,file=>rigBytes.get(file))
       await fsp.writeFile(path.join(tmp, 'manifest.json'), JSON.stringify(saved, null, 2))
       job?.controller.signal.throwIfAborted()
       if (job) job.committing=true
@@ -860,6 +875,25 @@ export async function handleDeskPetRequest(req, res, ctx) {
     : ''
   const method = (req.method || 'GET').toUpperCase()
 
+  if(method==='GET' && ['runtime/glb.mjs','runtime/live2d.mjs','runtime/live2dcubismcore.min.js'].includes(rest)){
+    const file=path.join(PLUGIN_ROOT,rest)
+    if(!fs.existsSync(file))return sendJson(res,404,{error:'Optional runtime not installed'})
+    res.writeHead(200,{'Content-Type':'text/javascript','X-Content-Type-Options':'nosniff','Cache-Control':'no-cache'})
+    return fs.createReadStream(file).on('error',()=>res.destroy?.()).pipe(res)
+  }
+  if(method==='GET' && rest.startsWith('model/')){
+    const [,id,...segments]=rest.split('/')
+    if(!isValidSkinId(id))return sendJson(res,404,{error:'model'})
+    try{
+      const userDir=path.join(USER_SKINS_DIR,id)
+      const {manifest,read}=await diskSource(fs.existsSync(userDir)?userDir:path.join(BUNDLED_SKINS_DIR,id),id)
+      const file=segments.join('/')
+      if(!rigPlan(manifest).files.includes(file))throw Error('not listed')
+      const data=await read(file)
+      res.writeHead(200,{'Content-Type':'application/octet-stream','X-Content-Type-Options':'nosniff','Cache-Control':'no-store'})
+      return res.end(data)
+    }catch{return sendJson(res,404,{error:'model'})}
+  }
   if (method === 'GET' && /^catalog\/[a-z0-9_-]+\.png$/.test(rest)) {
     const id = rest.slice(8, -4)
     const cache = await readJsonFile(CACHE)

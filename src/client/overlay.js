@@ -1,3 +1,4 @@
+import {RigArt} from './rig-art.js'
 import { isAICompanion, isChibiCompanion } from '../../actions.js'
 import { countGesture, useCompanionTime } from './stats.js'
 import { motionStyle } from './state.js'
@@ -582,7 +583,7 @@ export function PetLayer() {
       for (const animation of node?.getAnimations?.() || []) animation.cancel()
       return
     }
-    if (flight || old === 'grabbed' || old === 'landing' || !old || old === visualPose || dragging || !node?.animate || prefersReducedMotion()) return
+    if (meta?.rig || flight || old === 'grabbed' || old === 'landing' || !old || old === visualPose || dragging || !node?.animate || prefersReducedMotion()) return
     if (companion) {
       // The seated layers share a clock. A second scale pulse makes tool changes jump.
       if (chibi || visualPose !== 'sleeping') return
@@ -648,7 +649,7 @@ export function PetLayer() {
     }
   }
   // Front-facing Q artwork has asymmetric eyes, lettering and fixed accessories.
-  var flipped = !chibi && skinKind === 'layers' && facingLeftRef.current
+  var flipped = !meta?.rig && !chibi && skinKind === 'layers' && facingLeftRef.current
 
   // A reloaded module owns the overlay; the instance being replaced stops
   // painting instead of fighting it over the position.
@@ -741,6 +742,7 @@ export function PetLayer() {
                   transition: 'none',
                 },
               },
+              meta?.rig ? h(RigArt,{key:skin,meta,pose:frame||pose,animated:animated && !inactive}) :
               h(WhaleArt, { reactionEffect:bundle?.effect,event:pose, pose: frame || pose, literal:!!frame, level: level, size: size, skin: skin })
             )
           : h(PetArt, { level: level, size: size, pose: frame || pose })

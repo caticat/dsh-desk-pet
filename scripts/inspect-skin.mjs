@@ -1,3 +1,4 @@
+import {isRig,validateRig,withPoster} from '../model-files.js'
 import { isDeepStrictEqual } from 'node:util'
 // Read-only preflight. Use the same ZIP, filename and layer rules as the Host.
 import fs from 'node:fs'
@@ -24,8 +25,11 @@ async function openPack(file) {
 }
 
 async function inspect(file) {
-  const { manifest, read } = await openPack(file)
+  const { manifest:raw, read } = await openPack(file)
+  const manifest=withPoster(raw)
+  if(isRig(raw))validateRig(raw,read)
   const { id, poses, motion } = manifest || {}
+  if(isRig(raw))console.log(id,raw.renderer,new Set(Object.values(raw.model.clips)).size,'distinct motion clips; unmapped states use idle')
   if (typeof id !== 'string' || !/^[a-z0-9][a-z0-9_-]{0,47}$/.test(id) ||
       /^(slime|con|prn|aux|nul|com\d|lpt\d)$/.test(id)) throw Error('Invalid or reserved skin id')
   const { files, strips } = skinPlan(manifest)
@@ -36,6 +40,7 @@ async function inspect(file) {
     const bytes = read(name)
     total += bytes.length
     if (total > MAX_SKIN_BYTES) throw Error('Skin exceeds 32 MiB')
+    if(isRig(raw) && name!==raw.preview)continue
     const frames = strips.get(name)
     validateArtwork(name, bytes, frames)
     if (/\.png$/i.test(name) && bytes.length >= 24) {

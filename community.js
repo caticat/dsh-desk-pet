@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process'
+import {isRig,validateRig} from './model-files.js'
 import { Readable } from 'node:stream'
 import { createHash } from 'node:crypto'
 import fs from 'node:fs/promises'
@@ -55,6 +56,7 @@ async function localPack(root, id) {
 // Publish only declared artwork and public metadata, never the original ZIP or local settings.
 export async function prepareSubmission(input, source) {
   const { manifest: raw, read } = source
+  requireValue(!isRig(raw),'localOnly')
   const { id, version, name, description } = input
   requireValue(typeof id === 'string' && /^[a-z0-9][a-z0-9_-]{0,47}$/.test(id) &&
     !Object.hasOwn(bundledNames,id) && !/^(drafts|slime|previews|catalog-previews|con|prn|aux|nul|com\d|lpt\d)$/.test(id), 'id')
@@ -211,14 +213,17 @@ export async function submissionRoute(req,res,root,send) {
       const {installSource, revision, ...clean} = manifest
       clean.speech = normalizeSpeech(input.speech)
       const entries = [['manifest.json',Buffer.from(JSON.stringify(clean,null,2))]]
+      const rigFiles=isRig(manifest)?new Map():null
       let size = 0
       for (const file of files) {
         const bytes = await read(file)
         size += bytes.length
         requireValue(size <= MAX_SKIN_BYTES, 'size')
-        validateArtwork(file,bytes,strips.get(file))
+        if(rigFiles)rigFiles.set(file,bytes)
+        if(!rigFiles || manifest.preview===file)validateArtwork(file,bytes,strips.get(file))
         entries.push([file,bytes])
       }
+      if(rigFiles)validateRig(manifest,file=>rigFiles.get(file))
       const bytes = Buffer.from(await zip(entries).arrayBuffer())
       res.writeHead(200,{'Content-Type':'application/zip','Cache-Control':'no-store'})
       return res.end(bytes)

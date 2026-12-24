@@ -5,7 +5,7 @@ import {readPng} from './png.mjs'
 import {bundledNames,byCompanionOrder} from '../actions.js'
 import { normalizeMotion,standingRoles,speechEvents,normalizeSpeech } from '../actions.js'
 const builtins=Object.keys(bundledNames).reverse().map(id=>({id,builtin:true}))
-assert.deepEqual(builtins.sort(byCompanionOrder).map(row=>row.id),['deepseek','whale','whale-hoodie'])
+assert.deepEqual(builtins.sort(byCompanionOrder).map(row=>row.id),['deepseek','whale','whale-hoodie','deepseek-3d'])
 const root=new URL('../assets/skins/',import.meta.url)
 assert.ok(!fs.readdirSync(root).some(id=>id.startsWith('ai-')))
 const drafts=new URL('../../dsh-desk-pet-skins/drafts/',import.meta.url)

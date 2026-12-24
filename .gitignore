@@ -9,3 +9,5 @@ dsh-image-gen/
 /docs/ai-references/
 /docs/ai-concepts-v2/
 /scripts/companion-parts/
+
+/runtime/live2d*

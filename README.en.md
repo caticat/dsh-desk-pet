@@ -1,4 +1,6 @@
-# Companion for DSH 2.12.0
+# Companion for DSH 2.13.0
+
+Select **DeepSeek · 3D** for six Blender animations. Other states reuse clips. Local GLB skin packages are supported. Reduced motion and unavailable WebGL use a still poster. The release does not bundle Live2D.
 
 High-pressure output adds a lightning bolt and sweat cue. Layered seated companions can animate individual accessories while keeping their position on the composer. See [artwork credits](NOTICE.md).
 

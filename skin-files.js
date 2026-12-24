@@ -1,3 +1,4 @@
+import {isRig,rigPlan} from './model-files.js'
 import { matchesArtwork } from './image-format.js'
 import { required, optionalPoses, normalizeMotion, spriteLayers } from './actions.js'
 
@@ -40,6 +41,7 @@ export function validateArtwork(file, bytes, frames) {
 }
 
 export function skinPlan(manifest) {
+  if(isRig(manifest))return {files:new Set([manifest.preview,...rigPlan(manifest).files]),strips:new Map()}
   const files = artworkList(manifest, new Set(spriteLayers.map(([key]) => key)))
   const strips = new Map()
   const clips = normalizeMotion(manifest.motion).strips || {}

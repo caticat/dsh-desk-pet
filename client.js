@@ -341,7 +341,8 @@ var deskPet = (() => {
   var bundledNames = {
     deepseek: "Deepseek",
     whale: "Deepseek(*)",
-    "whale-hoodie": "Claude(Deepseek)"
+    "whale-hoodie": "Claude(Deepseek)",
+    "deepseek-3d": "DeepSeek · 3D"
   };
   function isChibiCompanion(meta) {
     const base = meta?.poses?.["idle-calm"]?.body;
@@ -776,9 +777,10 @@ var deskPet = (() => {
       id,
       kind: "layers",
       builtin: true,
-      overhang: 0.18,
+      overhang: id === "deepseek-3d" ? 0.137 : 0.18,
       name: { zh: label2, en: label2 },
       description: {
+        "deepseek-3d": { zh: "Blender 骨骼模型 · 六种动作。", en: "Blender model with six animations." },
         deepseek: { zh: "无花版 · 蓝发与白色发带，19 种姿态。", en: "Blue hair and white headband · 19 poses." },
         whale: { zh: "女仆装与向日葵发饰，19 种姿态。", en: "Maid outfit and sunflower · 19 poses." },
         "whale-hoodie": { zh: "米白卫衣与 Claude 工牌，19 种姿态。", en: "Cream hoodie and Claude badge · 19 poses." }
@@ -881,6 +883,7 @@ var deskPet = (() => {
     if (id !== entry.id) return null;
     return {
       id,
+      rig: ["glb", "live2d"].includes(entry.renderer) && entry.model ? { ...entry.model, type: entry.renderer } : null,
       kind: entry.renderer === "slime" || entry.kind === "slime" ? "slime" : "layers",
       // Older Hosts returned builtin=false for bundled skins. Only user copies are removable.
       fromStore: !!entry.fromStore,
@@ -1059,6 +1062,7 @@ var deskPet = (() => {
           throw new Error("Invalid manifest.json");
         }
         var paths = /* @__PURE__ */ new Set(["manifest.json", data.preview]);
+        if (["glb", "live2d"].includes(data.renderer)) for (const f of data.model.files) paths.add(f);
         Object.values(data.poses || {}).forEach(function(pose) {
           if (typeof pose === "string") paths.add(pose);
           else Object.values(pose || {}).forEach(function(file) {
@@ -1068,7 +1072,7 @@ var deskPet = (() => {
         body = new FormData();
         files.forEach(function(file) {
           var rel = file.webkitRelativePath.split("/").slice(1).join("/");
-          if (!paths.has(rel) || rel !== "manifest.json" && !/\.(png|webp|gif)$/i.test(rel)) return;
+          if (!paths.has(rel) || rel !== "manifest.json" && !/\.(png|webp|gif|glb|moc3|json)$/i.test(rel)) return;
           limit -= file.size;
           if (limit < 0) throw new Error("Skin exceeds 32 MiB");
           body.append(rel, file);
@@ -3300,6 +3304,119 @@ var deskPet = (() => {
     activeProbe = null;
     for (const entry of probes) entry.bind();
     publishNone();
+  }
+
+  // src/client/rig-art.js
+  function mountRig(canvas, meta, current, base = routeBase()) {
+    const rig = meta.rig;
+    const abort = new AbortController();
+    const { signal } = abort;
+    let player, raf, last = 0, disposed = false, started = false;
+    let nextFrame = 0, lastClip;
+    function show(live) {
+      canvas.style.opacity = live ? "1" : "0";
+      if (canvas.previousElementSibling) canvas.previousElementSibling.style.visibility = live ? "hidden" : "visible";
+    }
+    const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)");
+    function dispose() {
+      if (disposed) return;
+      disposed = true;
+      abort.abort();
+      cancelAnimationFrame(raf);
+      document.removeEventListener("visibilitychange", schedule);
+      reduced?.removeEventListener?.("change", schedule);
+      canvas.removeEventListener("webglcontextlost", failed);
+      show(false);
+      player?.dispose();
+    }
+    function failed() {
+      canvas.dataset.state = "poster";
+      dispose();
+    }
+    function schedule() {
+      cancelAnimationFrame(raf);
+      last = 0;
+      nextFrame = 0;
+      if (disposed || document.hidden || reduced?.matches || !current.current.animated) {
+        show(false);
+        return;
+      }
+      if (!started) {
+        started = true;
+        init().catch(() => {
+          if (!disposed) failed();
+        });
+      }
+      if (!player) return;
+      raf = requestAnimationFrame(tick);
+    }
+    function tick(now2) {
+      if (disposed) return;
+      const pose = current.current.pose;
+      const clip = rig.clips[pose] || rig.clips["idle-calm"];
+      const changed = clip !== lastClip;
+      if (changed || now2 >= nextFrame - 1) {
+        try {
+          const blending = player.frame(clip, last ? Math.min(0.1, (now2 - last) / 1e3) : 0);
+          const fps = blending === true ? 60 : pose.startsWith("idle-") || pose === "sleeping" ? 15 : 30;
+          const interval = 1e3 / fps;
+          nextFrame = (changed || now2 - nextFrame >= interval ? now2 : nextFrame) + interval;
+          lastClip = clip;
+          last = now2;
+          canvas.dataset.state = "ready";
+          show(true);
+        } catch {
+          failed();
+          return;
+        }
+      }
+      raf = requestAnimationFrame(tick);
+    }
+    async function init() {
+      if (!["live2d", "glb"].includes(rig.type)) throw Error("Unknown renderer");
+      const root = new URL(base + "/", location.origin);
+      if (root.origin !== location.origin) throw Error("Unexpected mount");
+      const runtime = await import(new URL("runtime/" + rig.type + ".mjs", root).href);
+      const files = /* @__PURE__ */ new Map();
+      for (const file of rig.files) {
+        const url = new URL("model/" + meta.id + "/" + file, root);
+        url.searchParams.set("v", meta.revision);
+        const response = await fetch(url, { signal, redirect: "error", mode: "same-origin" });
+        if (!response.ok) throw Error("Model unavailable");
+        files.set(file, await response.arrayBuffer());
+      }
+      if (disposed) return;
+      player = await runtime.create(canvas, rig, files);
+      if (disposed) {
+        player.dispose();
+        return;
+      }
+      schedule();
+    }
+    show(false);
+    canvas.dataset.state = "loading";
+    canvas.addEventListener("webglcontextlost", failed);
+    document.addEventListener("visibilitychange", schedule);
+    reduced?.addEventListener?.("change", schedule);
+    schedule();
+    return { schedule, dispose };
+  }
+  function RigArt({ meta, pose, animated }) {
+    const ref = React.useRef(null), owner = React.useRef(null), current = React.useRef();
+    current.current = { pose, animated };
+    React.useEffect(() => {
+      const instance = mountRig(ref.current, meta, current);
+      owner.current = instance;
+      return instance.dispose;
+    }, [meta.id, meta.revision]);
+    React.useEffect(() => owner.current?.schedule(), [animated]);
+    const style = { position: "absolute", inset: 0, width: "100%", height: "100%", pointerEvents: "none" };
+    return h(
+      "div",
+      { style: { position: "relative", width: "100%", height: "100%" }, "data-rig": meta.rig.type },
+      h("img", { src: meta.thumbUrl, alt: "", draggable: false, style }),
+      h("canvas", { ref, width: 512, height: 512, style: { ...style, opacity: 0 }, "aria-hidden": true })
+    );
   }
 
   // src/client/sequence.js
@@ -6240,7 +6357,7 @@ var deskPet = (() => {
         for (const animation2 of node?.getAnimations?.() || []) animation2.cancel();
         return;
       }
-      if (flight || old === "grabbed" || old === "landing" || !old || old === visualPose || dragging || !node?.animate || prefersReducedMotion()) return;
+      if (meta?.rig || flight || old === "grabbed" || old === "landing" || !old || old === visualPose || dragging || !node?.animate || prefersReducedMotion()) return;
       if (companion) {
         if (chibi || visualPose !== "sleeping") return;
         const settle = node.animate([
@@ -6297,7 +6414,7 @@ var deskPet = (() => {
         }
       }
     }
-    var flipped = !chibi && skinKind === "layers" && facingLeftRef.current;
+    var flipped = !meta?.rig && !chibi && skinKind === "layers" && facingLeftRef.current;
     if (superseded()) return null;
     return h(
       "div",
@@ -6383,7 +6500,7 @@ var deskPet = (() => {
                 transition: "none"
               }
             },
-            h(WhaleArt, { reactionEffect: bundle?.effect, event: pose, pose: frame || pose, literal: !!frame, level, size, skin })
+            meta?.rig ? h(RigArt, { key: skin, meta, pose: frame || pose, animated: animated && !inactive }) : h(WhaleArt, { reactionEffect: bundle?.effect, event: pose, pose: frame || pose, literal: !!frame, level, size, skin })
           ) : h(PetArt, { level, size, pose: frame || pose })
         ),
         boundedHit && h("div", {
@@ -8019,6 +8136,11 @@ var deskPet = (() => {
       const literal = playing?.key || localPose(settings, skin, key3);
       const level = actions[key3].level || "calm";
       const visualPose = isAICompanion(skin) && literal ? literal : key3;
+      if (skin.rig && size === 128) return h(
+        "div",
+        { key: skin.id, style: { position: "relative", width: size, height: size } },
+        h(RigArt, { meta: skin, pose: literal || key3, animated: animated && !paused })
+      );
       return h(
         "div",
         {

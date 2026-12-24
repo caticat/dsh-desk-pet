@@ -3,6 +3,7 @@
 // serve and fails if a pose is missing a body layer, which is the one layer the
 // renderer cannot fall back from.
 import { poseKeys as requiredPoses, normalizeReactions } from '../actions.js'
+import {isRig,validateRig} from '../model-files.js'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -35,6 +36,12 @@ for (const id of dirs) {
   if (!manifest) {
     console.error(id.padEnd(18), 'MISSING manifest.json')
     failures++
+    continue
+  }
+  if(isRig(manifest)){
+    if(manifest.id!==id)throw Error('Model ID mismatch: '+id)
+    validateRig(manifest,file=>fs.readFileSync(path.join(skinsRoot,id,file)))
+    console.log(id,manifest.renderer,new Set(Object.values(manifest.model.clips)).size,'clips')
     continue
   }
   const poses = manifest.poses || {}

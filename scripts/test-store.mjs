@@ -265,6 +265,9 @@ try {
   assert.equal(await assemble('ordinary'),undefined)
   assert.match((await assemble('whale-chat')).text,/Original preset/)
   const initial = await call('')
+  const blenderSkin=initial.skins.find(s=>s.id==='deepseek-3d')
+  assert.ok(blenderSkin?.builtin && blenderSkin.renderer==='glb')
+  assert.equal(new Set(Object.values(blenderSkin.model.clips)).size,6)
   assert.ok(!initial.skins.some(s=>s.id.startsWith('ai-')))
   assert.deepEqual(initial.skins.slice(0,3).map(s=>s.name.zh),['Deepseek','Deepseek(*)','Claude(Deepseek)'])
   for (const id of ['deepseek','whale', 'whale-hoodie']) {
