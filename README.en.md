@@ -1,6 +1,6 @@
-# Companion for DSH 2.15.1
+# Companion for DSH 2.16.0
 
-Select **DeepSeek · Live2D** for six poses with corrected edge transparency. The release includes the model and six 10 fps recorded animations. Installations with a licensed local renderer and Cubism Core use real-time playback. Neither SDK nor Core ships in the package. Previously imported characters retain their settings.
+The redesigned 3D model and real-time Live2D target 30 fps at rest and 60 fps during activity. Select **DeepSeek · Live2D** for six poses with corrected edge transparency. The release includes the model and six 30 fps recorded animations. Installations with a licensed local renderer and Cubism Core use real-time playback. Neither SDK nor Core ships in the package. Previously imported characters retain their settings.
 
 DSH 0.4.0-rc.1 moved a workspace's directory into its default environment. The companion reads it through the registry, so both the 0.3 and 0.4 lines install; the requirement is now `^0.3.0-rc.2 || ^0.4.0-rc.1`. Existing chats, personas and titles are unchanged.
 

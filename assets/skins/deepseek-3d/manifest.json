@@ -8,7 +8,7 @@
     "zh": "Blender 骨骼模型 · 待机、思考、轻松输出、高压输出、阅读和打盹。",
     "en": "Blender rig with six animations including reading and typing."
   },
-  "version": "1.0.0",
+  "version": "1.5.0",
   "renderer": "glb",
   "model": {
     "entry": "whale.glb",

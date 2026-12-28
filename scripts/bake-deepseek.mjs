@@ -17,6 +17,21 @@ const rig=(await (await fetch('manifest.json')).json()).model
 const files=new Map(await Promise.all(rig.files.map(async f=>[f,await(await fetch(f)).arrayBuffer()])))
 window.c=document.querySelector('canvas')
 window.p=await create(c,{...rig,scale:1,offset:0},files)
+// Drive the exported linear curves at exact timestamps, independent of
+// frame readback time, asynchronous motion loads and transition fades.
+const proto=window.Live2DCubismCore.Model.prototype
+const update=proto.update
+proto.update=function(...args){
+ if(window.sample){
+   const {ids,values}=this.parameters
+   for(const [id,v] of Object.entries(window.sample)){
+     const i=ids.indexOf(id)
+     if(i<0)throw Error('Missing parameter '+id)
+     values[i]=v
+   }
+ }
+ return update.apply(this,args)
+}
 p.frame('Idle:0',.05)
 })
 await page.waitForTimeout(400)
@@ -24,18 +39,22 @@ await page.evaluate(()=>p.frame('Idle:0',.08))
 for(const name of ['Idle','Type','Read','Sleep','Rush','Think']){
  const [url,poster]=await page.evaluate(async name=>{
  const sheet=document.createElement('canvas'),ctx=sheet.getContext('2d')
- sheet.width=1920;sheet.height=1152
- const play=()=>p.frame(name+':0',.1)
- play()
- await new Promise(r=>setTimeout(r,80))
+ sheet.width=2880;sheet.height=2304
+ const {Curves,Meta}=await (await fetch('motions/'+name+'.motion3.json')).json()
+ if(Meta.Fps!==60||Meta.Duration!==6)throw Error('Unexpected motion timing')
  let poster
- for(let i=-6;i<60;i++){
-  play()
+ for(let i=0;i<180;i++){
+  window.sample=Object.fromEntries(Curves.map(({Id,Segments:s})=>{
+   const v=s.length===5?s[1]:s[6*i+1]
+   if(!Number.isFinite(v))throw Error(Id)
+   return [Id,Id==='ParamBlink'?+(v>=.5):v]
+  }))
+  p.frame(name+':0',1/30)
   if(i===0)poster=c.toDataURL()
-  if(i>=0)ctx.drawImage(c,i%10*192,Math.floor(i/10)*192,192,192)
+  ctx.drawImage(c,i%15*192,Math.floor(i/15)*192,192,192)
   if(i%5===0)await new Promise(r=>setTimeout(r,1))
  }
- return [sheet.toDataURL('image/webp',.88),poster]
+ return [sheet.toDataURL('image/webp',.84),poster]
  },name)
  fs.writeFileSync(dir+name+'.webp',Buffer.from(url.split(',')[1],'base64'))
  if(name==='Idle')fs.writeFileSync(dir+'preview.png',Buffer.from(poster.split(',')[1],'base64'))

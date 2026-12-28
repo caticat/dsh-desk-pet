@@ -1,7 +1,7 @@
 """DeepSeek chibi study. Model space is registered to the original 256px seat."""
 import bpy as b, os
 from mathutils import Vector
-from math import pi,cos,sin,sqrt
+from math import pi,cos,sin,sqrt,exp
 b.ops.wm.read_factory_settings(use_empty=True)
 out=os.path.abspath('.preview/models/whale-3d')
 os.makedirs(out,exist_ok=True)
@@ -13,12 +13,46 @@ def bone(name,parent,x,y,d):
 S=bone('Seat',None,112,240,0)
 B=bone('Body',S,112,207,0)
 H=bone('Head',B,112,140,0)
-ink='152058';hair='4057aa';sky='82caff';white='fffaff';skin='ffe4d5';gold='ffcc69'
+ink='152058';hair='4057aa';sky='82caff';white='fffaff';skin='ffe4d5';gold='ddb67c'
 def rgb(col):
     return [int(col[i:i+2],16)/255 for i in (0,2,4)]
-def piece(k,c,rows):
+def porcelain(k,x,y,d,col):
+    r,g,b,_=col
+    # Rounded crown, compact fins and a cool blue gradient on the lower curls.
+    if k in ('Head','Bow','Curl'):
+        if y<118:y-=19*min(1,(118-y)/53)
+        x=112+(x-112)*.96
+        if abs(x-112)>68:x=112+(1 if x>112 else -1)*(68+(abs(x-112)-68)*.67)
+    if k.startswith(('Hair','Tip')):x=112+(x-112)*.93
+    if k in ('Body','ArmL','ArmR'):
+        contact=.27*exp(-((y-167)/9)**2)
+        r*=1-contact
+        g*=1-contact
+        b*=1-contact*.83
+    if k=='Tail':
+        x=157+(x-157)*.78
+        y=226+(y-226)*.6
+    if k.startswith(('Eye','Lid','Stress')):
+        y=135+(y-134)*.79
+    elif b>r+.085 and not (k=='Head' and r>.61):
+        if k.startswith(('Hair','Tip','Tail')):
+            t=min(1,max(0,(y-154)/64))
+            r,g,b=r*.39,g*(.32+.37*t),b*(.36+.37*t)
+        elif k in ('Head','Curl'):
+            crown=exp(-((y-78)/23)**2)
+            occlusion=min(1,max(.58,.58+d*.007))
+            gloss=exp(-((y-84-.008*(x-112)**2)/8)**2)
+            r,g,b=[v*occlusion*(1+.16*crown+.11*gloss) for v in (r*.50,g*.50,b*.54)]
+        elif k not in ('Pillow','Book','Laptop','Burst','Bow'):
+            r,g,b=r*.54,g*.57,b*.64
+    elif min(r,g,b)>.77 and k not in ('Pillow','Laptop'):
+        g*=.955
+        b*=.91
+    return pt(x,y,d),(r,g,b,1)
+
+def piece(k,c,rows,cap=True):
     st=len(V);n=len(rows[0])
-    if c in ('e0f5ff','fffcec','8dd2fd','fff3ac','efb75f','eff6ff','879bd0','dda761','6179bc','ffebdc ffe4d1 ffb19d','ffe9d9 ffc5ad','cf7966','df886d','f6f8ff c0ceea','7fa0ed','809fe8','8cb5ff','8eaff3','f79294','9c322e','c1cdfd','68dfff','80caff','ffcc69','ffc0b8','496cc2 91d9ff','304892 5b89dd 95e3ff','fffaff','ffe4d5 ffb5a3','94d8ff','fff6b2') or k.startswith('Eye'):
+    if c in ('f6f8ff e4d4ca','996356','916252','ffe2bb','a75f52','c9ada1','eacfb6','428bc1','75bfdf','f6ece0','779bea','88c9ff','5676ba','ffe1ad','e0f5ff','fffcec','8dd2fd','fff3ac','efb75f','eff6ff','879bd0','dda761','6179bc','ffebdc ffe4d1 ffc6af','ffe9d9 ffc5ad','cf7966','df886d','f6f8ff c0ceea','91b6fb','99bbff','8cb5ff','8eaff3','f79294','9c322e','c1cdfd','68dfff','80caff','ffcc69','ffc0b8','496cc2 91d9ff','304892 5b89dd 95e3ff','fffaff','ffe4d5 ffb5a3','94d8ff','fff6b2') or k.startswith('Eye'):
         fine.update(range(st,st+n*len(rows)))
     colors=[rgb(x) for x in c.split()]
     for i,row in enumerate(rows):
@@ -26,13 +60,14 @@ def piece(k,c,rows):
         a=int(u);f=u-a
         col=tuple((1-f)*x+f*y for x,y in zip(colors[a],colors[min(a+1,len(colors)-1)]))+(1,)
         for p in row:
-            V.append(pt(*p));C.append(col)
+            vertex,tint=porcelain(k,*p,col)
+            V.append(vertex);C.append(tint)
     W.setdefault(k,[]).extend(range(st,len(V)))
     for i in range(len(rows)-1):
         for j in range(n):
             a=st+i*n+j;d=st+i*n+(j+1)%n
             F.append((a,d,d+n,a+n))
-    F.extend([tuple(range(st+n-1,st-1,-1)),tuple(range(len(V)-n,len(V)))])
+    if cap: F.extend([tuple(range(st+n-1,st-1,-1)),tuple(range(len(V)-n,len(V)))])
 def orb(k,c,x,y,d,w,h,z=1,r=0,n=12,l=8):
     rows=[]
     for i in range(l+1):
@@ -59,6 +94,33 @@ def lock(k,c,P,z=.7,n=10,m=3):
         w=max(.06,w)
         rows.append([(x+w*dy/h*cos(t),y-w*dx/h*cos(t),d+w*z*sin(t)) for t in [2*pi*j/n for j in range(n)]])
     piece(k,c,rows)
+def sculpt(k,c,P,z=.76,n=24,m=5):
+    # A rounded ridge rolls across the lock as the section twists toward the tip.
+    path=list(curve(P,m))
+    side=1 if P[1][0]>112 else -1
+    rings=[];tones=[]
+    for i,(x,y,d,w) in enumerate(path):
+        u=i/(len(path)-1)
+        a=path[max(0,i-1)];b=path[min(i+1,len(path)-1)]
+        dx=b[0]-a[0];dy=b[1]-a[1]
+        length=max(.001,sqrt(dx*dx+dy*dy))
+        ring=[]
+        w=max(.06,w)
+        for j in range(n):
+            t=2*pi*j/n
+            v=cos(t);front=max(0,sin(t))
+            ridge=side*v+.28*cos(pi*u)
+            groove=exp(-((ridge-.44)/.17)**2)+.55*exp(-((ridge+.53)/.16)**2)
+            fade=front*sin(pi*u)**.65
+            depth=w*z*(sin(t)+fade*(.1-.135*groove+.08*ridge))
+            ring.append((x+w*v*dy/length,y-w*v*dx/length,d+depth))
+            tones.append(.82+.18*front+fade*(.105-.18*groove))
+        rings.append(ring)
+    start=len(V)
+    piece(k,c,rings)
+    for i,tone in enumerate(tones,start):
+        C[i]=tuple(min(1,v*tone) for v in C[i][:3])+(1,)
+
 def line(k,c,P,w=.7):
     lock(k,c,[(*p,w) for p in P],1,6,3)
 def star(k,x,y,d,w,c=white):
@@ -78,20 +140,22 @@ def loft(k,c,P,side=1,n=16,flute=0):
 # Fluke sits in front of the tips, with a curved, continuous fork.
 T=bone('Tail',S,157,225,-14)
 lock(T,'202e78 334da8 5473ca',[(138,220,-33,8),(165,226,-17,11),(190,224,4,10),(207,214,15,8),(215,202,22,6)],1,16,5)
-loft(T,'536ac4 4b62bc 344f9c',[(175,82,82.3,22,.2),(180,82,93,22,4),(187,82,101,23,6),(196,86,108,23,7),(203,98,108,23,5),(209,101,106,22,3)],1)
-loft(T,'5473ca 4860b3 334a9b',[(181,131,133,21,1),(185,118,133,21,4),(191,107,132,21,6),(199,102,125,21,7),(205,102,115,21,5),(207,104,107,21,2)])
-orb(H,'3e509b 253779 26366c',112,129,-10,66,60,51,n=32,l=18)
+loft(T,'7495e7 5875d2 405cb6 344c9e',[(174,80,81,22,.4),(177,79,89,22,3),(185,80,100,23,6),(195,85,108,23,7),(203,95,109,23,6),(209,102,106,22,3)],1)
+loft(T,'7795e5 5a78d3 4762bd 304995',[(180,129,130,21,.4),(182,121,132,21,3),(188,111,131,22,5),(197,104,126,22,7),(203,102,118,22,6),(207,103,111,22,4),(209,105,107,22,1)])
+lock(T,'8cb5ff',[(195,182,28,.1),(199,184,29,1.1),(204,188,30,.1)])
+lock(T,'8cb5ff',[(228,190,29,.1),(233,187,28,1),(238,185,27,.1)])
+orb(H,'3e509b 253779 26366c',112,129,-10,65,60,51,n=32,l=18)
 for s,j in [(-1,'L'),(1,'R')]:
     X=flank(s)
     K=bone('Hair'+j,H,X(50),146,-14)
     U=bone('Tip'+j,K,X(61),179,2)
     def strand(c,P,z=.76,k=K):
-        lock(k,c,[(X(x),y,d,w) for x,y,d,w in P],z,12,5)
+        sculpt(k,c,[(X(x),y,d,w) for x,y,d,w in P],z,22 if max(p[3] for p in P)>4 else 10,5)
     # Hair mass, trailing ribbon, and graduated blue ends
     loft(K,'243375 2c428b 425db1 698bee 8dbffd 496fc6',[
         (122,29,56,-22,10),(150,21,65,-20,19),(172,26,72,-19,21),
         (186,32,75,-16,20),(203,37,77,-11,16),(218,48,73,-6,10),(225,55,65,-4,5),(226,59,60,-3,.6)],s,24,.09)
-    strand('25397e 4566c0 6fa9f2 89c9ff 526bc1',[(60,139,-21,4),(67,160,-15,7),(81,172,-10,5.6),(89,185,-5,4.4),(88,196,-1,3.4),(83,202,2,2.5),(77,200,3,.1)],.95)
+    strand('25397e 4566c0 6fa9f2 89c9ff 526bc1',[(60,139,-21,4),(68,159,-15,6),(82,173,-10,5),(89,185,-5,3.7),(88,196,-1,2.8),(83,202,2,1.9),(77,200,3,.1)],.95)
     # main sweep and the swept-back ends
     loft(U,'30448d 405bb2 577bd6 80b5fe 7facee 587ecb',[
         (153,45,68,-6,6),(170,47,72,-5,12),(183,50,76,-3,14),(193,49,78,1,12),
@@ -104,145 +168,252 @@ for s,j in [(-1,'L'),(1,'R')]:
     strand('496cc2 91d9ff',[(67,166,6,.1),(68,179,10,2.5),(74,189,12,1.6),(74,194,12,.1)])
     strand('496cc2 91d9ff',[(61,184,20,.1),(59,190,22,1.8),(58,194,23,.1)])
     strand('496cc2 91d9ff',[(70,192,13,.1),(68,201,15,2.1),(70,209,16,1.4),(75,214,16,.1)],.8,U)
+    # Split the long curls into a dark underside and a swept, pale leading edge.
+    strand('385596 6287df 85cafa 538ad6',[(36,152,10,.1),(34,166,13,4),(31,180,15,4.6),(35,190,17,3),(43,192,18,.1)],.72)
+    strand('4562b4 6392ed 94d8ff 6397ed',[(70,175,10,.2),(78,185,12,4),(78,198,14,5),(74,207,14,3),(79,214,15,.12)],.7,U)
+    strand('88c9ff',[(36,168,18,.1),(33,177,20,1.1),(34,183,20,.1)])
+    strand('88c9ff',[(47,162,21,.1),(46,169,23,1.3),(42,177,23,.1)])
+    strand('88c9ff',[(54,184,24,.1),(52,190,24,.8),(52,193,24,.1)])
+    # Narrow negative spaces between the curled ends keep the silhouette legible.
+    strand('304384 4168ae 79bdf4 81c6f9',[(61,151,7,1),(64,163,12,6),(70,173,15,7),(74,185,18,5),(72,195,18,3),(67,200,17,.1)],.92)
+    strand('3b5697 527ad4 87d8ff 73bffc',[(53,180,15,.4),(51,193,17,5),(57,207,17,6),(57,217,18,3.3),(51,222,17,.1)],.9,U)
     # swept ear fins with a lighter underside
-    strand('2c3880 4256ac 314685',[(50,117,0,9),(67,128,6,15),(88,138,8,9),(103,136-s*4,9,.4)],.86,H)
-    strand('aab5ff dfe4ff',[(61,140,13,4),(74,147,16,5),(84,147,15,4),(99,138-s*4,12,.1)],.7,H)
+    strand('2c3880 4256ac 314685',[(50,117,0,9),(67,126,6,14),(86,135,8,8),(103,136-s*4,9,.4)],.86,H)
+    strand('e1daed fff6e6',[(61,137,13,3),(74,143,16,4),(84,145,15,3),(102,136-s*4,12,.1)],.7,H)
 # bonnet scallops
 for i in range(-6,7):
     t=i*.21
-    x=117+68*sin(t);y=123-60*cos(t)
-    orb(H,'fffaff fffaff c3ccff',x,y,4,11,10+(i%2),12,t)
-    orb(H,'c1cdfd',x-4,y+1,14,1.2,3,1,t)
-orb(H,'516cbc 4056a6 293776',112,120,4,62,53,48,n=32,l=18)
+    x=112+62*sin(t);y=122-61*cos(t)
+    orb(H,'f1f1ff ffffff e5eaff acc1fd',x,y,4,10.2,11+(i%2),12,t,n=20,l=12)
+    orb(H,'c9ada1',x,y+1,16,1.2,1.5,.7,t)
+    # Scallop stitching stays inset from the outer pleat.
+    line(H,'eacfb6',[(x+8*sin(u+t),y-8*cos(u+t),15) for u in (-1.1,-.55,0,.55,1.1)],.46)
+line(H,'273878',[(114+65*sin(i*.1),124-57*cos(i*.1),26) for i in range(-12,13)],1.15)
+orb(H,'516cbc 4056a6 293776',112,120,4,64,56,48,n=32,l=18)
 rows=[]
-for i in range(23):
-    a=(i/22-.5)*3.12
-    u=cos(a)**.69
-    rows.append([(112+47*u*cos(t),131+39*sin(a),30+33*u*sin(t)) for t in [pi*j/20 for j in range(40)]])
-piece(H,'ffccbc ffe6d6 ffe8de',rows)
+for i in range(53):
+    a=(i/52-.5)*3.12
+    u=cos(a)**.72
+    rows.append([(112+50*u*cos(t),128.4+39*sin(a),30+33*u*sin(t)) for t in [pi*j/48 for j in range(96)]])
+# Diffuse blush and contact shadows are part of the skin surface.
+start=len(V)
+piece(H,'efae99 ffe1ca ffe9d4 ffd7be',rows)
+for i in range(start,len(V)):
+    x,y,d=rows[(i-start)//96][(i-start)%96]
+    side=abs(x-112)
+    blush=exp(-((side-29)/9)**2-((y-145)/6)**2)
+    shade=.22*exp(-((side-41)/8)**2)+.21*exp(-((y-113)/10)**2)
+    shade+=.13*exp(-((y-124)/5)**2-((side-24)/17)**2)
+    shade+=.07*exp(-((y-125)/7)**2-(side/12)**2)
+    C[i]=(1-.46*shade,.865-.78*shade-.148*blush,.772-.59*shade-.099*blush,1)
+
+def iris(joint,X):
+    # One convex lens with a limbal ring, soft caustic and a dark pupil.
+    rows=[]
+    for i in range(33):
+        v=(i/32-.5)*3.13
+        rows.append([(X(23.1+10.15*cos(v)*cos(a)),134.6+13.1*sin(v),63+3.4*cos(v)*sin(a)) for a in [pi*j/28 for j in range(56)]])
+    start=len(V)
+    piece(joint,'fffaff',rows)
+    for i in range(start,len(V)):
+        x,y,d=rows[(i-start)//56][(i-start)%56]
+        u=(abs(x-112)-23.1)/10.15
+        v=(y-134.6)/13.1
+        rim=min(1,max(0,(1-u*u-v*v)*8))
+        pupil=min(1,max(0,(1-(u/.52)**2-((v+.12)/.59)**2)*3))
+        bloom=exp(-((v-.63)/.32)**2-(u/.53)**2)
+        t=(v+1)*.5
+        light=rim*(1-.59*pupil)
+        C[i]=(.065+light*(.16*t+.38*bloom),.085+light*(.33*t+.42*bloom),.19+light*(.57*t+.26*bloom),1)
 for s,j in [(-1,'L'),(1,'R')]:
     X=flank(s)
     E=bone('Eye'+j,H,X(24),136,61)
     D=bone('Stress'+j,H,X(24),136,65)
     lock(D,'25163c',[(X(34),129,65,.5),(X(26),133,65,2.15),(X(18),137,65,2.2),(X(26),140,65,2.1),(X(34),144,65,.6)])
     L=bone('Lid'+j,H,X(24),136,63)
-    orb(H,'ffc0b8',X(31),152,57,8,4,1.8)
-    for u in (28,31,34):line(H,'f79294',[(X(u-1),153,59),(X(u),151,59)],.45)
-    orb(E,'fffaff',X(24),135,58,13,14,4)
-    orb(E,'111039 1b2262 4575ed 83dfff',X(23.5),135,62,9.5,13,2.7,n=18,l=12)
-    orb(E,'101542 223971',X(23),133,65,5,8,1)
-    orb(E,'68dfff',X(23),144,65,5,2.7)
-    orb(E,white,X(26),129,66,3.15,3.5)
-    orb(E,white,X(19),137,66,1.55,1.6)
-    star(E,X(27),141,66,2)
-    lock(E,'171132',[(X(x),y,65,w) for x,y,w in [(11,134,.1),(15,126,1.5),(23,121,2),(32,123,2.3),(37,131,2),(37,141,.1)]])
-    lock(E,'171132',[(X(33),126,64,1),(X(37),125,64,1.6),(X(41),122,63,.1)])
+    orb(E,'a35e5e e7bcae ffdcca',X(23.7),134.2,60,11.85,12.7,4,n=28,l=20)
+    iris(E,X)
+    # Reflections share a light direction across both eyes.
+    orb(E,white,X(23.6)-3.3,130.1,67.2,1.12,1.45,.4,-.22,n=18)
+    orb(E,'cdf0ff',X(23.6)+1,128.2,67,.59,.72,.35)
+    orb(E,'bbdfff',X(23.6)+5.8,138,66.6,.53,.75,.35)
+    lock(E,'241628',[(X(x),y,67,w) for x,y,w in [(10,132,.1),(14,125.3,1.35),(22,122.8,2.35),(30,123.5,2.65),(36,127.6,1.9),(37,135,.12)]],.62,14,5)
+    lock(E,'241628',[(X(31),124.8,67,1),(X(35),124.8,67,1.35),(X(39),122.5,66,.1)])
     lock(L,'25163c',[(X(12),135,68,.1),(X(22),140,68,1.9),(X(31),139,68,2),(X(37),135,68,.15)])
-    line(H,'753c4b',[(X(16),117,60),(X(24),114,60),(X(31),116,60)])
-line(bone('Smile',H,112,152,64),'9c322e',[(102,150,64),(106,154,64),(112,150.4,64),(117,154,64),(121,150,64)],1.02)
-orb(bone('Open',H,112,152,64),'a13840 f76562 ffaaa2',112,152,65,8,6.8,1.7)
-orb('Open','fffdf9',112,147.8,67,4.6,1.1,1)
+    lock(H,'996356',[(X(17),115.7,60,.06),(X(24),115.3,60,.32),(X(31),116.1,60,.06)])
+line(bone('Smile',H,112,152,64),'916252',[(109.6,154,64),(112,153.5,64),(114.4,154,64)],.39)
+orb(bone('Open',H,112,152,64),'8e493f f18c80',112,153,65,4.4,3.5,1.7)
 # Fringe roots overlap the crown. The side locks turn in at the cheek.
 for s,j in [(-1,'L'),(1,'R')]:
     X=flank(s)
-    def fringe(P,col='445cb0 526fc0 435db4 6d90df'):
-        lock(H,col,[(X(x),y,d,w) for x,y,d,w in P],.68,14,4)
+    def fringe(P,col='364796 536fc8 6684da 4a65bf 4765c0 81aafb'):
+        sculpt(H,col,[(X(x),y,d,w) for x,y,d,w in P],.81,30,6)
     fringe([(6,76,25,4),(28,85,35,14),(48,110,35,16),(56,136,34,11),(52,150,33,.2)])
-    fringe([(9,78,27,6),(30,94,43,14),(45,121,49,13),(46,143,51,11),(40,154,52,7),(31,157,51,.1)])
-    fringe([(34,110,53,2),(40,128,58,5),(40,142,59,3),(34,149,60,.1)])
-    fringe([(13,79,29,5),(35,91,41,9),(53,104,44,7),(70,120,39,.1)])
-    fringe([(7,80,34,5),(15,94,52,10),(16,107,58,8),(10,124,64,.1)])
-    for u,v,d in [(28,96,56),(32,94,55),(37,99,56),(44,103,54),(48,111,55)]:
-        orb(H,'7fa0ed',X(u),v,d,1.7,3.5,1,-s*.58)
-    lock(H,'8cb5ff',[(X(49),129,59,.15),(X(50),138,60,1.4),(X(47),146,60,.1)])
-lock(H,'465fb2 5674c3 4159ab 6587db',[(107,72,23,3),(107,83,43,13),(111,101,56,17),(110,116,62,13),(115,129,65,.18)],.71,18,4)
-lock(H,'536bc1 4960b4',[(96,90,53,2),(95,106,62,6),(99,119,66,4),(109,129,68,.1)])
-for x,y,w in [(100,94,1.6),(107,95,5),(113,95,2.4),(122,94,1.3)]:
-    orb(H,'809fe8',x,y,69,w,w*.65+2,.9,.36)
+    fringe([(9,72,22,3),(26,85,42,13),(40,103,52,13),(48,124,54,11),(46,141,56,9),(41,150,55,5),(32,153,53,.1)])
+
+    fringe([(11,72,24,3),(33,86,40,10),(51,108,47,9),(56,130,50,5),(53,145,52,2),(47,150,52,.1)])
+    fringe([(45,113,52,1),(43,130,59,5.7),(42,139,62,4.8),(38,144,63,2.7),(31,145,61,.1)])
+    fringe([(5,67,21,2),(17,78,45,13),(24,93,57,12),(30,108,61,8),(35,116,62,4),(41,120,61,.1)])
+    for u,v,w in [(26,96,.8),(30,96,1.45),(35,98,.75)]:
+        orb(H,'779bea',X(u),v,68,w,1.6,.5,-s*.35)
+# A single swept forelock over two recessed side sections.
+sculpt(H,'394986 5165a2 536ab7 425a9e 566bae',[(110,65,18,1),(110,77,42,13),(111,94,56,15.5),(111,110,64,12),(114,121,67,6),(122,129,66,.1)],.76,38,7)
+sculpt(H,'445799 5066b1 435998',[(98,83,47,4),(97,101,56,8),(101,118,64,5),(108,127,68,.1)],.6,18,5)
+sculpt(H,'495c9c 596eb0 3c5189',[(126,80,42,.1),(126,94,54,8),(124,110,59,7),(118,123,62,.1)],.58,18,5)
+for x,y,w in [(101,95,.9),(105,94,2.1),(109,95,1.25),(117,95,1)]:
+    orb(H,'779bea',x,y,71,w*.85,w*.5+.82,.6,.28)
 curl=bone('Curl',H,104,71,11)
-lock(curl,'273375 4051ae 5370c5 2b398e',[(104,75,10,2),(103,54,12,3),(93,46,16,6),(77,46,18,7),(62,56,20,5),(55,70,22,2.5),(57,77,23,.1)],.7,12)
-line(curl,'8eaff3',[(68,50,22),(77,46,23),(85,45,23)],.7)
+lock(curl,'1f3074 4359ac 5878d4 31488f',[(104,71,34,1.6),(104,55,27,3),(94,44,19,6),(83,43,18,5),(74,46,20,3),(68,52,22,1),(67,55,23,.1)],.7,12)
+
 bow=bone('Bow',H,178,111,28)
-for s in [-1,1]:
-    orb(bow,'72bdff 3582f1 163679',178+s*6,113-s*2,55,5.8,7,4,s*.32)
-    orb(bow,'80caff',178+s*7,111-s*2,59,2,1.3)
-orb(bow,'81caff 2070cc',178,114,60,3,4,3)
+for side in [-1,1]:
+    x=112+side*63
+    for s in [-1,1]:
+        lock(bow,'1a3d6b 29699d 194576',[(x,116,58,1),(x+s*5,115-s*2,59,4),(x+s*7,114-s*2,58,5),(x+s*8,114-s*2,57,3)],.6)
+        lock(bow,'215787',[(x,117,59,1),(x+s*3,121,58,2),(x+s*4,124,57,2.5)])
+    orb(bow,'85c1ea 3065aa',x,116,63,2.2,2.6,2)
+    orb(bow,'f6ece0',x-.5,115,65,.7,.7,.3)
 # Seated skirt. Depth, not screen order, separates the petticoat,
 # the embroidered overskirt and the cotton apron.
 def skirt(col,rows,flutes):
-    rings=[]
-    for y,w,z,a,rise in rows:
+    rings=[];shadows=[]
+    # Bias the pleats toward the side seams and let them open at the hem.
+    for y,w,z,a,rise in curve(rows,4):
         ring=[]
-        for i in range(144):
-            t=2*pi*i/144
-            wave=cos(t*flutes)
-            ring.append((112+(w+a*wave)*cos(t),y+sin(t)*rise+wave*a*.55,2+(z+a*wave)*sin(t)))
+        u=min(1,max(0,(y-190)/34))
+        for i in range(168):
+            t=2*pi*i/168
+            phase=t*flutes+.62*u*sin(3*t)+.32*sin(5*t)
+            valley=(.5-.5*cos(phase))**2
+            wave=.8-1.9*valley
+            fold=a*wave*(2.1 if flutes==12 else 1)
+            ring.append((112+(w+fold)*cos(t),y+sin(t)*rise+fold*.47,2+(z+fold)*sin(t)))
+            shadows.append(1-.34*u*valley)
         rings.append(ring)
+    start=len(V)
     piece(S,col,rings)
-skirt('9babe5 eff5ff ffffff b7c3ee',[(217,42,37,.7,5),(225,54,43,1.4,11),(229.4,51,44,1.7,11),(229.6,47,39,1,11)],24)
-skirt('25316d 304482 364c8d 41599c 2a3f82 1a285f',[(173,18,19,0,1),(191,29,30,.7,3),(207,42,39,1.3,6),(219,56,48,1.8,11),(224,61,51,2,12.7),(226,58,49,1.8,11.65)],12)
+    for i,tone in enumerate(shadows,start):
+        C[i]=tuple(v*tone for v in C[i][:3])+(1,)
+skirt('91a7ed d4ddff ffffff a6b5eb',[(217,42,37,.7,5),(223,61,43,1.4,11),(228.4,60,44,1.7,11),(229,56,39,1,11)],24)
+skirt('1c275b 243976 354b8e 3e579c 263a7c 14204c',[(173,18,19,0,1),(191,29,30,.7,3),(206,44,39,1.5,6),(216,60,48,2.2,11),(220,66,51,2.4,12.7),(222,63,49,2,11.65)],12)
 for s in (-1,1):
     X=flank(s)
-    for i in range(3):
-        x=37+i*5
-        star(S,X(x),226.5-i*3,47-i*3,1.85 if i!=1 else 3,gold)
+    for i in range(2):
+        x=39+i*5
+        star(S,X(x),226.5-i*3,47-i*3,1.25 if i!=1 else 1.8,gold)
     line(S,'dda761',[(X(x),y,d) for x,y,d in [(32,233,52),(39,231,48),(44,228,44),(49,227,41),(52,224,37),(51,222,36),(49,222,38)]],.5)
+    for i in range(2):
+        lock(S,'48365b',[(X(49),227,51,.5),(X(49+(2*i-1)*4),226,51,2.7),(X(49+(2*i-1)*5),225,51,2.6)])
+    orb(S,gold,X(49),226,53,.94,1.2,.7)
+
     line(S,'6179bc',[(X(36),216,47),(X(42),213,39),(X(48),215,34)],.68)
 def bib(col,profile):
     rings=[]
-    for y,w,z,bulge,rise,ripple in profile:
+    for y,w,z,bulge,rise,ripple in curve(profile,4):
         row=[]
         for i in range(112):
             t=2*pi*i/112
             u=cos(t);v=sin(t);a=cos(t*20)
-            row.append((112+u*(w+ripple*a), y+rise*v+ripple*a, z-11*u*u+v*(bulge+a*ripple*.65)))
+            # Shallow radial tucks from the waistband, clear of the whale embroidery.
+            tuck=2.25*sin(12*t+.08*y)*abs(u)**1.3
+            row.append((112+u*(w+ripple*a), y+rise*v+ripple*a, z-9*u*u+v*(bulge+a*ripple*.85+tuck)))
         rings.append(row)
     piece(S,col,rings)
-bib('b4c4f0 ffffff f4f9ff c9d6fe',[(202,16,42,3,0,0),(207,27,50,4,3,.3),(215,33,54,5,9,1),(221,32,55,5,12,1.55),(222,30,55,4,12,1.05)])
-bib('dbe6ff fffefe f5f9ff e5edff',[(203,16,45,2,0,0),(209,26,54,5,3,.3),(217,29,56,5,9,.4),(219,28,56,5,10,.3)])
-for i in range(-6,7):
-    t=i*.209
-    orb(S,'eff6ff',112+29*sin(t),219+12*cos(t),58-10*sin(t)**2,3.7,3.1,2,t*.6,n=10,l=6)
+bib('b4c4f0 ffffff f4f9ff c9d6fe',[(198,17,45,3,0,0),(207,27,50,4,3,.3),(215,31,53,4,9,.55),(219,30,53,4,11,.6),(220,29,53,3,11,.35)])
+bib('dbe6ff fffefe f5f9ff e5edff',[(199,16,47,3,0,0),(209,26,54,5,3,.3),(217,29,56,5,9,.4),(219,28,56,5,10,.3)])
+# Continuous, folded lace follows the curved edge of the apron.
+lace=[]
+for width,height,depth in [(0,0,0),(1,1,1.3),(3,3,.6),(4,4,-.5),(3.8,3.6,-1.6)]:
+    ring=[]
+    for i in range(168):
+        t=2*pi*i/168
+        fold=cos(26*t)
+        trim=width*(1+.13*fold)
+        ring.append((112+(28+trim)*sin(t),217+(11+height+.19*width*fold)*cos(t),62+depth+.85*fold-9*sin(t)**2-4*(1-cos(t))-16*max(0,-cos(t))**2))
+    lace.append(ring)
+piece(S,'ecd4bf fff8f3 fff7ed e5d7d4 ccb9ba',lace,cap=False)
 for s in (-1,1):
     for j in range(3):
         orb(S,'eff6ff',112+s*(50-j*5),230+j*1.6,32+j*3,3,2.5,2)
 # the miniature braided edge follows the scallops
-line(S,'879bd0',[(112+28*sin(i*.105),218.5+11*cos(i*.105)+.48*cos(i*1.6),62-11*sin(i*.105)**2) for i in range(-13,14)],.45)
+line(S,'c9ada1',[(112+27*sin(i*.105),217+11*cos(i*.105)+.32*cos(i*1.6),64-8*sin(i*.105)**2) for i in range(-13,14)],.35)
+for s in (-1,1):
+    X=flank(s)
+    # Folded cotton edges peeking out either side of the hands.
+
+    line(S,'5676ba',[(X(44),213,43),(X(49),216,42),(X(54),221,39)],.55)
+
 orb(B,'17265b 354890',112,187,10,29,27,23)
-orb(B,white,112,186,34,17,21,6)
+orb(B,'f6bfaa',112,166,32,10,7,5)
+orb(B,'2b3975',112,170,40,13,3,5)
+orb(B,white,112,187,34,17,19,6)
+orb(B,'253869',112,189,41,12,7,3)
+# Curved sash wraps the bodice and overlaps the gathered apron.
+bib('d6bdaf fff4df fff6ea d9c3be',[(194,17,43,4,1,0),(195,18,45,4,1,0),(199,19,48,5,1,0),(200,18,48,4,1,0)])
+line(S,'c9ada1',[(112+x,199.4+.005*x*x,53-.029*x*x) for x in range(-17,18,2)],.32)
 for s,j in [(-1,'L'),(1,'R')]:
     X=flank(s)
-    for i in range(6):
-        orb(B,'fffaff d3ddff',X(24-i*2),173+i*4,36,4.8,4.2,4)
-    orb(B,'334996 202e70',X(8),177,43,8,6,4,-s*.36)
-    lock(B,'2d3e85',[(X(3),179,43,3),(X(6),186,43,4),(X(10),191,43,5)])
+    # Pointed cotton collar, piped ribbon and a pin at the neck.
+    loft(B,'becdf2 ffffff eaf1ff c2d2fa',[(167,5,21,39,1),(170,4,23,40,2),(179,8,21,40,2),(187,14,17,40,1),(189,16,16.3,40,.1)],s)
+    for i in range(5):
+        orb(B,'fffaff d3ddff',X(23-i*1.52),172+i*3.7,38,3.2,3.3,3)
+    line(B,'5676ba',[(X(20),170,43),(X(19),177,43),(X(16),184,43)],.55)
+    loft(B,'455eaa 243873 192459 354997',[(169,12,14,46,.5),(171,5,16,46,2),(176,1,16,46,3.4),(181,5,15,46,2.2),(182,11,13,46,.2)],s)
+    lock(B,'5676ba',[(X(4),176,50,.12),(X(9),175,50,.8),(X(14),173,50,.1)])
+    lock(B,'293f87 1a285e 304681',[(X(3),179,44,3),(X(6),185,44,4.2),(X(10),191,44,4.8)])
+    line(B,'ffe1ad',[(X(6),191,49),(X(11),188,49)],.42)
     # Shoulder to elbow. The separate wrist and palm allow a rotating grip.
     A=bone('Arm'+j,B,X(9),217,69)
     G=bone('Grip'+j,B,X(9),217,69)
-    orb(B,'273a79',X(24),190,22,10,15,12)
-    lock(A,'1c2659 303e82 2c3d7a 1d285c',[(X(25),178,22,5),(X(25),185,30,10),(X(23),192,38,11.3),(X(19),202,49,10.8),(X(14),211,60,9.3)],1,16,5)
+    orb(B,'273a79',X(24),190,22,11.2,15,12)
+    # Puff sleeve with diagonal compression folds at elbow and cuff.
+    rings=[]
+    for y,offset,d,r in curve([(178,25,22,5),(183,26,27,10),(189,25,34,12),(194,23,40,11.6),(199,21,46,12.4),(204,18,52,11.6),(208,15,58,9),(211,14,60,8.7)],5):
+        ring=[]
+        for i in range(32):
+            t=2*pi*i/32
+            u=cos(t);v=sin(t)
+            pinch=(1-.72*u*u)*(2.1*exp(-((y-195-3*u)/2.25)**2)+1.6*exp(-((y-203+3*u)/1.9)**2))
+            width=r-pinch+.58*cos(6*t+.14*y)*exp(-((y-205)/6)**2)
+            ring.append((X(offset+width*u),y+1.1*u,d+width*v))
+        rings.append(ring if s>0 else ring[::-1])
+    piece(A,'1c2659 354789 263771 344b8a 1c285e',rings)
     for y,d,w,c in [(207,62,10,'202c5b'),(208.5,64,9.7,'efbb6e'),(210,65,9.6,'192858'),(212,66,9.2,'5566a6')]:
         orb(A,c,X(14.5),y,d,w,3.2,6,s*.59,n=18)
-    for i in range(-2,3):
-        orb(A,'f6f8ff c0ceea',X(13.8+2.8*i),211.6+1.75*i,68,2.55,2.65,2.8,s*.59,n=10,l=6)
+    for i in range(-3,4):
+        orb(A,'f6f8ff e4d4ca',X(14+2.18*i),212+1.32*i,70-.28*i*i,2.1,2.54,2.6,s*.59,n=10,l=7)
+
+    line(A,'ffe1ad',[(X(21),205,67),(X(16),202,66),(X(10),201,64)],.42)
     # Rounded fingers and a thumb folded over the outside of the palm.
     orb(G,'ffdec7 ffe9d9 ffd2bd',X(9.6),216.5,69,8.05,6.2,5.4,-s*.58,n=20,l=12)
     fingers=bone("Fingers"+j,G,X(9),217.8,72)
     thumb=bone("Thumb"+j,G,X(13),215,71)
     for i in range(4):
-        u=3.45+3.14*i
+        u=3.85+2.95*i
         v=218.6+1.29*i-.4*i*i
-        orb(fingers,'ffebdc ffe4d1 ffb19d',X(u),v,72,2.04,3.88-i*.19,2.95,s*(.37-i*.06),n=12,l=7)
+        orb(fingers,'ffebdc ffe4d1 ffc6af',X(u),v,72,2.2,3.52-i*.19,2.95,s*(.37-i*.06),n=12,l=7)
         if i<3:
             lock(fingers,'cf7966',[(X(u+1.18),v+3.6,74.8,.56),(X(u+1.8),v+2.25,75.1,.45),(X(u+2.1),v+.1,75,.08)],1,7)
     orb(thumb,'ffe9d9 ffc5ad',X(14),216.1,73,3,4.3,2.5,s*.64)
     lock(thumb,'df886d',[(X(16.1),218.6,75,.18),(X(13.5),217.2,75.3,.45),(X(12.4),215.6,75.3,.06)])
-for y in (193,199):
+for y in (194,):
     line(B,'5667a0',[(100,y,41),(112,y+1,41),(124,y,41)],2.7)
     line(B,'e8bf85',[(100,y-2,44),(112,y-1,44),(124,y-2,44)],.48)
 orb(B,gold,112,177,48,3.6,4,2)
 orb(B,'92eafa 3768da',112,177,50,2.6,3,2)
-star(B,112,193,42,2.1,gold)
+star(B,112,176.5,52.5,1.65)
+
+# A small applique follows the seated apron, behind the animated hands.
+orb(S,'428bc1',110,215,64,9,6.8,1,n=24)
+for u in (105,107,109,111,113):line(S,'c9ada1',[(u,218,66),(u+.45,220,66)],.23)
+orb(S,'f6ece0',109,218,65.3,7.3,2.9,.45,.24,n=24)
+orb(S,'182643',106,214,65.3,.78,.78,.35)
+lock(S,'428bc1',[(114,216,64,4),(120,217,64,2.5),(123,213,64,1.3)])
+for side in [-1,1]:
+    orb(S,'428bc1',123+side*2,212,65,1.6,3,.5,side*.85)
+    orb(S,'75bfdf',108+side*2,205,65,1,1.8,.5,side*.57)
+    for y in (186,190):orb(B,gold,112+side*3.5,y,48,.72,.72,.6)
+orb(S,'75bfdf',108,202,65,.95,1.3,.45)
 # props with bevels
 def slab(k,c,x,y,d,w,h,z,r=0):
     bpy=b.ops.mesh
@@ -327,6 +498,7 @@ for p in mesh.polygons:
 arm=b.data.armatures.new('Companion')
 rig=b.data.objects.new('Companion',arm)
 rig['dshStyle']='whale-v1'
+rig['dshApron']=True
 b.context.collection.objects.link(rig)
 b.context.view_layer.objects.active=rig
 b.ops.object.mode_set(mode='EDIT')
@@ -431,9 +603,3 @@ for track in rig.animation_data.nla_tracks:
 scene.frame_set(1)
 b.ops.wm.save_as_mainfile(filepath=out+'/whale.blend')
 b.ops.export_scene.gltf(filepath=out+'/whale.glb',export_extras=True,export_format='GLB',export_animation_mode='NLA_TRACKS',export_force_sampling=True,export_frame_step=2,export_yup=True,export_materials='EXPORT',export_skins=True,export_vertex_color='ACTIVE')
-
-
-
-
-
-

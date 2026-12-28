@@ -50,8 +50,8 @@ export function mountRig(canvas,meta,current,base=routeBase()){
     if(changed || now>=nextFrame-1){
       try{
         const blending=player.frame(clip,last?Math.min(.1,(now-last)/1000):0)
-        // Lower the frame rate only after the hands and props have settled.
-        const fps=blending===true?60:(pose.startsWith('idle-') || pose==='sleeping'?15:30)
+        const resting=pose.startsWith('idle-') || pose==='sleeping'
+        const fps=rig.recorded ? 30 : (blending===true || !resting ? 60 : 30)
         const interval=1000/fps
         // Preserve cadence on high refresh displays without replaying missed frames.
         nextFrame=(changed || now-nextFrame>=interval?now:nextFrame)+interval
@@ -64,34 +64,44 @@ export function mountRig(canvas,meta,current,base=routeBase()){
     raf=requestAnimationFrame(tick)
   }
   async function recordedPlayer(root){
-    const ctx=canvas.getContext('2d')
+    canvas.width=canvas.height=192
+    const ctx=canvas.getContext('2d',{willReadFrequently:true})
     const sheets=new Map()
     let previous,elapsed=0,lastIndex=-1
     async function load(clip){
       const name=clip.split(':')[0]
       if(!/^(Idle|Think|Read|Rush|Type|Sleep)$/.test(name))throw Error('Unknown animation')
       const image=new Image()
+      // Keep only the current and most recently used animation decoded.
+      if(sheets.size===2){
+        const oldest=sheets.keys().next().value
+        sheets.get(oldest).close?.()
+        sheets.delete(oldest)
+      }
       sheets.set(clip,image)
       image.src=new URL('recorded/'+name+'.webp',root).href
       await image.decode()
-      if(image.width!==1920 || image.height!==1152)throw Error('Invalid animation sheet')
-      return image
+      if(image.width!==2880 || image.height!==2304)throw Error('Invalid animation sheet')
+      const pixels=await createImageBitmap(image)
+      if(sheets.get(clip)===image)sheets.set(clip,pixels)
+      else pixels.close()
     }
     await load(rig.clips['idle-calm'])
     return {
       frame(clip,dt){
-        if(!sheets.has(clip))load(clip).catch(()=>{if(!disposed)failed()})
+        if(!sheets.has(clip))load(clip).catch(()=>{if(!disposed && sheets.has(clip))failed()})
         const sheet=sheets.get(clip)
-        if(!sheet?.naturalWidth)return
+        if(!sheet || sheet instanceof Image)return
+        if(previous!==clip){sheets.delete(clip);sheets.set(clip,sheet)}
         elapsed=previous===clip?(elapsed+dt)%6:0
-        const index=Math.floor(elapsed*10)
+        const index=Math.round(elapsed*30)%180
         if(index===lastIndex && previous===clip)return
         previous=clip
         lastIndex=index
         ctx.clearRect(0,0,canvas.width,canvas.height)
-        ctx.drawImage(sheet,index%10*192,Math.floor(index/10)*192,192,192,0,0,canvas.width,canvas.height)
+        ctx.drawImage(sheet,index%15*192,Math.floor(index/15)*192,192,192,0,0,canvas.width,canvas.height)
       },
-      dispose(){sheets.clear()}
+      dispose(){for(const sheet of sheets.values())sheet.close?.();sheets.clear()}
     }
   }
   async function init(){

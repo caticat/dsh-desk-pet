@@ -11,6 +11,7 @@ export function whaleStyle(model,camera,rig){
   camera.left=-half;camera.right=half;camera.top=half;camera.bottom=-half
   camera.position.set(16*.014,(114+256*rig.offset)*.014,9)
   camera.updateProjectionMatrix()
+  const apron=model.getObjectByName('Companion')?.userData.dshApron===true
   const props=['Book','Pillow','Laptop','Burst'].map(n=>joint[n])
   const control=[...props,...['ArmL','ArmR','GripL','GripR','EyeL','EyeR','StressL','StressR','LidL','LidR','Smile','Open'].map(n=>joint[n])]
   const backup=control.map(o=>[o.position.clone(),o.scale.clone(),o.quaternion.clone()])
@@ -23,16 +24,25 @@ export function whaleStyle(model,camera,rig){
       outline.material=o.material.clone()
       outline.material.side=BackSide
       outline.material.onBeforeCompile=s=>{
-        s.vertexShader=s.vertexShader.replace('#include <project_vertex>', 'transformed += objectNormal * .013;\n#include <project_vertex>')
-        s.fragmentShader=s.fragmentShader.replace('#include <opaque_fragment>','outgoingLight=vec3(.009,.014,.072);\n#include <opaque_fragment>')
+        s.vertexShader=s.vertexShader.replace('#include <project_vertex>', 'transformed += objectNormal * .006;\n#include <project_vertex>')
+        s.fragmentShader=s.fragmentShader.replace('#include <opaque_fragment>','outgoingLight=vec3(.006,.008,.024);\n#include <opaque_fragment>')
       }
       o.parent.add(outline)
     }
     o.material.onBeforeCompile=s=>{
       s.fragmentShader=s.fragmentShader.replace('#include <opaque_fragment>',[
-        'float k=dot(normal,normalize(vec3(-.34,.58,.73)));',
-        'float a=smoothstep(.23,.29,k); if(diffuseColor.r > .73 && diffuseColor.b < .8) a=.91;',
-        'outgoingLight=diffuseColor.rgb * mix(vec3(.72,.74,.91),vec3(1.02,1.03,1.05),a) * (.96+.09*k);',
+        // Soft ramp on the curved locks, with a cool bounced light below.
+        'vec3 base=diffuseColor.rgb;',
+        'float k=dot(normal,normalize(vec3(-.51,.69,.62)));',
+        'float edge=pow(1.-abs(normal.z),2.5);',
+        'float blue=smoothstep(.08,.24,base.b-base.r);',
+        'float warm=smoothstep(.055,.22,base.r-base.b);',
+        'float lit=.84*smoothstep(-.25,.86,k)+.16*smoothstep(.1,.42,k);',
+        'vec3 shade=mix(vec3(.36,.33,.43),vec3(1.11,1.09,1.04),lit);',
+        'shade=mix(shade,vec3(1.,.97,.98),warm*.54);',
+        'float sheen=pow(max(0.,dot(normal,normalize(vec3(-.17,.47,.86)))),16.);',
+        'vec3 tint=vec3(.10,.22,.48)*edge*(.012+.048*blue);',
+        'outgoingLight=base*shade+tint+blue*sheen*vec3(.018,.019,.027);',
         '#include <opaque_fragment>'
       ].join('\n'))
     }
@@ -65,12 +75,14 @@ export function whaleStyle(model,camera,rig){
           o.position.z-=(1-f)*.18
         }
       }
+      // Rest the hands beside the applique. Release this offset before picking up a prop.
+      const rest=apron ? (1-smooth(.01,.6,type))*(1-reach)*(1-smooth(.01,.32,joint.Open.scale.x)) : 0
       for(const side of ['L','R']){
         const s=side==='L'?-1:1
         for(const n of ['Arm','Grip']){
           const bone=joint[n+side]
           const touch=(1-raised)*reach
-          bone.position.x+=s*.51*(reach-carry)
+          bone.position.x+=s*(.51*(reach-carry)+.245*rest)
           bone.position.y-=.09*touch
           bone.position.z+=.095*4*type*(1-type)
           bone.position.z+=(bind[n+side].z-.09+raised*.225-bone.position.z)*touch
