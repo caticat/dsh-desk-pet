@@ -1,4 +1,4 @@
-# Companion for DSH 2.15.0
+# Companion for DSH 2.15.1
 
 Select **DeepSeek · Live2D** for six poses with corrected edge transparency. The release includes the model and six 10 fps recorded animations. Installations with a licensed local renderer and Cubism Core use real-time playback. Neither SDK nor Core ships in the package. Previously imported characters retain their settings.
 

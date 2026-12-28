@@ -28,5 +28,26 @@ for(let y=1;y<h-1;y++)for(let x=1;x<w-1;x++){
     break
   }
 }
+// Closed matte islands in the v4 export have no transparent edge to trace.
+// Limit the pass to the measured atlas layout, preserving navy outlines.
+if(w!==2048 || h!==2048)throw Error('Expected the v4 2048px atlas')
+for(const [x,y,r,b] of [[190,839,204,858],
+    [1770,46,1775,51],
+    [1893,196,1896,199],
+    [750,60,769,75],
+    [855,98,891,126],
+    [1298,264,1341,344],
+    [1367,446,1390,468],
+    [1418,695,1432,705],
+    [1437,838,1475,870],
+    [838,750,877,797]]){
+ for(let v=y-5;v<=b+5;v++)for(let u=x-5;u<=r+5;u++){
+ const i=4*(v*w+u)
+ if(data[i]<44||data[i+2]-data[i]>105)continue
+ data[i+3]=Math.round(data[i+3]*Math.max(0,(180-data[i])/150))
+ data.set([18,26,73],i)
+ }
+}
+
 console.log({changed})
 writePng(process.argv[3],atlas)
