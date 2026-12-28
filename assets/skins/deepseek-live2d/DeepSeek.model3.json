@@ -1,0 +1,66 @@
+{
+  "Version": 3,
+  "FileReferences": {
+    "Moc": "DeepSeek.moc3",
+    "Textures": [
+      "DeepSeek.2048/texture_00.png"
+    ],
+    "DisplayInfo": "DeepSeek.cdi3.json",
+    "Motions": {
+      "Idle": [
+        {
+          "File": "motions/Idle.motion3.json",
+          "FadeInTime": 0.48,
+          "FadeOutTime": 0.48
+        }
+      ],
+      "Think": [
+        {
+          "File": "motions/Think.motion3.json",
+          "FadeInTime": 0.48,
+          "FadeOutTime": 0.48
+        }
+      ],
+      "Type": [
+        {
+          "File": "motions/Type.motion3.json",
+          "FadeInTime": 0.48,
+          "FadeOutTime": 0.48
+        }
+      ],
+      "Rush": [
+        {
+          "File": "motions/Rush.motion3.json",
+          "FadeInTime": 0.48,
+          "FadeOutTime": 0.48
+        }
+      ],
+      "Read": [
+        {
+          "File": "motions/Read.motion3.json",
+          "FadeInTime": 0.48,
+          "FadeOutTime": 0.48
+        }
+      ],
+      "Sleep": [
+        {
+          "File": "motions/Sleep.motion3.json",
+          "FadeInTime": 0.48,
+          "FadeOutTime": 0.48
+        }
+      ]
+    }
+  },
+  "Groups": [
+    {
+      "Target": "Parameter",
+      "Name": "EyeBlink",
+      "Ids": []
+    },
+    {
+      "Target": "Parameter",
+      "Name": "LipSync",
+      "Ids": []
+    }
+  ]
+}

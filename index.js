@@ -292,6 +292,9 @@ function normalizeSkinManifest(manifest, source, baseId) {
     installed: true,
     renderer: isRig(manifest) ? manifest.renderer : manifest.renderer === 'slime' ? 'slime' : 'layers',
     ...(isRig(manifest)?{model:manifest.model}:{}),
+    ...(source==='bundled' && id==='deepseek-live2d' ? {
+      recorded: !['live2d.mjs','live2dcubismcore.min.js'].every(f=>fs.existsSync(path.join(PLUGIN_ROOT,'runtime',f)))
+    } : {}),
     motion: normalizeMotion(manifest.motion),
     speech: normalizeSpeech(manifest.speech),
     persona: publicPersona(manifest.persona),
@@ -902,6 +905,12 @@ export async function handleDeskPetRequest(req, res, ctx) {
     const file=path.join(PLUGIN_ROOT,rest)
     if(!fs.existsSync(file))return sendJson(res,404,{error:'Optional runtime not installed'})
     res.writeHead(200,{'Content-Type':'text/javascript','X-Content-Type-Options':'nosniff','Cache-Control':'no-cache'})
+    return fs.createReadStream(file).on('error',()=>res.destroy?.()).pipe(res)
+  }
+  if(method==='GET' && /^recorded\/(Idle|Think|Type|Rush|Read|Sleep)\.webp$/.test(rest)){
+    const file=path.join(BUNDLED_SKINS_DIR,'deepseek-live2d',path.basename(rest))
+    if(!fs.existsSync(file))return sendJson(res,404,{error:'Missing animation'})
+    res.writeHead(200,{'Content-Type':'image/webp','Cache-Control':'no-cache'})
     return fs.createReadStream(file).on('error',()=>res.destroy?.()).pipe(res)
   }
   if(method==='GET' && rest.startsWith('model/')){

@@ -18,8 +18,9 @@ var ROUTE_SEGMENT = '/dsh-desk-pet'
 
 export var BUILTIN_SKINS = [
   ...Object.entries(bundledNames).map(([id,label])=>({
-    id,kind:'layers',builtin:true,overhang:id==='deepseek-3d'?.137:.18,name:{zh:label,en:label},
+    id,kind:'layers',builtin:true,overhang:['deepseek-3d','deepseek-live2d'].includes(id)?.137:.18,name:{zh:label,en:label},
     description:{
+      'deepseek-live2d':{zh:'六组动作，支持实时和预渲染播放。',en:'Six real-time or recorded animations.'},
       'deepseek-3d':{zh:'Blender 骨骼模型 · 六种动作。',en:'Blender model with six animations.'},
       deepseek:{zh:'无花版 · 蓝发与白色发带，19 种姿态。',en:'Blue hair and white headband · 19 poses.'},
       whale:{zh:'女仆装与向日葵发饰，19 种姿态。',en:'Maid outfit and sunflower · 19 poses.'},
@@ -147,7 +148,7 @@ function normalizeSkinEntry(entry) {
   if (id !== entry.id) return null
   return {
     id: id,
-    rig: ['glb','live2d'].includes(entry.renderer) && entry.model ? {...entry.model,type:entry.renderer} : null,
+    rig: ['glb','live2d'].includes(entry.renderer) && entry.model ? {...entry.model,type:entry.renderer,recorded:entry.recorded===true} : null,
     kind: entry.renderer === 'slime' || entry.kind === 'slime' ? 'slime' : 'layers',
     // Older Hosts returned builtin=false for bundled skins. Only user copies are removable.
     fromStore: !!entry.fromStore, needsRepair: !!entry.needsRepair,

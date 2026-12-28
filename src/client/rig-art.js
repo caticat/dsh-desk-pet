@@ -63,10 +63,47 @@ export function mountRig(canvas,meta,current,base=routeBase()){
     }
     raf=requestAnimationFrame(tick)
   }
+  async function recordedPlayer(root){
+    const ctx=canvas.getContext('2d')
+    const sheets=new Map()
+    let previous,elapsed=0,lastIndex=-1
+    async function load(clip){
+      const name=clip.split(':')[0]
+      if(!/^(Idle|Think|Read|Rush|Type|Sleep)$/.test(name))throw Error('Unknown animation')
+      const image=new Image()
+      sheets.set(clip,image)
+      image.src=new URL('recorded/'+name+'.webp',root).href
+      await image.decode()
+      if(image.width!==1920 || image.height!==1152)throw Error('Invalid animation sheet')
+      return image
+    }
+    await load(rig.clips['idle-calm'])
+    return {
+      frame(clip,dt){
+        if(!sheets.has(clip))load(clip).catch(()=>{if(!disposed)failed()})
+        const sheet=sheets.get(clip)
+        if(!sheet?.naturalWidth)return
+        elapsed=previous===clip?(elapsed+dt)%6:0
+        const index=Math.floor(elapsed*10)
+        if(index===lastIndex && previous===clip)return
+        previous=clip
+        lastIndex=index
+        ctx.clearRect(0,0,canvas.width,canvas.height)
+        ctx.drawImage(sheet,index%10*192,Math.floor(index/10)*192,192,192,0,0,canvas.width,canvas.height)
+      },
+      dispose(){sheets.clear()}
+    }
+  }
   async function init(){
     if(!['live2d','glb'].includes(rig.type))throw Error('Unknown renderer')
     const root=new URL(base+'/',location.origin)
     if(root.origin!==location.origin)throw Error('Unexpected mount')
+    if(meta.id==='deepseek-live2d' && rig.recorded){
+      player=await recordedPlayer(root)
+      if(disposed)player.dispose()
+      else schedule()
+      return
+    }
     const runtime=await import(new URL('runtime/'+rig.type+'.mjs',root).href)
     const files=new Map()
     for(const file of rig.files){

@@ -342,7 +342,8 @@ var deskPet = (() => {
     deepseek: "Deepseek",
     whale: "Deepseek(*)",
     "whale-hoodie": "Claude(Deepseek)",
-    "deepseek-3d": "DeepSeek · 3D"
+    "deepseek-3d": "DeepSeek · 3D",
+    "deepseek-live2d": "DeepSeek · Live2D"
   };
   function isChibiCompanion(meta) {
     const base = meta?.poses?.["idle-calm"]?.body;
@@ -777,9 +778,10 @@ var deskPet = (() => {
       id,
       kind: "layers",
       builtin: true,
-      overhang: id === "deepseek-3d" ? 0.137 : 0.18,
+      overhang: ["deepseek-3d", "deepseek-live2d"].includes(id) ? 0.137 : 0.18,
       name: { zh: label2, en: label2 },
       description: {
+        "deepseek-live2d": { zh: "六组动作，支持实时和预渲染播放。", en: "Six real-time or recorded animations." },
         "deepseek-3d": { zh: "Blender 骨骼模型 · 六种动作。", en: "Blender model with six animations." },
         deepseek: { zh: "无花版 · 蓝发与白色发带，19 种姿态。", en: "Blue hair and white headband · 19 poses." },
         whale: { zh: "女仆装与向日葵发饰，19 种姿态。", en: "Maid outfit and sunflower · 19 poses." },
@@ -883,7 +885,7 @@ var deskPet = (() => {
     if (id !== entry.id) return null;
     return {
       id,
-      rig: ["glb", "live2d"].includes(entry.renderer) && entry.model ? { ...entry.model, type: entry.renderer } : null,
+      rig: ["glb", "live2d"].includes(entry.renderer) && entry.model ? { ...entry.model, type: entry.renderer, recorded: entry.recorded === true } : null,
       kind: entry.renderer === "slime" || entry.kind === "slime" ? "slime" : "layers",
       // Older Hosts returned builtin=false for bundled skins. Only user copies are removable.
       fromStore: !!entry.fromStore,
@@ -3372,10 +3374,51 @@ var deskPet = (() => {
       }
       raf = requestAnimationFrame(tick);
     }
+    async function recordedPlayer(root) {
+      const ctx = canvas.getContext("2d");
+      const sheets = /* @__PURE__ */ new Map();
+      let previous, elapsed = 0, lastIndex = -1;
+      async function load(clip) {
+        const name = clip.split(":")[0];
+        if (!/^(Idle|Think|Read|Rush|Type|Sleep)$/.test(name)) throw Error("Unknown animation");
+        const image = new Image();
+        sheets.set(clip, image);
+        image.src = new URL("recorded/" + name + ".webp", root).href;
+        await image.decode();
+        if (image.width !== 1920 || image.height !== 1152) throw Error("Invalid animation sheet");
+        return image;
+      }
+      await load(rig.clips["idle-calm"]);
+      return {
+        frame(clip, dt) {
+          if (!sheets.has(clip)) load(clip).catch(() => {
+            if (!disposed) failed();
+          });
+          const sheet = sheets.get(clip);
+          if (!sheet?.naturalWidth) return;
+          elapsed = previous === clip ? (elapsed + dt) % 6 : 0;
+          const index = Math.floor(elapsed * 10);
+          if (index === lastIndex && previous === clip) return;
+          previous = clip;
+          lastIndex = index;
+          ctx.clearRect(0, 0, canvas.width, canvas.height);
+          ctx.drawImage(sheet, index % 10 * 192, Math.floor(index / 10) * 192, 192, 192, 0, 0, canvas.width, canvas.height);
+        },
+        dispose() {
+          sheets.clear();
+        }
+      };
+    }
     async function init() {
       if (!["live2d", "glb"].includes(rig.type)) throw Error("Unknown renderer");
       const root = new URL(base + "/", location.origin);
       if (root.origin !== location.origin) throw Error("Unexpected mount");
+      if (meta.id === "deepseek-live2d" && rig.recorded) {
+        player = await recordedPlayer(root);
+        if (disposed) player.dispose();
+        else schedule();
+        return;
+      }
       const runtime = await import(new URL("runtime/" + rig.type + ".mjs", root).href);
       const files = /* @__PURE__ */ new Map();
       for (const file of rig.files) {

@@ -1,0 +1,40 @@
+{
+  "id": "deepseek-live2d",
+  "version": "0.4.2",
+  "name": {
+    "zh": "DeepSeek · Live2D",
+    "en": "DeepSeek · Live2D"
+  },
+  "renderer": "live2d",
+  "preview": "preview.png",
+  "overhang": 0.137,
+  "model": {
+    "entry": "DeepSeek.model3.json",
+    "files": [
+      "DeepSeek.cdi3.json",
+      "DeepSeek.moc3",
+      "DeepSeek.model3.json",
+      "DeepSeek.2048/texture_00.png",
+      "motions/Idle.motion3.json",
+      "motions/Read.motion3.json",
+      "motions/Rush.motion3.json",
+      "motions/Sleep.motion3.json",
+      "motions/Think.motion3.json",
+      "motions/Type.motion3.json"
+    ],
+    "clips": {
+      "idle-calm": "Idle:0",
+      "thinking": "Think:0",
+      "working-calm": "Type:0",
+      "working-stressed": "Rush:0",
+      "executing": "Type:0",
+      "waiting": "Think:0",
+      "reading": "Read:0",
+      "sleeping": "Sleep:0"
+    }
+  },
+  "description": {
+    "zh": "六组动作，支持本机实时渲染和预渲染动画。",
+    "en": "Six motions with local real-time rendering or recorded playback."
+  }
+}

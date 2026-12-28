@@ -1,13 +1,14 @@
-// Optional local SDK integration. No Core or models are included in npm packs.
+// Optional local SDK integration. No Core or SDK libraries are included in npm packs.
 import {Live2DCubismModel} from 'live2d-renderer'
 import {zip} from '../../skin-pack.js'
+import {attachDeepSeekPose} from './deepseek-pose.js'
 
 let core
 export async function create(canvas,rig,files){
   const url=new URL('./live2dcubismcore.min.js',import.meta.url).href
   const actor=new Live2DCubismModel(canvas,{cubismCorePath:url,autoAnimate:false,autoInteraction:false,
     enablePan:false,zoomEnabled:false,tapInteraction:false,enableMotion:false,enableLipsync:false,
-    randomMotion:false,checkMocConsistency:true,scale:1})
+    randomMotion:false,checkMocConsistency:true,keepAspect:true,scale:1})
   function release(){
     actor.audioContext?.close().catch(()=>{})
     if(actor.model)actor.destroy()
@@ -22,6 +23,11 @@ export async function create(canvas,rig,files){
     })
     await core
     await actor.load(await archive.arrayBuffer())
+    if (rig.entry === 'DeepSeek.model3.json') {
+      actor.enableBreath = false
+      actor.enableEyeblink = false
+      attachDeepSeekPose(actor.model)
+    }
     const bounds=actor.characterPosition()
     const height=canvas.height
     actor.scale=Math.min(2,height*.82/Math.max(bounds.characterHeight,1))*rig.scale

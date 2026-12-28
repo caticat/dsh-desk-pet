@@ -1,0 +1,82 @@
+{
+	"Version": 3,
+	"Parameters": [
+		{
+			"Id": "ParamRest",
+			"GroupId": "",
+			"Name": "Rest"
+		},
+		{
+			"Id": "ParamThink",
+			"GroupId": "",
+			"Name": "Think"
+		},
+		{
+			"Id": "ParamKeyboard",
+			"GroupId": "",
+			"Name": "Keyboard"
+		},
+		{
+			"Id": "ParamRush",
+			"GroupId": "",
+			"Name": "Rush"
+		},
+		{
+			"Id": "ParamHold",
+			"GroupId": "",
+			"Name": "Hold"
+		},
+		{
+			"Id": "ParamRead",
+			"GroupId": "",
+			"Name": "Read"
+		},
+		{
+			"Id": "ParamSleep",
+			"GroupId": "",
+			"Name": "Sleep"
+		},
+		{
+			"Id": "ParamBlink",
+			"GroupId": "",
+			"Name": "Blink"
+		},
+		{
+			"Id": "ParamHandL",
+			"GroupId": "",
+			"Name": "HandL"
+		},
+		{
+			"Id": "ParamHandR",
+			"GroupId": "",
+			"Name": "HandR"
+		},
+		{
+			"Id": "ParamBreath",
+			"GroupId": "",
+			"Name": "Breath"
+		},
+		{
+			"Id": "ParamHairFront",
+			"GroupId": "",
+			"Name": "HairFront"
+		},
+		{
+			"Id": "ParamHairBack",
+			"GroupId": "",
+			"Name": "HairBack"
+		},
+		{
+			"Id": "ParamHairEnd",
+			"GroupId": "",
+			"Name": "HairEnd"
+		},
+		{
+			"Id": "ParamTail",
+			"GroupId": "",
+			"Name": "Tail"
+		}
+	],
+	"ParameterGroups": [],
+	"Parts": []
+}
