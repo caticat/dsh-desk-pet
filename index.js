@@ -139,6 +139,28 @@ const companionTitle = '伙伴'
 const legacyProject = path.join(projectRoot, legacyTitle)
 const PET_PROJECT = fs.existsSync(legacyProject) ? legacyProject : path.join(projectRoot, companionTitle)
 
+// DSH 0.4 moved a workspace's directory into its default environment and
+// removed `Workspace.path`. Read the directory through the registry when it
+// can, and fall back to the recorded spelling on hosts that still expose it.
+function workspaceDirectory(ctx, project) {
+  if (!project?.id) return null
+  const environmentId=project.defaultEnvironmentId
+  if (typeof environmentId==='string') {
+    const environments=ctx?.get?.('workspaceRegistry')?.environments
+    try {
+      const directory=environments?.mainDirectory?.(environmentId)
+      if (typeof directory==='string' && directory) return directory
+    } catch { /* Fall back to the pre-0.4 field. */ }
+  }
+  return typeof project.path==='string' && project.path ? project.path : null
+}
+
+async function workspaceIs(ctx, project, directory) {
+  const current=workspaceDirectory(ctx,project)
+  if (!current) return false
+  try { return current===await fsp.realpath(directory) } catch { return false }
+}
+
 // DSH persists the sidebar title separately from the path. Never relocate sessions,
 // touch an unrelated project with the same title, or override a chosen name.
 const renameJobs = new WeakMap()
@@ -151,7 +173,7 @@ async function migrateProjectTitle(ctx) {
     if (!(await fsp.lstat(projectRoot)).isDirectory() || !(await fsp.lstat(legacyProject)).isDirectory()) return
     const directory=await fsp.realpath(legacyProject)
     const project=await registry.resolveByPath(directory)
-    if (!project?.id || project.path!==directory || project.title!==legacyTitle) return
+    if (!project?.id || !(await workspaceIs(ctx,project,directory)) || project.title!==legacyTitle) return
     if (registry.list().some(item=>item.id!==project.id && item.title===companionTitle)) return
     const controller=ctx.get('workspaceController')
     if (controller?.rename) await controller.rename({workspaceId:project.id,title:companionTitle})
@@ -771,7 +793,7 @@ async function saveRole(ctx, data) {
   const file = roleFile(sessionId)
   if (!file || !isValidSkinId(skin) || typeof workspaceId!=='string') throw Error()
   const project = ctx?.get?.('workspaceRegistry')?.get(workspaceId)
-  if (!project?.sessionIds.includes(sessionId) || project.path!==await fsp.realpath(PET_PROJECT)) throw Error()
+  if (!project?.sessionIds.includes(sessionId) || !(await workspaceIs(ctx,project,PET_PROJECT))) throw Error()
   if (!['name','address','prompt'].every(key=>typeof role?.[key]==='string')) throw Error()
   if (project.title===legacyTitle) await migrateProjectTitle(ctx)
   const previous = await readJsonFile(file)
@@ -813,7 +835,8 @@ async function linkedSession(ctx,skin,id) {
   const binding=await readJsonFile(file)
   if (!binding || binding.skin!==skin) return false
   const project=ctx.get('workspaceRegistry')?.get(binding.workspaceId)
-  return !!project?.sessionIds.includes(id) && !ctx.get('workspaceRegistry').archivedSessionIds?.includes(id) && project.path===await fsp.realpath(PET_PROJECT)
+  return !!project?.sessionIds.includes(id) && !ctx.get('workspaceRegistry').archivedSessionIds?.includes(id) &&
+    await workspaceIs(ctx,project,PET_PROJECT)
 }
 
 async function setPetSelection(ctx,skin,choice,linked) {

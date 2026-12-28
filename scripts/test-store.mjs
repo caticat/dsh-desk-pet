@@ -79,10 +79,13 @@ try {
     await legacy.handleDeskPetRequest({url:'/dsh-desk-pet/pet-project',method:'POST',headers:marker},
       {writeHead(n){assert.equal(n,200)},end(body){assert.equal(JSON.parse(body).path,fs.realpathSync.native(oldRoot))}})
     const legacyPath=fs.realpathSync.native(oldRoot)
-    const workspace={id:'keep-id',path:legacyPath,title:'宠物',sessionIds:['whale','sakiko']}
+    // DSH 0.4 keeps the directory in the workspace's default environment.
+    const legacyEnvironments=new Map([['env-legacy',legacyPath]])
+    const workspace={id:'keep-id',defaultEnvironmentId:'env-legacy',title:'宠物',sessionIds:['whale','sakiko']}
     const other={id:'other',title:'Personal'}
     const calls=[]
-    const registry={resolveByPath:p=>p===legacyPath?workspace:null,list:()=>[workspace,other]}
+    const registry={resolveByPath:p=>p===legacyPath?workspace:null,list:()=>[workspace,other],
+      environments:{mainDirectory:id=>legacyEnvironments.get(id)}}
     const controller={async rename(req){calls.push(req);workspace.title=req.title}}
     const legacyCtx={webServer:{register(){}},get:key=>({workspaceRegistry:registry,workspaceController:controller})[key]}
     const open=()=>legacy.handleDeskPetRequest({url:'/dsh-desk-pet/pet-project',method:'POST',headers:marker},
@@ -101,10 +104,10 @@ try {
     await open()
     assert.equal(calls.length,1)
     other.title='Personal'
-    workspace.path=path.dirname(legacyPath)
+    legacyEnvironments.set('env-legacy',path.dirname(legacyPath))
     await open()
     assert.equal(calls.length,1)
-    workspace.path=legacyPath
+    legacyEnvironments.set('env-legacy',legacyPath)
     controller.rename=async()=>{throw Error('offline')}
     await open()
     assert.equal(workspace.title,'宠物')
@@ -116,7 +119,10 @@ try {
     console.log('Companion workspace title upgrades preserve IDs, paths, chats and custom titles')
   } finally { os.homedir=originalHome }
   // Test the actual HTTP handler and DSH prompt hook with isolated workspace membership.
-  const petProject={id:'pets',path:directory,sessionIds:['whale-chat','slime-chat','ordinary']}
+  const petEnvironments=new Map([['env-pets',directory]])
+  const petRegistry={environments:{mainDirectory:id=>petEnvironments.get(id)},
+    get:key=>key==='pets'?petProject:null}
+  const petProject={id:'pets',defaultEnvironmentId:'env-pets',sessionIds:['whale-chat','slime-chat','ordinary']}
   const hooks = new Map()
   const selection={provider:'work',model:'flash',reasoningEffort:'max'}
   const choices=new Map()
@@ -128,7 +134,7 @@ try {
     agents:{get:id=>({id,model:{current:()=>choices.get(id)||selection,select:next=>choices.set(id,next)}})}
   }
   const ctx={
-    get:name=>name==='workspaceRegistry'?{resolveByPath:p=>p===directory?petProject:null,get:key=>key==='pets'?petProject:null}:services[name],
+    get:name=>name==='workspaceRegistry'?{...petRegistry,resolveByPath:p=>p===directory?petProject:null}:services[name],
     webServer:{register(){}},on(name,fn){hooks.set(name,fn);return ()=>hooks.delete(name)}
   }
   apply(ctx)
@@ -168,6 +174,10 @@ try {
   await handleDeskPetRequest({url:'/dsh-desk-pet/pet-project',method:'POST',headers:{...marker,'x-pet-skin':'whale'}},
     {writeHead(n){assert.equal(n,200)},end(bytes){history=JSON.parse(bytes)}},ctx)
   assert.deepEqual(history,{path:directory,history:['whale-chat']})
+  // A directory read through the environment is the only membership proof on 0.4.
+  petEnvironments.set('env-pets',path.dirname(directory))
+  await bind('whale-chat','whale','Off directory',400)
+  petEnvironments.set('env-pets',directory)
   petProject.sessionIds.push('older-chat')
   await bind('older-chat','whale','Prior address')
   assert.match((await assemble('whale-chat')).text,/Prior address/)

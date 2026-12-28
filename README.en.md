@@ -1,4 +1,6 @@
-# Companion for DSH 2.13.0
+# Companion for DSH 2.14.0
+
+DSH 0.4.0-rc.1 moved a workspace's directory into its default environment. The companion reads it through the registry, so both the 0.3 and 0.4 lines install; the requirement is now `^0.3.0-rc.2 || ^0.4.0-rc.1`. Existing chats, personas and titles are unchanged.
 
 Select **DeepSeek · 3D** for six Blender animations. Other states reuse clips. Local GLB skin packages are supported. Reduced motion and unavailable WebGL use a still poster. The release does not bundle Live2D.
 
@@ -6,7 +8,7 @@ High-pressure output adds a lightning bolt and sweat cue. Layered seated compani
 
 [中文说明](./README.md) · [Acceptance checks](#acceptance-checks)
 
-Companion sits above the composer and follows the selected conversation. `Deepseek(*)` is the default. Deepseek (without the flower), Claude(Deepseek) and Gel Slime are also bundled. Open **Plugins** in DSH, add the plugin directory or install the package through the plugin manager, then enable **Companion**. Requires Node.js 20 or later and DSH matching `^0.3.0-rc.2`.
+Companion sits above the composer and follows the selected conversation. `Deepseek(*)` is the default. Deepseek (without the flower), Claude(Deepseek) and Gel Slime are also bundled. Open **Plugins** in DSH, add the plugin directory or install the package through the plugin manager, then enable **Companion**. Requires Node.js 20 or later and DSH matching `^0.3.0-rc.2 || ^0.4.0-rc.1`.
 
 The list starts with Deepseek, `Deepseek(*)`, then Claude(Deepseek). Each has its own chat and preferences. Opening an existing companion chat upgrades only exact legacy default titles.
 

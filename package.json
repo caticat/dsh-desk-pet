@@ -1,6 +1,6 @@
 {
   "name": "dsh-desk-pet",
-  "version": "2.13.0",
+  "version": "2.14.0",
   "description": "Companion for DeepSeek Harness with individual chats, personas, animations and phrases. Includes five companions including a Blender GLB model and supports optional skins.",
   "type": "module",
   "author": "caticat",
@@ -69,7 +69,7 @@
     }
   },
   "engines": {
-    "dsh": "^0.3.0-rc.2",
+    "dsh": "^0.3.0-rc.2 || ^0.4.0-rc.1",
     "node": ">=20"
   },
   "scripts": {
