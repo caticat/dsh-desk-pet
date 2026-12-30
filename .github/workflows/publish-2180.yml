@@ -1,9 +1,9 @@
-name: Publish dsh-desk-pet 2.18.0
+name: Verify dsh-desk-pet 2.18.0
 on:
   push:
     branches: [publish-dsh-desk-pet-2.18.0]
 permissions:
-  contents: write
+  contents: read
 concurrency: dsh-desk-pet-2180
 jobs:
   release:
@@ -31,7 +31,11 @@ jobs:
           
           原角色设计 [上善无形](https://b23.tv/Kn7yvnF)，女仆鲸鱼娘设计 [ZipZipPipe](https://www.bilibili.com/video/BV1tE9XBbErS/)。角色素材按 [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/) 共享。
           EOF
-      - name: Publish v2.18.0
+      - name: Verify published package
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create v2.18.0 dsh-desk-pet-2.18.0.tgz --repo caticat/dsh-desk-pet --target 3d46800f9f0a28820fceca01b00097c5e8bec927 --title "伙伴 v2.18.0 · Live2D 独立动作" --notes-file notes.md
+        run: |
+          set -eu
+          gh release download v2.18.0 --repo caticat/dsh-desk-pet --pattern 'dsh-desk-pet-2.18.0.tgz' --dir published
+          echo '3cb1782bcaf187d2d1d7cf3953011ca18dd7b9820d7aa3c7e6cf96b047fcd77b  published/dsh-desk-pet-2.18.0.tgz' | sha256sum -c -
+          cmp dsh-desk-pet-2.18.0.tgz published/dsh-desk-pet-2.18.0.tgz
