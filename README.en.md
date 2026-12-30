@@ -1,8 +1,8 @@
-# Companion for DSH 2.17.0
+# Companion for DSH 2.18.0
 
 New installations start with DeepSeek in Live2D. Change Appearance in Settings or the companion’s context menu to switch between Live2D, Original and 3D without changing chats, personality or stats. All three appearances use the main DeepSeek profile. Old model-specific chats are left untouched and are no longer listed separately.
 
-Six base clips combine with gestures and effects for 19 states. Eco, Balanced and High target 10/24/5, 15/30/10 and 30/60/15 fps respectively for idle, active and sleep. Recorded playback is capped at 30 fps. Real-time playback supports subtle eye movement and recorded playback uses a gentle tilt.
+Each of the 19 Live2D states has its own motion and recorded sheet. 3D uses six base clips. Balanced and High retain one spare sheet for up to four seconds. High predicts switches between reading and typing. Eco keeps only the current sheet. Eco, Balanced and High target 10/24/5, 15/30/10 and 30/60/15 fps respectively for idle, active and sleep. Recorded playback is capped at 30 fps. Real-time playback supports subtle eye movement and recorded playback uses a gentle tilt.
 
  When real-time rendering is installed, you can still choose recorded playback. The preview and overlay share decoded sheets, and the player releases its sheet when hidden. Disabling notifications also stops polling.
 

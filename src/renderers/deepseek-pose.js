@@ -32,10 +32,9 @@ export function attachDeepSeekPose(model,expression={}) {
     const oldHair=values[hair]
     if(hair>=0)values[hair]=Math.max(-1,Math.min(1,oldHair+x*.13+
       (pose==='petted' && zone==='tuft'?Math.sin(performance.now()*.025)*.45:0)))
-    const wag=tail>=0 && ['celebrating','petted'].includes(pose)
+    const wag=tail>=0 && pose==='petted' && zone==='tail'
     const oldTail=values[tail]
     if(wag)values[tail]=Math.sin(performance.now()*.016)*(zone==='tail'?1:.7)
-    if(pose==='petted' && winner===0)values[indices[7]]=1
     // Both eyes are single meshes. Translate each only a fraction of its width.
     try {
       // Some Core builds keep unchanged meshes across updates. Undo the previous offset first.

@@ -803,7 +803,7 @@ var deskPet = (() => {
       overhang: ["deepseek-3d", "deepseek-live2d"].includes(id) ? 0.137 : 0.18,
       name: { zh: label2, en: label2 },
       description: {
-        "deepseek-live2d": { zh: "六组动作，支持实时和预渲染播放。", en: "Six real-time or recorded animations." },
+        "deepseek-live2d": { zh: "19 组独立动作，支持实时和预渲染播放。", en: "19 real-time or recorded animations." },
         "deepseek-3d": { zh: "Blender 骨骼模型 · 六种动作。", en: "Blender model with six animations." },
         deepseek: { zh: "无花版 · 蓝发与白色发带，19 种姿态。", en: "Blue hair and white headband · 19 poses." },
         whale: { zh: "女仆装与向日葵发饰，19 种姿态。", en: "Maid outfit and sunflower · 19 poses." },
@@ -3360,7 +3360,8 @@ var deskPet = (() => {
       entry.ready = (async () => {
         await image.decode();
         if (!entry.refs) return;
-        if (image.naturalWidth !== 2880 || image.naturalHeight !== 2304) throw Error("Invalid animation sheet");
+        if (image.naturalWidth !== 2880 || image.naturalHeight % 192 || image.naturalHeight < 192 || image.naturalHeight > 2304) throw Error("Invalid animation sheet");
+        entry.frames = image.naturalHeight / 192 * 15;
         const bitmap = window.createImageBitmap ? await window.createImageBitmap(image) : image;
         entry.image = null;
         if (!entry.refs) {
@@ -3376,6 +3377,9 @@ var deskPet = (() => {
       ready: entry.ready,
       get bitmap() {
         return entry.bitmap;
+      },
+      get frames() {
+        return entry.frames;
       },
       release() {
         if (released) return;
@@ -3394,49 +3398,79 @@ var deskPet = (() => {
     const previousFrame = document.createElement("canvas");
     previousFrame.width = previousFrame.height = 192;
     const copy = previousFrame.getContext("2d");
-    let clip, lease, timeout, previous, elapsed = 0, lastIndex = -1, patTime = 0, lastPat, fade = 0, fading = false;
-    function select(key3) {
+    let clip, lease, timeout, previous, elapsed = 0, lastIndex = -1, fade = 0, transition = 0.12, fading = false;
+    let spare, expiry, prefetch;
+    function acquire(key3) {
       const name = recordedSheet(key3);
       if (!name) throw Error("Unknown animation");
       const url = new URL("recorded/" + name, root);
       url.searchParams.set("v", revision);
+      return acquireSheet(url.href);
+    }
+    function evict() {
+      clearTimeout(expiry);
+      clearTimeout(prefetch);
+      prefetch = null;
+      spare?.lease.release();
+      spare = null;
+    }
+    function keep(key3, entry) {
+      spare = { key: key3, lease: entry };
+      expiry = setTimeout(evict, 4e3);
+    }
+    function select(key3, quality, main) {
+      const hit = spare?.key === key3 ? spare.lease : null;
+      if (hit) spare = null;
+      evict();
       clearTimeout(timeout);
-      lease?.release();
+      if (main && quality !== "eco" && lease?.bitmap) keep(clip, lease);
+      else lease?.release();
       clip = key3;
-      const active = lease = acquireSheet(url.href);
+      const active = lease = hit || acquire(key3);
       timeout = setTimeout(failed, 15e3);
       active.ready.then(() => {
-        if (lease === active) clearTimeout(timeout);
+        if (lease !== active) return;
+        clearTimeout(timeout);
+        const next = key3 === "Read:0" ? "Type:0" : key3 === "Type:0" ? "Read:0" : null;
+        if (main && quality === "high" && next && spare?.key !== next) {
+          prefetch = setTimeout(() => {
+            evict();
+            const predicted = acquire(next);
+            keep(next, predicted);
+            predicted.ready.catch(() => {
+              if (spare?.lease === predicted) evict();
+            });
+          }, 650);
+        }
       }, () => {
         if (lease === active) failed();
       });
     }
     return {
-      frame(key3, dt, { pose, reaction }) {
-        if (clip !== key3) select(key3);
+      frame(key3, dt, { quality, main }) {
+        if (clip !== key3) select(key3, quality, main);
+        if (quality === "eco" && (spare || prefetch)) evict();
         const sheet = lease.bitmap;
         if (!sheet) return null;
         const changed = previous !== key3;
         if (previous && changed) {
           copy.clearRect(0, 0, 192, 192);
           copy.drawImage(canvas, 0, 0);
-          fade = 0.12;
+          transition = Math.min(0.12, lease.frames / 300);
+          fade = Math.max(0, transition - Math.min(dt, 1 / 30));
         } else fade = Math.max(0, fade - dt);
-        elapsed = changed ? 0 : (elapsed + dt) % 6;
-        if (lastPat !== reaction) patTime = 0;
-        lastPat = reaction;
-        patTime = pose === "petted" ? patTime + dt : 0;
-        const index = pose === "petted" && key3 === "Idle:0" && patTime < 0.58 ? 51 : Math.round(elapsed * 30) % 180;
+        elapsed = changed ? 0 : (elapsed + dt * 30) % lease.frames;
+        const index = Math.floor(elapsed);
         if (!changed && index === lastIndex && !fade && !fading) return;
         previous = key3;
         lastIndex = index;
         fading = fade > 0;
         ctx.clearRect(0, 0, 192, 192);
-        ctx.globalAlpha = 1 - fade / 0.12;
+        ctx.globalAlpha = 1 - fade / transition;
         ctx.drawImage(sheet, index % 15 * 192, Math.floor(index / 15) * 192, 192, 192, 0, 0, 192, 192);
         if (fade) {
           ctx.globalCompositeOperation = "lighter";
-          ctx.globalAlpha = fade / 0.12;
+          ctx.globalAlpha = fade / transition;
           ctx.drawImage(previousFrame, 0, 0);
           ctx.globalCompositeOperation = "source-over";
         }
@@ -3444,6 +3478,7 @@ var deskPet = (() => {
         return fade > 0;
       },
       dispose() {
+        evict();
         clearTimeout(timeout);
         lease?.release();
         lease = null;
@@ -4128,9 +4163,10 @@ var deskPet = (() => {
           const ease = 1 - Math.exp(-dt * 7);
           gazeX += ((target?.x ?? (glance ? look : 0)) - gazeX) * ease;
           gazeY += ((target?.y ?? (["reading", "working-calm", "executing"].includes(pose) ? 0.5 : residual)) - gazeY) * ease;
-          const blending = player.frame(clip, dt, { x: gazeX, y: gazeY, pose, zone: current.current.reaction?.zone, reaction: current.current.reaction });
+          const blending = player.frame(clip, dt, { x: gazeX, y: gazeY, pose, quality, main: current.current.main, zone: current.current.reaction?.zone });
           const fps = frameRate(quality, pose, rig.recorded, blending === true);
           if (rig.recorded) {
+            if (blending !== null && canvas.dataset.clip !== clip) canvas.dataset.clip = clip;
             const transform = "rotate(" + (gazeX * 2).toFixed(2) + "deg) translateY(" + (gazeY * 0.9).toFixed(2) + "%)";
             if (canvas.style.transform !== transform) canvas.style.transform = transform;
           }
@@ -5242,7 +5278,7 @@ var deskPet = (() => {
       ),
       msg && h("p", { role: "status" }, msg.failed ? t("hub.partial") + " " + msg.failed.join(", ") : t(msg)),
       h("h4", null, t("v.diagnostics")),
-      h("div", { className: "dp-note" }, t("meta.title") + " 2.17.0 · " + t("prefs.diagnostic", {
+      h("div", { className: "dp-note" }, t("meta.title") + " 2.18.0 · " + t("prefs.diagnostic", {
         name: skinText2(skin?.name) || snap.settings.skin,
         version: skin?.version || "—",
         count: skin?.kind === "slime" ? "SVG" : t("preview.coverage", { n: Object.keys(skin?.poses || {}).length, total: poseKeys.length }),

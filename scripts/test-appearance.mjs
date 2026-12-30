@@ -102,7 +102,8 @@ await wait('recorded')
 assert.equal(await p.evaluate(()=>store.get().settings.skin),'deepseek')
 for(const pose of poseKeys){
  await p.evaluate(pose=>store.put({pose}),pose)
- await p.waitForTimeout(200)
+ const clip=JSON.parse(fs.readFileSync('assets/skins/deepseek-live2d/manifest.json')).model.clips[pose]
+ await p.waitForFunction(key=>document.querySelector('#test canvas')?.dataset.clip===key,clip)
  assert.equal(await p.locator('#test canvas').getAttribute('data-mode'),'recorded')
 }
 for(let n=0;n<25;n++){

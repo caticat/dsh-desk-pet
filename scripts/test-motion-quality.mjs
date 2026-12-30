@@ -17,16 +17,20 @@ for(const animation of doc.animations){
     assert.ok(glb.subarray(offset,offset+stride).equals(glb.subarray(offset+240*stride,offset+241*stride)))
   }
 }
-for(const name of names){
+const live=JSON.parse(read('deepseek-live2d/manifest.json'))
+const clips=new Set(Object.values(live.model.clips))
+assert.equal(clips.size,19)
+for(const key of clips){
+  const name=key.split(':')[0]
   const {Meta,Curves}=JSON.parse(read('deepseek-live2d/motions/'+name+'.motion3.json'))
   assert.equal(Meta.Fps,60)
-  assert.equal(Meta.Duration,6)
+  assert.ok(Meta.Duration>=.5 && Meta.Duration<=6 && Number.isInteger(Meta.Duration*2))
   assert.equal(Curves.length,Meta.CurveCount)
   let total=0
   for(const {Segments:s} of Curves){
-    assert.ok([5,1082].includes(s.length))
+    assert.ok([5,Meta.Duration*180+2].includes(s.length))
     assert.equal(s[1],s.at(-1))
-    assert.equal(s.at(-2),6)
+    assert.equal(s.at(-2),Meta.Duration)
     for(let i=2;i<s.length;i+=3){
       assert.equal(s[i],0)
       assert.ok(s[i+1]>s[i-2] && Number.isFinite(s[i+2]))
@@ -38,6 +42,6 @@ for(const name of names){
   const webp=read('deepseek-live2d/'+name+'.webp')
   assert.equal(webp.toString('ascii',12,16),'VP8X')
   assert.equal(webp.readUIntLE(24,3)+1,2880)
-  assert.equal(webp.readUIntLE(27,3)+1,2304)
+  assert.equal(webp.readUIntLE(27,3)+1,Meta.Duration*384)
 }
-console.log('Six built-in GLB and Live2D loops and 30 fps sheets passed')
+console.log('Six GLB and nineteen Live2D loops and 30 fps sheets passed')

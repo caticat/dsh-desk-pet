@@ -48,6 +48,97 @@
           "FadeInTime": 0.48,
           "FadeOutTime": 0.48
         }
+      ],
+      "Full": [
+        {
+          "File": "motions/Full.motion3.json",
+          "FadeInTime": 0.08,
+          "FadeOutTime": 0.09
+        }
+      ],
+      "Anxious": [
+        {
+          "File": "motions/Anxious.motion3.json",
+          "FadeInTime": 0.08,
+          "FadeOutTime": 0.09
+        }
+      ],
+      "Critical": [
+        {
+          "File": "motions/Critical.motion3.json",
+          "FadeInTime": 0.08,
+          "FadeOutTime": 0.09
+        }
+      ],
+      "Wait": [
+        {
+          "File": "motions/Wait.motion3.json",
+          "FadeInTime": 0.08,
+          "FadeOutTime": 0.09
+        }
+      ],
+      "Grab": [
+        {
+          "File": "motions/Grab.motion3.json",
+          "FadeInTime": 0.08,
+          "FadeOutTime": 0.09
+        }
+      ],
+      "Execute": [
+        {
+          "File": "motions/Execute.motion3.json",
+          "FadeInTime": 0.08,
+          "FadeOutTime": 0.09
+        }
+      ],
+      "Compact": [
+        {
+          "File": "motions/Compact.motion3.json",
+          "FadeInTime": 0.08,
+          "FadeOutTime": 0.09
+        }
+      ],
+      "Cheer": [
+        {
+          "File": "motions/Cheer.motion3.json",
+          "FadeInTime": 0.08,
+          "FadeOutTime": 0.09
+        }
+      ],
+      "Oops": [
+        {
+          "File": "motions/Oops.motion3.json",
+          "FadeInTime": 0.08,
+          "FadeOutTime": 0.09
+        }
+      ],
+      "Pat": [
+        {
+          "File": "motions/Pat.motion3.json",
+          "FadeInTime": 0.08,
+          "FadeOutTime": 0.09
+        }
+      ],
+      "Rise": [
+        {
+          "File": "motions/Rise.motion3.json",
+          "FadeInTime": 0.08,
+          "FadeOutTime": 0.09
+        }
+      ],
+      "Fall": [
+        {
+          "File": "motions/Fall.motion3.json",
+          "FadeInTime": 0.08,
+          "FadeOutTime": 0.09
+        }
+      ],
+      "Land": [
+        {
+          "File": "motions/Land.motion3.json",
+          "FadeInTime": 0.08,
+          "FadeOutTime": 0.09
+        }
       ]
     }
   },

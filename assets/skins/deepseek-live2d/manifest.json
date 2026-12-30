@@ -1,6 +1,6 @@
 {
   "id": "deepseek-live2d",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "name": {
     "zh": "DeepSeek · Live2D",
     "en": "DeepSeek · Live2D"
@@ -20,21 +20,45 @@
       "motions/Rush.motion3.json",
       "motions/Sleep.motion3.json",
       "motions/Think.motion3.json",
-      "motions/Type.motion3.json"
+      "motions/Type.motion3.json",
+      "motions/Full.motion3.json",
+      "motions/Anxious.motion3.json",
+      "motions/Critical.motion3.json",
+      "motions/Wait.motion3.json",
+      "motions/Grab.motion3.json",
+      "motions/Execute.motion3.json",
+      "motions/Compact.motion3.json",
+      "motions/Cheer.motion3.json",
+      "motions/Oops.motion3.json",
+      "motions/Pat.motion3.json",
+      "motions/Rise.motion3.json",
+      "motions/Fall.motion3.json",
+      "motions/Land.motion3.json"
     ],
     "clips": {
       "idle-calm": "Idle:0",
       "thinking": "Think:0",
       "working-calm": "Type:0",
       "working-stressed": "Rush:0",
-      "executing": "Type:0",
-      "waiting": "Think:0",
+      "executing": "Execute:0",
+      "waiting": "Wait:0",
       "reading": "Read:0",
-      "sleeping": "Sleep:0"
+      "sleeping": "Sleep:0",
+      "idle-full": "Full:0",
+      "idle-anxious": "Anxious:0",
+      "idle-critical": "Critical:0",
+      "grabbed": "Grab:0",
+      "compacting": "Compact:0",
+      "celebrating": "Cheer:0",
+      "error": "Oops:0",
+      "petted": "Pat:0",
+      "rising": "Rise:0",
+      "falling": "Fall:0",
+      "landing": "Land:0"
     }
   },
   "description": {
-    "zh": "六组动作，支持本机实时渲染和预渲染动画。",
-    "en": "Six motions with local real-time rendering or recorded playback."
+    "zh": "19 组独立动作，支持实时和预渲染播放。",
+    "en": "19 dedicated animations with real-time or recorded playback."
   }
 }

@@ -279,7 +279,7 @@ try {
   assert.ok(live?.builtin && live.renderer==='live2d')
   const groups=JSON.parse(fs.readFileSync(new URL('../assets/skins/deepseek-live2d/DeepSeek.model3.json',import.meta.url))).FileReferences.Motions
   const clips=new Set(Object.values(live.model.clips))
-  assert.ok(clips.size>=6)
+  assert.equal(clips.size,19)
   for(const clip of clips){
     const [group,index]=clip.split(':')
     assert.ok(groups[group]?.[Number(index)],clip)

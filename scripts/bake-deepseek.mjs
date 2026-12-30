@@ -1,7 +1,7 @@
 import {chromium} from '../.preview/rig-test/node_modules/playwright-core/index.mjs'
 import fs from 'node:fs'
 const dir='assets/skins/deepseek-live2d/'
-const browser=await chromium.launch({channel:'msedge',headless:true})
+const browser=await chromium.launch({channel:'msedge',headless:true,args:['--enable-unsafe-swiftshader','--use-angle=swiftshader']})
 try{
 const page=await browser.newPage()
 page.on('console',m=>console.log(m.text().slice(0,90)))
@@ -36,14 +36,18 @@ p.frame('Idle:0',.05)
 })
 await page.waitForTimeout(400)
 await page.evaluate(()=>p.frame('Idle:0',.08))
-for(const name of ['Idle','Type','Read','Sleep','Rush','Think']){
+const names=Object.keys(JSON.parse(fs.readFileSync(dir+'DeepSeek.model3.json')).FileReferences.Motions)
+for(const name of names){
+ if(process.argv.includes('--missing') && fs.existsSync(dir+name+'.webp'))continue
  const [url,poster]=await page.evaluate(async name=>{
  const sheet=document.createElement('canvas'),ctx=sheet.getContext('2d')
- sheet.width=2880;sheet.height=2304
+
  const {Curves,Meta}=await (await fetch('motions/'+name+'.motion3.json')).json()
- if(Meta.Fps!==60||Meta.Duration!==6)throw Error('Unexpected motion timing')
+ const frames=Meta.Duration*30
+ sheet.width=2880;sheet.height=192*(frames/15)
+ if(Meta.Fps!==60||frames%15||frames>180)throw Error('Unexpected motion timing')
  let poster
- for(let i=0;i<180;i++){
+ for(let i=0;i<frames;i++){
   window.sample=Object.fromEntries(Curves.map(({Id,Segments:s})=>{
    const v=s.length===5?s[1]:s[6*i+1]
    if(!Number.isFinite(v))throw Error(Id)

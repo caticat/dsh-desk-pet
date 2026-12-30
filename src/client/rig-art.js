@@ -97,9 +97,10 @@ export function mountRig(canvas,meta,current,base=routeBase()){
         const ease=1-Math.exp(-dt*7)
         gazeX+=((target?.x ?? (glance ? look : 0))-gazeX)*ease
         gazeY+=((target?.y ?? (['reading','working-calm','executing'].includes(pose) ? .5 : residual))-gazeY)*ease
-        const blending=player.frame(clip,dt,{x:gazeX,y:gazeY,pose,zone:current.current.reaction?.zone,reaction:current.current.reaction})
+        const blending=player.frame(clip,dt,{x:gazeX,y:gazeY,pose,quality,main:current.current.main,zone:current.current.reaction?.zone})
         const fps=frameRate(quality,pose,rig.recorded,blending===true)
         if(rig.recorded){
+          if(blending!==null && canvas.dataset.clip!==clip)canvas.dataset.clip=clip
           const transform='rotate('+(gazeX*2).toFixed(2)+'deg) translateY('+(gazeY*.9).toFixed(2)+'%)'
           if(canvas.style.transform!==transform)canvas.style.transform=transform
         }
