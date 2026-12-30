@@ -9,7 +9,7 @@ import {personality} from './personality.js'
 import { poseKeys } from '../../actions.js'
 import { React,h,services } from './runtime.js'
 import { store,writeSettings,readSettings,clampSize,useSnapshot } from './state.js'
-import { useSkins,skinMeta,manageSkin,importSkin,loadSkins } from './skins.js'
+import { appearance, profileList, variants, useSkins,skinMeta,manageSkin,importSkin,loadSkins } from './skins.js'
 
 const button=(title,onClick,props={})=>h('button',{type:'button',onClick,...props},title)
 
@@ -47,8 +47,9 @@ export function Manager({skin,t,busy,run,catalog=[]}) {
 }
 
 // Single-companion files never carry global settings, links or other roles.
-const fields=['personalities','poseOverrides','movement','defaultActions','effectOverrides','lines']
+const fields=['appearances','personalities','poseOverrides','movement','defaultActions','effectOverrides','lines']
 const sections=[
+  ['rig.look',['appearances']],
   ['profile.title',['personalities']],
   ['hub.drawing',['poseOverrides']],
   ['hub.posture',['movement']],
@@ -200,7 +201,7 @@ export function Maintenance({t,skinText,openInstalled}) {
       button(t('skin.cancel'),()=>setRestore(null),{disabled:working})),
     msg && h('p',{role:'status'},msg.failed?t('hub.partial')+' '+msg.failed.join(', '):t(msg)),
     h('h4',null,t('v.diagnostics')),
-    h('div',{className:'dp-note'},t('meta.title')+' 2.12.0 · '+t('prefs.diagnostic',{
+    h('div',{className:'dp-note'},t('meta.title')+' '+__PLUGIN_VERSION__+' · '+t('prefs.diagnostic',{
       name:skinText(skin?.name)||snap.settings.skin,version:skin?.version||'—',
       count:skin?.kind==='slime'?'SVG':t('preview.coverage',{n:Object.keys(skin?.poses||{}).length,total:poseKeys.length}),
       state:t('pose.'+activityPose(snap.level||'calm',snap.activity||'idle',snap.running))
@@ -254,6 +255,8 @@ export function Quick({point,close}) {
   const {settings,sessionId,pauseUntil}=useSnapshot()
   const {list}=useSkins()
   const [panel,setPanel]=React.useState(false)
+  const profile=skinMeta(settings.skin)
+  const art=appearance(profile,settings)
   const showingPhoto=panel?.photoFor===settings.skin
   const request=React.useRef(null)
   const [asking,setAsking]=React.useState(false)
@@ -297,7 +300,10 @@ export function Quick({point,close}) {
     h('div',{className:'dp-head'},showingPhoto?button('‹ '+t('skin.label'),()=>setPanel(false)):h('strong',null,t('skin.label')),button('×',close,{'aria-label':t('v.close')})),
     showingPhoto ? h(Moment,{key:settings.skin,id:settings.skin,t,fallback:panel.fallback}) : panel===true ? h(services.Panel) : h('div',{className:'dp-detail'},
       h('select',{value:settings.skin,'aria-label':t('skin.label'),onChange:e=>writeSettings({skin:e.target.value})},
-        (list||[]).map(item=>h('option',{key:item.id,value:item.id},typeof item.name?.[services.language()]==='string'?item.name[services.language()]:item.id))),
+        profileList(list||[],settings).map(item=>h('option',{key:item.id,value:item.id},item.builtin && variants.includes(item.id)?'DeepSeek':typeof item.name?.[services.language()]==='string'?item.name[services.language()]:item.id))),
+      profile?.builtin && variants.includes(profile.id) && h('label',{className:'dp-head'},t('rig.look'),
+        h('select',{'data-action':'quick-appearance',value:art.id,onChange:e=>writeSettings({appearances:{...settings.appearances,[profile.id]:e.target.value}})},
+          variants.filter(id=>list?.some(s=>s.builtin && s.id===id)).map(id=>h('option',{key:id,value:id},t('rig.'+id))))),
       h(PetChat,{key:settings.skin,skin:settings.skin,t,close}),
       button(asking?t('photo.sending'):t(mode==='local'?'photo.ask':'photo.paidAsk'),
         askPhoto,{'data-action':'moment',disabled:asking,title:t(mode==='auto'?'photo.chatHint':mode==='custom'?'photo.cost':'photo.local')}),

@@ -130,6 +130,7 @@ const PLUGIN_ROOT = path.dirname(fileURLToPath(import.meta.url))
 // Every bundled skin lives in its own directory under `assets/skins/<id>/`, with
 // a `manifest.json` beside its pose folders. Adding a skin is dropping in a
 // directory: nothing here enumerates them by hand.
+const pluginVersion=JSON.parse(fs.readFileSync(path.join(PLUGIN_ROOT,'package.json'),'utf8')).version
 const BUNDLED_SKINS_DIR = path.join(PLUGIN_ROOT, 'assets', 'skins')
 const CATALOG_PATH = path.join(BUNDLED_SKINS_DIR, 'catalog.json')
 // DSH identifies projects by path. Reuse existing installations without moving chats.
@@ -308,7 +309,13 @@ function normalizeSkinManifest(manifest, source, baseId) {
 
 // Bundled skins are discovered from disk, not listed by hand: each directory
 // under `assets/skins/` with a manifest is one skin. The slime stays in code.
-async function bundledSkins() {
+// Built-in manifests are immutable for the lifetime of this plugin instance.
+let bundledCatalog
+async function bundledSkins(){
+  bundledCatalog ??= readBundledSkins().catch(error=>{bundledCatalog=null;throw error})
+  return bundledCatalog
+}
+async function readBundledSkins() {
   const list = []
   let entries = []
   try {
@@ -581,7 +588,15 @@ const jobs = new Map()
 const backupDir = id => path.join(USER_SKINS_DIR,'.backup-'+id)
 function compatible(m) {
   return m.minPluginVersion === undefined || (typeof m.minPluginVersion==='string' &&
-    !!semver.valid(m.minPluginVersion) && semver.lte(m.minPluginVersion,'2.12.0'))
+    !!semver.valid(m.minPluginVersion) && semver.lte(m.minPluginVersion,pluginVersion))
+}
+// Reuse only the two shipped model plans. User files always go through fresh validation.
+const modelSources=new Map()
+function bundledModel(id){
+  if(!['deepseek-3d','deepseek-live2d'].includes(id))throw Error('Not a bundled model')
+  if(!modelSources.has(id))modelSources.set(id,diskSource(path.join(BUNDLED_SKINS_DIR,id),id)
+    .catch(error=>{modelSources.delete(id);throw error}))
+  return modelSources.get(id)
 }
 async function diskSource(dir,id) {
   if (!(await fsp.lstat(dir)).isDirectory()) throw Error('Invalid skin directory')
@@ -910,7 +925,7 @@ export async function handleDeskPetRequest(req, res, ctx) {
   if(method==='GET' && /^recorded\/(Idle|Think|Type|Rush|Read|Sleep)\.webp$/.test(rest)){
     const file=path.join(BUNDLED_SKINS_DIR,'deepseek-live2d',path.basename(rest))
     if(!fs.existsSync(file))return sendJson(res,404,{error:'Missing animation'})
-    res.writeHead(200,{'Content-Type':'image/webp','Cache-Control':'no-cache'})
+    res.writeHead(200,{'Content-Type':'image/webp','Cache-Control':'private, max-age=3600'})
     return fs.createReadStream(file).on('error',()=>res.destroy?.()).pipe(res)
   }
   if(method==='GET' && rest.startsWith('model/')){
@@ -918,11 +933,12 @@ export async function handleDeskPetRequest(req, res, ctx) {
     if(!isValidSkinId(id))return sendJson(res,404,{error:'model'})
     try{
       const userDir=path.join(USER_SKINS_DIR,id)
-      const {manifest,read}=await diskSource(fs.existsSync(userDir)?userDir:path.join(BUNDLED_SKINS_DIR,id),id)
+      const bundled=!fs.existsSync(userDir)
+      const {manifest,read}=await (bundled?bundledModel(id):diskSource(userDir,id))
       const file=segments.join('/')
       if(!rigPlan(manifest).files.includes(file))throw Error('not listed')
       const data=await read(file)
-      res.writeHead(200,{'Content-Type':'application/octet-stream','X-Content-Type-Options':'nosniff','Cache-Control':'no-store'})
+      res.writeHead(200,{'Content-Type':'application/octet-stream','X-Content-Type-Options':'nosniff','Cache-Control':bundled?'private, max-age=3600':'no-store'})
       return res.end(data)
     }catch{return sendJson(res,404,{error:'model'})}
   }

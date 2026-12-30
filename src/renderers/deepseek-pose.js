@@ -1,5 +1,5 @@
 // Choose one discrete pose after Cubism blends motions. Keep continuous axes intact.
-export function attachDeepSeekPose(model) {
+export function attachDeepSeekPose(model,expression={}) {
   const core = model.getModel()
   const { ids, values } = core.parameters
   const names = ['Rest','Think','Keyboard','Hold','Rush','Read','Sleep','Blink']
@@ -9,6 +9,10 @@ export function attachDeepSeekPose(model) {
 
   const original = model.update
   const raw = new Float32Array(indices.length)
+  const eyes=['EyeL','EyeR'].map(id=>core.drawables.ids.indexOf(id)).filter(i=>i>=0)
+  const tail=ids.indexOf('ParamTail')
+  const savedEyes=new Map()
+  const hair=ids.indexOf('ParamHairFront')
   let previous = 0
   model.update = function (...args) {
     for (let i = 0; i < indices.length; ++i) raw[i] = values[indices[i]]
@@ -24,9 +28,38 @@ export function attachDeepSeekPose(model) {
     values[indices[5]] = +(winner === 3 && !sleep)
     values[indices[6]] = +sleep
     values[indices[7]] = +(sleep || (!rush && raw[7] >= 0.5))
+    const {pose,x=0,y=0,zone}=expression
+    const oldHair=values[hair]
+    if(hair>=0)values[hair]=Math.max(-1,Math.min(1,oldHair+x*.13+
+      (pose==='petted' && zone==='tuft'?Math.sin(performance.now()*.025)*.45:0)))
+    const wag=tail>=0 && ['celebrating','petted'].includes(pose)
+    const oldTail=values[tail]
+    if(wag)values[tail]=Math.sin(performance.now()*.016)*(zone==='tail'?1:.7)
+    if(pose==='petted' && winner===0)values[indices[7]]=1
+    // Both eyes are single meshes. Translate each only a fraction of its width.
     try {
-      return original.apply(this, args)
+      // Some Core builds keep unchanged meshes across updates. Undo the previous offset first.
+      for(const [index,points] of savedEyes)core.drawables.vertexPositions[index].set(points)
+      const result=original.apply(this, args)
+      for(const index of eyes){
+        const points=core.drawables.vertexPositions[index]
+        if(!points)continue
+        if(!savedEyes.has(index))savedEyes.set(index,new Float32Array(points.length))
+        savedEyes.get(index).set(points)
+        let left=Infinity,right=-Infinity
+        for(let i=0;i<points.length;i+=2){
+          left=Math.min(left,points[i]);right=Math.max(right,points[i])
+        }
+        const shift=(right-left)*.045
+        for(let i=0;i<points.length;i+=2){
+          points[i]+=x*shift
+          points[i+1]-=y*shift*.7
+        }
+      }
+      return result
     } finally {
+      if(wag)values[tail]=oldTail
+      if(hair>=0)values[hair]=oldHair
       for (let i = 0; i < indices.length; ++i) values[indices[i]] = raw[i]
     }
   }

@@ -583,7 +583,11 @@ var deskPet = (() => {
       notifyOnComplete: true,
       notifyWhenFocused: false,
       focusNotifyConfigured: true,
-      skin: DEFAULT_SKIN,
+      skin: "deepseek",
+      appearances: { deepseek: "deepseek-live2d" },
+      rigQuality: "balanced",
+      recordedOnly: false,
+      deepseekProfile: "deepseek",
       size: 128,
       thresholds: normalizeThresholds(null),
       x: null,
@@ -594,6 +598,15 @@ var deskPet = (() => {
       if (!raw) return next;
       var parsed = JSON.parse(raw);
       if (!parsed || typeof parsed !== "object") return next;
+      next.appearances = {};
+      for (const id of ["deepseek", "deepseek-live2d", "deepseek-3d"]) {
+        const value = parsed.appearances?.[id];
+        if (["deepseek", "deepseek-live2d", "deepseek-3d"].includes(value)) next.appearances[id] = value;
+      }
+      const priorProfile = parsed.deepseekProfile || parsed.skin;
+      if (["deepseek", "deepseek-3d", "deepseek-live2d"].includes(priorProfile)) next.deepseekProfile = priorProfile;
+      next.recordedOnly = parsed.recordedOnly === true;
+      if (["eco", "balanced", "high"].includes(parsed.rigQuality)) next.rigQuality = parsed.rigQuality;
       if (!backup && parsed.companionStats === true) next.companionStats = true;
       if (parsed.motionStyle === "lively") next.motionStyle = "lively";
       for (const key3 of ["decorations", "physicsMotion", "focusMode", "routines", "dayCycle", "quickMenu", "updateAlerts"]) if (typeof parsed[key3] === "boolean") next[key3] = parsed[key3];
@@ -719,6 +732,7 @@ var deskPet = (() => {
   function writeSettings(patch) {
     var current = store.get();
     var settings = Object.assign({}, current.settings, patch);
+    if (["deepseek", "deepseek-live2d", "deepseek-3d"].includes(settings.skin)) settings.deepseekProfile = settings.skin;
     let persisted = true;
     if (patch && patch.thresholds !== void 0) {
       settings.thresholds = normalizeThresholds(patch.thresholds);
@@ -736,11 +750,17 @@ var deskPet = (() => {
     store.put(nextPatch);
     return persisted;
   }
-  function useSnapshot() {
+  function useSnapshot(keys) {
     var pair = React.useState(store.get());
     var setSnapshot = pair[1];
     React.useEffect(function() {
-      const update = () => setSnapshot(store.get());
+      let previous = pair[0];
+      const update = () => {
+        const next = store.get();
+        if (keys && !keys.some((key3) => previous[key3] !== next[key3])) return;
+        previous = next;
+        setSnapshot(next);
+      };
       const unsubscribe = store.subscribe(update);
       if (pair[0] !== store.get()) update();
       return unsubscribe;
@@ -845,6 +865,17 @@ var deskPet = (() => {
     }
     return null;
   }
+  var variants = ["deepseek-live2d", "deepseek", "deepseek-3d"];
+  function profileList(list, settings) {
+    const active = variants.includes(settings.skin) ? settings.skin : settings.deepseekProfile;
+    const visible = list.some((item) => item.builtin && item.id === active) ? active : list.find((item) => item.builtin && variants.includes(item.id))?.id;
+    return list.filter((item) => !item.builtin || !variants.includes(item.id) || item.id === visible);
+  }
+  function appearance(profile, settings, list = skinList()) {
+    if (!profile?.builtin || !variants.includes(profile.id)) return profile;
+    const id = settings.appearances?.[profile.id] || profile.id;
+    return list.find((item) => item.builtin && item.id === id && (item.rig || item.poses)) || profile;
+  }
   function skinKindOf(id) {
     var meta = skinMeta(id);
     return meta && meta.kind === "slime" ? "slime" : "layers";
@@ -926,13 +957,22 @@ var deskPet = (() => {
       for (var i = 0; i < data.skins.length; i++) {
         var normalized = normalizeSkinEntry(data.skins[i]);
         if (normalized) {
-          const old = previous.get(normalized.id);
-          list.push(old && JSON.stringify(old) === JSON.stringify(normalized) ? old : normalized);
+          list.push(normalized);
         }
       }
       if (!list.length) throw new Error("Empty skin list");
+      const original = list.find((s) => s.builtin && s.id === "deepseek");
+      if (original) for (const item of list) {
+        if (item.builtin && variants.includes(item.id) && item.rig) {
+          item.speech = original.speech;
+          item.poses = original.poses;
+        }
+      }
       putSkins({
-        list: list.sort(byCompanionOrder),
+        list: list.map((item) => {
+          const old = previous.get(item.id);
+          return old && JSON.stringify(old) === JSON.stringify(item) ? old : item;
+        }).sort(byCompanionOrder),
         offline: !!data.offline,
         refreshing: false,
         catalog: Array.isArray(data.catalog) ? data.catalog : [],
@@ -2124,7 +2164,7 @@ var deskPet = (() => {
     return true;
   }
   function PetChat({ skin, t, close, resetVersion = 0 }) {
-    const snapshot = useSnapshot();
+    const snapshot = useSnapshot(["sessionId", "speechScope", "settings"]);
     const [busy, setBusy] = React.useState(false);
     const [error, setError] = React.useState("");
     const [history, setHistory] = React.useState(null);
@@ -2480,7 +2520,7 @@ var deskPet = (() => {
       cursor = null;
       handledLocally.clear();
       inFlight = false;
-      if (enabled) poll();
+      syncTimer();
     });
     function handleEvent(ev) {
       if (!ev || typeof ev !== "object") return;
@@ -2537,8 +2577,15 @@ var deskPet = (() => {
         if (requestGeneration === generation) inFlight = false;
       });
     }
-    poll();
-    var timerId = window.setInterval(poll, 1500);
+    var timerId = null;
+    function syncTimer() {
+      if (timerId !== null) window.clearInterval?.(timerId);
+      timerId = null;
+      if (!enabled || stopped) return;
+      timerId = window.setInterval(poll, 1500);
+      poll();
+    }
+    syncTimer();
     return function() {
       stopped = true;
       notifyFromSession = null;
@@ -3308,617 +3355,167 @@ var deskPet = (() => {
     publishNone();
   }
 
-  // src/client/rig-art.js
-  function mountRig(canvas, meta, current, base = routeBase()) {
-    const rig = meta.rig;
-    const abort = new AbortController();
-    const { signal } = abort;
-    let player, raf, last = 0, disposed = false, started = false;
-    let nextFrame = 0, lastClip;
-    function show(live) {
-      canvas.style.opacity = live ? "1" : "0";
-      if (canvas.previousElementSibling) canvas.previousElementSibling.style.visibility = live ? "hidden" : "visible";
-    }
-    const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)");
-    function dispose() {
-      if (disposed) return;
-      disposed = true;
-      abort.abort();
-      cancelAnimationFrame(raf);
-      document.removeEventListener("visibilitychange", schedule);
-      reduced?.removeEventListener?.("change", schedule);
-      canvas.removeEventListener("webglcontextlost", failed);
-      show(false);
-      player?.dispose();
-    }
-    function failed() {
-      canvas.dataset.state = "poster";
-      dispose();
-    }
-    function schedule() {
-      cancelAnimationFrame(raf);
-      last = 0;
-      nextFrame = 0;
-      if (disposed || document.hidden || reduced?.matches || !current.current.animated) {
-        show(false);
-        return;
-      }
-      if (!started) {
-        started = true;
-        init().catch(() => {
-          if (!disposed) failed();
-        });
-      }
-      if (!player) return;
-      raf = requestAnimationFrame(tick);
-    }
-    function tick(now2) {
-      if (disposed) return;
-      const pose = current.current.pose;
-      const clip = rig.clips[pose] || rig.clips["idle-calm"];
-      const changed = clip !== lastClip;
-      if (changed || now2 >= nextFrame - 1) {
-        try {
-          const blending = player.frame(clip, last ? Math.min(0.1, (now2 - last) / 1e3) : 0);
-          const resting = pose.startsWith("idle-") || pose === "sleeping";
-          const fps = rig.recorded ? 30 : blending === true || !resting ? 60 : 30;
-          const interval = 1e3 / fps;
-          nextFrame = (changed || now2 - nextFrame >= interval ? now2 : nextFrame) + interval;
-          lastClip = clip;
-          last = now2;
-          canvas.dataset.state = "ready";
-          show(true);
-        } catch {
-          failed();
+  // src/client/recorded.js
+  var sheets = /* @__PURE__ */ new Map();
+  function acquireSheet(url) {
+    let entry = sheets.get(url);
+    if (!entry) {
+      const image = new Image();
+      entry = { image, refs: 0, bitmap: null };
+      sheets.set(url, entry);
+      image.src = url;
+      entry.ready = (async () => {
+        await image.decode();
+        if (!entry.refs) return;
+        if (image.naturalWidth !== 2880 || image.naturalHeight !== 2304) throw Error("Invalid animation sheet");
+        const bitmap = window.createImageBitmap ? await window.createImageBitmap(image) : image;
+        entry.image = null;
+        if (!entry.refs) {
+          bitmap.close?.();
           return;
         }
-      }
-      raf = requestAnimationFrame(tick);
+        entry.bitmap = bitmap;
+      })();
     }
-    async function recordedPlayer(root) {
-      canvas.width = canvas.height = 192;
-      const ctx = canvas.getContext("2d", { willReadFrequently: true });
-      const sheets = /* @__PURE__ */ new Map();
-      let previous, elapsed = 0, lastIndex = -1;
-      async function load(clip) {
-        const name = clip.split(":")[0];
-        if (!/^(Idle|Think|Read|Rush|Type|Sleep)$/.test(name)) throw Error("Unknown animation");
-        const image = new Image();
-        if (sheets.size === 2) {
-          const oldest = sheets.keys().next().value;
-          sheets.get(oldest).close?.();
-          sheets.delete(oldest);
-        }
-        sheets.set(clip, image);
-        image.src = new URL("recorded/" + name + ".webp", root).href;
-        await image.decode();
-        if (image.width !== 2880 || image.height !== 2304) throw Error("Invalid animation sheet");
-        const pixels = await createImageBitmap(image);
-        if (sheets.get(clip) === image) sheets.set(clip, pixels);
-        else pixels.close();
-      }
-      await load(rig.clips["idle-calm"]);
-      return {
-        frame(clip, dt) {
-          if (!sheets.has(clip)) load(clip).catch(() => {
-            if (!disposed && sheets.has(clip)) failed();
-          });
-          const sheet = sheets.get(clip);
-          if (!sheet || sheet instanceof Image) return;
-          if (previous !== clip) {
-            sheets.delete(clip);
-            sheets.set(clip, sheet);
-          }
-          elapsed = previous === clip ? (elapsed + dt) % 6 : 0;
-          const index = Math.round(elapsed * 30) % 180;
-          if (index === lastIndex && previous === clip) return;
-          previous = clip;
-          lastIndex = index;
-          ctx.clearRect(0, 0, canvas.width, canvas.height);
-          ctx.drawImage(sheet, index % 15 * 192, Math.floor(index / 15) * 192, 192, 192, 0, 0, canvas.width, canvas.height);
-        },
-        dispose() {
-          for (const sheet of sheets.values()) sheet.close?.();
-          sheets.clear();
-        }
-      };
-    }
-    async function init() {
-      if (!["live2d", "glb"].includes(rig.type)) throw Error("Unknown renderer");
-      const root = new URL(base + "/", location.origin);
-      if (root.origin !== location.origin) throw Error("Unexpected mount");
-      if (meta.id === "deepseek-live2d" && rig.recorded) {
-        player = await recordedPlayer(root);
-        if (disposed) player.dispose();
-        else schedule();
-        return;
-      }
-      const runtime = await import(new URL("runtime/" + rig.type + ".mjs", root).href);
-      const files = /* @__PURE__ */ new Map();
-      for (const file of rig.files) {
-        const url = new URL("model/" + meta.id + "/" + file, root);
-        url.searchParams.set("v", meta.revision);
-        const response = await fetch(url, { signal, redirect: "error", mode: "same-origin" });
-        if (!response.ok) throw Error("Model unavailable");
-        files.set(file, await response.arrayBuffer());
-      }
-      if (disposed) return;
-      player = await runtime.create(canvas, rig, files);
-      if (disposed) {
-        player.dispose();
-        return;
-      }
-      schedule();
-    }
-    show(false);
-    canvas.dataset.state = "loading";
-    canvas.addEventListener("webglcontextlost", failed);
-    document.addEventListener("visibilitychange", schedule);
-    reduced?.addEventListener?.("change", schedule);
-    schedule();
-    return { schedule, dispose };
-  }
-  function RigArt({ meta, pose, animated }) {
-    const ref = React.useRef(null), owner = React.useRef(null), current = React.useRef();
-    current.current = { pose, animated };
-    React.useEffect(() => {
-      const instance = mountRig(ref.current, meta, current);
-      owner.current = instance;
-      return instance.dispose;
-    }, [meta.id, meta.revision]);
-    React.useEffect(() => owner.current?.schedule(), [animated]);
-    const style = { position: "absolute", inset: 0, width: "100%", height: "100%", pointerEvents: "none" };
-    return h(
-      "div",
-      { style: { position: "relative", width: "100%", height: "100%" }, "data-rig": meta.rig.type },
-      h("img", { src: meta.thumbUrl, alt: "", draggable: false, style }),
-      h("canvas", { ref, width: 512, height: 512, style: { ...style, opacity: 0 }, "aria-hidden": true })
-    );
-  }
-
-  // src/client/sequence.js
-  function playable(skin, list) {
-    return (list || []).filter((k) => skin.kind === "slime" || skin.poses?.[k]?.body);
-  }
-  function sequenceParts(skin, seq, repeat, last) {
-    const repeats = repeat ? playable(skin, seq?.repeat) : [];
-    const loop = repeats.length ? repeats : playable(skin, seq?.loop);
-    const variants = playable(skin, seq?.variants);
-    const weighted = new Set(variants).size < variants.length;
+    entry.refs++;
+    let released = false;
     return {
-      intro: playable(skin, seq?.start),
-      loop,
-      pick: loop.length ? null : chooseLine(variants, weighted ? null : last),
-      end: playable(skin, seq?.end)
-    };
-  }
-  function availableReactions(skin, event) {
-    return (skin?.motion?.reactions?.[event] || []).filter((item) => playable(skin, item.loop).length);
-  }
-  function timing(event, seq, motion, idleMs, parts) {
-    const tick = 1e3 / (seq?.fps || 4);
-    const count = (parts?.intro?.length ?? seq?.start?.length ?? 0) + Math.max(1, parts?.loop?.length ?? seq?.loop?.length ?? 0);
-    const duration = idleMs || motion?.durations?.[event] || actions[event]?.duration || Math.max(1800, count * tick);
-    return { duration, ms: Math.min(tick, duration / count), endMs: Math.min(tick, 800 / (seq?.end?.length || 1)), compressed: count * tick > duration };
-  }
-  function playback(parts, clock2) {
-    const { intro, loop, pick, end } = parts;
-    const frames = [];
-    for (let i = 0; i * clock2.ms < clock2.duration - 1e-3; i++) {
-      const key3 = intro[i] || (loop.length ? loop[(i - intro.length) % loop.length] : pick);
-      const ms = Math.min(clock2.ms, clock2.duration - i * clock2.ms);
-      if (frames.length && frames.at(-1).key === key3) frames.at(-1).ms += ms;
-      else frames.push({ key: key3, ms });
-    }
-    for (const key3 of end || []) frames.push({ key: key3, ms: clock2.endMs });
-    return frames;
-  }
-  function inspectMotion(motion, art, defaults) {
-    const activities = motion.pastimes?.length ? motion.pastimes : defaults;
-    const routes = Object.entries(motion.reactions || {}).flatMap(([key3, items]) => items.map((item) => [key3, item]));
-    const allSequences = [...Object.entries(motion.sequences || {}), ...routes];
-    const broken = allSequences.filter(([, seq]) => Object.values(seq).some((list) => Array.isArray(list) && list.some((key3) => !art[key3])));
-    const inactive = [...new Set(routes.map(([key3]) => key3).filter((key3) => idleActivities.includes(key3) && !activities.includes(key3)))];
-    return { allSequences, broken, inactive };
-  }
-  function useSequence(skin, pose, snapshot, enabled, pastime2) {
-    const [frame, setFrame] = React.useState(null);
-    const prior = React.useRef(null);
-    const last = React.useRef({});
-    const { settings, sessionId } = snapshot;
-    const history = React.useRef(/* @__PURE__ */ new Map());
-    const pat = snapshot.reaction?.pose === pose ? snapshot.reaction : null;
-    const selected = localPose(settings, skin, pose);
-    const active = !selected && enabled && settings.routines && settings.defaultActions[skin?.id] !== true;
-    const event = idleActivities.includes(pose) ? pastime2 === pose ? pose : null : pose;
-    const base = skin?.motion?.sequences?.[pose];
-    const options = active && event && !(pat?.repeat && base?.repeat?.length) ? availableReactions(skin, event) : [];
-    React.useEffect(() => {
-      const old = prior.current;
-      prior.current = null;
-      setFrame(null);
-      if (!active || !skin || !window.setTimeout) return;
-      const slot = skin.id + ":" + pose;
-      const recent2 = history.current.get(slot) || [];
-      const bundle = rotateChoice(options, recent2);
-      if (bundle) {
-        if (history.current.size >= 64) history.current.delete(history.current.keys().next().value);
-        history.current.set(slot, recent2);
+      ready: entry.ready,
+      get bitmap() {
+        return entry.bitmap;
+      },
+      release() {
+        if (released) return;
+        released = true;
+        if (--entry.refs) return;
+        sheets.delete(url);
+        entry.image?.removeAttribute("src");
+        entry.bitmap?.close?.();
+        entry.bitmap = null;
       }
-      const seq = bundle || base;
-      const ending = old && old.skin === skin && old.sessionId === sessionId && pose.startsWith("idle-") && old.pose !== pose ? playable(skin, old.seq.end) : [];
-      if (seq) prior.current = { skin, sessionId, seq, pose };
-      if (!seq && !ending.length) return;
-      const historyKey = skin.id + ":" + pose;
-      const { intro, loop, pick } = sequenceParts(skin, seq, pat?.repeat, last.current[historyKey]);
-      if (pick) last.current[historyKey] = pick;
-      const clock2 = timing(pose, seq, skin.motion, pastime2 === pose ? personality(skin).duration : null, { intro, loop });
-      let timer, i = 0;
-      function step() {
-        let key3, ms = clock2.ms;
-        if (i < ending.length) {
-          key3 = ending[i];
-          ms = Math.min(1e3 / old.seq.fps, 800 / ending.length);
-        } else if (i < ending.length + intro.length) key3 = intro[i - ending.length];
-        else if (loop.length) key3 = loop[(i - ending.length - intro.length) % loop.length];
-        else key3 = pick;
-        setFrame(key3 ? { pose, sessionId, skin, key: key3, bundle, pat, event } : null);
-        i++;
-        if (i <= ending.length + intro.length || loop.length > 1) timer = window.setTimeout(step, ms);
-      }
-      step();
-      return () => window.clearTimeout(timer);
-    }, [skin, sessionId, active, pose, pat, event]);
-    const live = active && frame?.pose === pose && frame.skin === skin && frame.sessionId === sessionId && frame.pat === pat && frame.event === event ? frame : null;
-    return { frame: selected || live?.key, bundle: live?.bundle, pending: options.length > 0 && !live };
-  }
-  function Timeline({ meta, setMeta, art, t, locked, expanded }) {
-    const [event, setEvent] = React.useState("reading");
-    const [phase, setPhase] = React.useState("start");
-    const [playing, setPlaying] = React.useState(false);
-    const [index, setIndex] = React.useState(0);
-    const source = meta.sequences?.[event] || { fps: 4 };
-    const frames = source[phase] || [];
-    const current = frames[index] || frames[0];
-    const url = art[current]?.url;
-    React.useEffect(() => {
-      if (!playing || !frames.length) return;
-      const timer = window.setTimeout(() => setIndex((index + 1) % frames.length), 1e3 / source.fps);
-      return () => window.clearTimeout(timer);
-    }, [index, playing, frames, source.fps]);
-    React.useEffect(() => {
-      reset();
-    }, [locked, expanded, art, meta.sequences]);
-    function reset() {
-      setIndex(0);
-      setPlaying(false);
-    }
-    function change2(patch) {
-      reset();
-      setMeta({ ...meta, sequences: { ...meta.sequences, [event]: { ...source, ...patch } } });
-    }
-    function shift(i, j) {
-      const items = frames.slice();
-      items.splice(j, 0, items.splice(i, 1)[0]);
-      change2({ [phase]: items });
-    }
-    function select(label2, list, value, update, title) {
-      return h(
-        "select",
-        { "aria-label": label2, value, onChange: (e) => {
-          reset();
-          update(e.target.value);
-        } },
-        list.map((k) => h("option", { key: k, value: k }, title(k)))
-      );
-    }
-    const pose = (k) => t("pose." + k);
-    const phaseTitle = (k) => t("seq." + k);
-    const phases = ["start", "loop", "end", "variants", ...event === "petted" ? ["repeat"] : []];
-    const valid = normalizeMotion({ sequences: meta.sequences }).sequences;
-    return h(
-      "details",
-      { name: "dp-making", className: "dp-community", onToggle: (e) => {
-        if (!e.currentTarget.open) reset();
-      } },
-      h("summary", null, t("seq.title") + " · " + Object.keys(valid || {}).length),
-      h(
-        "fieldset",
-        { disabled: locked, style: { border: 0, minWidth: 0, padding: 0, margin: 0 } },
-        meta.reactions?.[event]?.length > 0 && h("p", { className: "dp-note" }, t("hub.routeWins")),
-        phase === "variants" && source.loop?.length > 0 && h("p", { className: "dp-warning" }, t("hub.loopWins")),
-        h("p", { className: "dp-note" }, t(phase === "variants" ? "seq.weights" : "seq.hint")),
-        h(
-          "div",
-          { className: "dp-actions" },
-          select(t("bind.title"), poseKeys, event, (v) => {
-            setEvent(v);
-            setPhase("start");
-          }, pose),
-          select(t("seq.title"), phases, phase, setPhase, phaseTitle),
-          select(t("seq.add"), ["", ...poseKeys.filter((k) => art[k])], "", (k) => {
-            if (k && frames.length < 24) change2({ [phase]: [...frames, k] });
-          }, (k) => k ? pose(k) : t("seq.add")),
-          h("label", null, source.fps + " fps ", h("input", { type: "range", min: 1, max: 12, value: source.fps, onChange: (e) => change2({ fps: Number(e.target.value) }) }))
-        ),
-        frames.map((key3, i) => h(
-          "div",
-          { key: i, className: "dp-actions" },
-          h("span", { style: { flex: 1 } }, i + 1 + " · " + pose(key3) + (art[key3] ? "" : " ⚠")),
-          ...[-1, 1].map((dir) => h("button", { key: dir, type: "button", disabled: i + dir < 0 || i + dir >= frames.length, onClick: () => shift(i, i + dir) }, dir < 0 ? "↑" : "↓")),
-          h("button", { type: "button", onClick: () => change2({ [phase]: frames.filter((_, n) => i !== n) }) }, "×")
-        )),
-        frames.length > 0 && h(
-          "div",
-          { className: "dp-actions" },
-          url && h("img", { src: url, width: 88, height: 88, alt: pose(current) }),
-          h("button", { type: "button", onClick: () => setPlaying(!playing) }, t(playing ? "preview.pause" : "preview.play")),
-          h("button", { type: "button", onClick: () => change2({ [phase]: [] }) }, t("seq.clear"))
-        )
-      )
-    );
-  }
-
-  // image-format.js
-  function matchesArtwork(file, bytes) {
-    if (bytes.length < 20) return false;
-    const at = (offset, text) => {
-      for (let i = 0; i < text.length; i++) if (bytes[offset + i] !== text.charCodeAt(i)) return false;
-      return true;
     };
-    switch (file.split(".").pop().toLowerCase()) {
-      case "png":
-        return at(0, "PNG\r\n\n") && at(12, "IHDR") && at(bytes.length - 8, "IEND");
-      case "gif":
-        return at(0, "GIF87a") || at(0, "GIF89a");
-      case "webp":
-        return at(0, "RIFF") && at(8, "WEBP");
-      default:
-        return false;
+  }
+  function recordedPlayer(canvas, root, revision, failed) {
+    canvas.width = canvas.height = 192;
+    const ctx = canvas.getContext("2d");
+    const previousFrame = document.createElement("canvas");
+    previousFrame.width = previousFrame.height = 192;
+    const copy = previousFrame.getContext("2d");
+    let clip, lease, timeout, previous, elapsed = 0, lastIndex = -1, patTime = 0, lastPat, fade = 0, fading = false;
+    function select(key3) {
+      const name = key3.split(":")[0];
+      if (!/^(Idle|Think|Read|Rush|Type|Sleep)$/.test(name)) throw Error("Unknown animation");
+      const url = new URL("recorded/" + name + ".webp", root);
+      url.searchParams.set("v", revision);
+      clearTimeout(timeout);
+      lease?.release();
+      clip = key3;
+      const active = lease = acquireSheet(url.href);
+      timeout = setTimeout(failed, 15e3);
+      active.ready.then(() => {
+        if (lease === active) clearTimeout(timeout);
+      }, () => {
+        if (lease === active) failed();
+      });
     }
-  }
-
-  // skin-pack.js
-  function crc32(bytes) {
-    let sum = -1;
-    for (const byte of bytes) {
-      sum ^= byte;
-      for (let bit = 0; bit < 8; bit++) sum = sum >>> 1 ^ (sum & 1 ? 3988292384 : 0);
-    }
-    return ~sum >>> 0;
-  }
-  function zip(entries) {
-    const content = [], directory = [];
-    let offset = 0, length = 0;
-    for (const [file, data] of entries) {
-      const name = new TextEncoder().encode(file);
-      const head = new DataView(new ArrayBuffer(30));
-      head.setUint32(0, 67324752, true);
-      head.setUint16(4, 20, true);
-      head.setUint16(6, 2048, true);
-      head.setUint16(12, 33, true);
-      head.setUint32(14, crc32(data), true);
-      head.setUint32(18, data.length, true);
-      head.setUint32(22, data.length, true);
-      head.setUint16(26, name.length, true);
-      const index = new DataView(new ArrayBuffer(46));
-      index.setUint32(0, 33639248, true);
-      index.setUint16(4, 20, true);
-      new Uint8Array(index.buffer, 6, 26).set(new Uint8Array(head.buffer, 4));
-      index.setUint32(42, offset, true);
-      directory.push(index, name);
-      content.push(head, name, data);
-      length += 46 + name.length;
-      offset += 30 + name.length + data.length;
-    }
-    const end = new DataView(new ArrayBuffer(22));
-    end.setUint32(0, 101010256, true);
-    end.setUint16(8, entries.length, true);
-    end.setUint16(10, entries.length, true);
-    end.setUint32(12, length, true);
-    end.setUint32(16, offset, true);
-    const blob = new Blob([...content, ...directory, end], { type: "application/zip" });
-    if (blob.size > 32 * 1048576) throw Error("skin.limits");
-    return blob;
-  }
-  function validNewSkinId(id) {
-    return typeof id === "string" && /^[a-z0-9][a-z0-9_-]{0,47}$/.test(id) && !Object.hasOwn(bundledNames, id) && !/^(drafts|slime|previews|catalog-previews|con|prn|aux|nul|com\d|lpt\d)$/.test(id);
-  }
-  async function makeSkinPack({ id, zh, en, personality: personality2, files, speech, persona, bindings, sequences, effects, art = {}, motion = {}, reactions, pastimes, overhang, preview }) {
-    if (!validNewSkinId(id)) throw Error("skin.badId");
-    if (!files["idle-calm"]) throw Error("maker.need");
-    const poses = {};
-    const entries = [];
-    let total = 0;
-    const strips = {};
-    const paths = /* @__PURE__ */ new Map();
-    async function add(file, stem) {
-      if (art && Object.keys(art).length && paths.has(file)) return paths.get(file);
-      const ext = file.name.match(/\.(png|webp|gif)$/i)?.[1].toLowerCase();
-      total += file.size;
-      if (!ext || file.size > 4 * 1048576 || total > 32 * 1048576) throw Error("skin.limits");
-      const path2 = stem + "." + ext;
-      const bytes = new Uint8Array(await file.arrayBuffer());
-      if (!matchesArtwork(path2, bytes)) throw Error("maker.format");
-      paths.set(file, path2);
-      entries.push([path2, bytes]);
-      return path2;
-    }
-    for (const key3 of poseKeys) {
-      if (!files[key3]) continue;
-      poses[key3] = { body: await add(files[key3], key3) };
-      const item = art[key3];
-      if (item?.clip) strips[key3] = item.clip;
-      for (const [layer, file] of Object.entries(item?.layers || {})) {
-        if (!/^[a-zA-Z0-9_-]+$/.test(layer) || layer === "body") throw Error("maker.format");
-        poses[key3][layer] = await add(file, key3 + "-" + layer);
-      }
-    }
-    for (const key3 of required) if (!poses[key3]) {
-      poses[key3] = poses["idle-calm"];
-      if (strips["idle-calm"]) strips[key3] = strips["idle-calm"];
-    }
-    const cover = preview || art["idle-calm"]?.still;
-    const name = { zh: zh.trim() || en.trim() || id, en: en.trim() || zh.trim() || id };
-    const manifest = {
-      id,
-      name,
-      version: "1.0.0",
-      renderer: "layers",
-      overhang,
-      preview: cover ? await add(cover, "preview") : poses["idle-calm"].body,
-      minPluginVersion: normalizeMotion({ reactions }).reactions ? "2.6.0" : Object.keys(strips).length ? "2.1.0" : normalizeMotion({ effects }).effects ? "2.1.0" : normalizeMotion({ sequences }).sequences ? "2.0.0" : "1.5.0",
-      persona: publicPersona(persona),
-      motion: normalizeMotion({ ...motion, strips, reactions, pastimes, personality: personality2, sequences, effects, bindings: Object.fromEntries(Object.entries(bindings || {}).filter(([, target]) => Object.hasOwn(files, target) && !!files[target])) }),
-      speech: normalizeSpeech(speech),
-      poses
-    };
-    const json = new TextEncoder().encode(JSON.stringify(manifest, null, 2));
-    if (json.length > 65536) throw Error("maker.manifestSize");
-    entries.unshift(["manifest.json", json]);
-    return zip(entries);
-  }
-
-  // src/client/photo-activities.js
-  var favorites = {
-    playful: ["snack", "clouds", "bubbles", "sketch"],
-    focused: ["book", "work", "code", "sketch"],
-    quiet: ["tea", "book", "plants", "music"]
-  };
-  var routines = /* @__PURE__ */ new Map([
-    ["deepseek", ["shells clouds", "shells sketch", "shells stars", "stars shells"]],
-    ["whale", ["plants tea", "plants snack", "tea plants", "tea book"]],
-    ["whale-hoodie", ["work code", "code work", "code sketch", "dream book"]],
-    ["slime", ["bubbles morning", "bubbles plants", "bubbles clouds", "stars bubbles"]],
-    ["sakiko", ["music book", "music tea", "music dream", "score tea"]]
-  ]);
-  var pastime = /* @__PURE__ */ new Map([["working-calm", "work"], ["reading", "book"], ["idle-full", "tea"], ["sleeping", "rest"], ["executing", "code"]]);
-  var topics = [
-    ["music", /钢琴|音乐|弹琴|听歌|旋律|\b(piano|music|song)\b/i],
-    ["book", /看书|读书|小说|阅读|\b(books?|novel|reading)\b/i],
-    ["tea", /咖啡|喝茶|下午茶|\b(tea|coffee)\b/i],
-    ["snack", /蛋糕|点心|甜品|烘焙|\b(cake|pastry|baking)\b/i],
-    ["sketch", /绘画|画画|素描|\b(sketch|painting|drawing)\b/i],
-    ["plants", /园艺|种花|浇花|花店|植物|\b(gardening|plants?|flowers?)\b/i],
-    ["shells", /海洋|贝壳|海边|\b(ocean|beach|seashells?)\b/i],
-    ["stars", /天文|观星|星空|\b(astronomy|stargazing)\b/i],
-    ["rest", /午睡|睡觉|晚安|\b(nap|sleep)\b/i],
-    ["code", /程序员|编程|代码|开发者|\b(coding|programmer|developer)\b/i],
-    ["work", /工作|\bwork\b/i]
-  ];
-  function interests(text) {
-    return topics.filter(([, pattern]) => pattern.test(text)).map(([key3]) => key3);
-  }
-  function takeMoment(previous, date = /* @__PURE__ */ new Date(), random = Math.random, profile = "playful", topic, id, role = "", pastimes = []) {
-    const hour = date.getHours();
-    const period = hour < 6 ? 3 : hour < 11 ? 0 : hour < 17 ? 1 : hour < 20 ? 2 : 3;
-    const late = hour < 6 || hour >= 22;
-    const recent2 = Array.isArray(previous) ? previous : [previous];
-    const fit = (key4) => {
-      if (key4 === "music" && late) return "score";
-      if (key4 === "stars" && period < 2) return "book";
-      if (period === 3 && ["clouds", "work", "snack", "plants"].includes(key4)) return null;
-      if (late && ["code", "bubbles", "tea"].includes(key4)) return null;
-      return key4;
-    };
-    const eligible = (keys) => keys.map(fit).filter((k) => k && !recent2.includes(k));
-    const routine = eligible(routines.get(id)?.[period].split(" ") || []);
-    const hobbies = eligible(interests(role));
-    const personal = eligible(pastimes.map((p) => pastime.get(p)));
-    const general = eligible([["morning", "book", "clouds"], ["work", "book", "clouds", "rest"], ["clouds", "book", "dream"], ["rest", "stars", "dream"]][period]);
-    const style = eligible(favorites[profile] || favorites.playful);
-    const hint = eligible([topic])[0];
-    const related = !!hint && random() < 0.7;
-    const pool = [...hobbies, ...hobbies, ...routine, ...routine, ...personal, ...general, ...style, ...routine.slice().reverse()];
-    const key3 = related ? hint : pool[Math.floor(random() * pool.length)] || "dream";
-    return { key: key3, period, time: date.toTimeString().slice(0, 5), related };
-  }
-
-  // src/client/photo-props.js
-  function drawActivity(ctx, key3, oval) {
-    const rect = (x, y, w, h2, r, color) => {
-      ctx.beginPath();
-      ctx.roundRect(x, y, w, h2, r);
-      ctx.fillStyle = color;
-      ctx.fill();
-    };
-    const shadow = () => oval(68, 474, 53, 8, "#58374138");
-    ctx.save();
-    if (key3 === "shells") {
-      shadow();
-      for (const [x, y, r, c] of [[48, 448, 34, "#fff0c8"], [89, 457, 25, "#ffad97"]]) {
-        ctx.save();
-        ctx.translate(x, y);
-        for (let i = -3; i <= 3; i++) {
-          ctx.rotate(i * 0.28);
-          oval(0, -r * 0.24, r * 0.24, r * 0.72, i % 2 ? c : "#ffd6bc");
-          ctx.rotate(-i * 0.28);
+    return {
+      frame(key3, dt, { pose, reaction }) {
+        if (clip !== key3) select(key3);
+        const sheet = lease.bitmap;
+        if (!sheet) return null;
+        const changed = previous !== key3;
+        if (previous && changed) {
+          copy.clearRect(0, 0, 192, 192);
+          copy.drawImage(canvas, 0, 0);
+          fade = 0.12;
+        } else fade = Math.max(0, fade - dt);
+        elapsed = changed ? 0 : (elapsed + dt) % 6;
+        if (lastPat !== reaction) patTime = 0;
+        lastPat = reaction;
+        patTime = pose === "petted" ? patTime + dt : 0;
+        const index = pose === "petted" && key3 === "Idle:0" && patTime < 0.58 ? 51 : Math.round(elapsed * 30) % 180;
+        if (!changed && index === lastIndex && !fade && !fading) return;
+        previous = key3;
+        lastIndex = index;
+        fading = fade > 0;
+        ctx.clearRect(0, 0, 192, 192);
+        ctx.globalAlpha = 1 - fade / 0.12;
+        ctx.drawImage(sheet, index % 15 * 192, Math.floor(index / 15) * 192, 192, 192, 0, 0, 192, 192);
+        if (fade) {
+          ctx.globalCompositeOperation = "lighter";
+          ctx.globalAlpha = fade / 0.12;
+          ctx.drawImage(previousFrame, 0, 0);
+          ctx.globalCompositeOperation = "source-over";
         }
-        rect(-r * 0.38, r * 0.24, r * 0.76, 9, 4, c);
-        ctx.restore();
+        ctx.globalAlpha = 1;
+        return fade > 0;
+      },
+      dispose() {
+        clearTimeout(timeout);
+        lease?.release();
+        lease = null;
       }
-    } else if (key3 === "plants") {
-      shadow();
-      for (const [x, y] of [[48, 378], [82, 348]]) {
-        rect(x - 3, y, 6, 440 - y, 2, "#397858");
-        oval(x - 9, y + 37, 14, 7, "#629e67");
-        for (let i = 0; i < 8; i++) oval(x + Math.sin(i * Math.PI / 4) * 18, y + Math.cos(i * Math.PI / 4) * 18, 10, 10, "#ffc24f");
-        oval(x, y, 13, 13, "#8b5031");
-      }
-      rect(30, 421, 72, 52, 12, "#c26a50");
-      rect(24, 416, 84, 16, 6, "#f49969");
-    } else if (key3 === "bubbles") {
-      for (const [x, y, r] of [[65, 357, 38], [109, 280, 19], [46, 234, 14], [648, 185, 35], [603, 122, 12]]) {
-        const gleam = ctx.createLinearGradient(x - r, y - r, x + r, y + r);
-        gleam.addColorStop(0, "#ffffffe0");
-        gleam.addColorStop(0.55, "#97faff42");
-        gleam.addColorStop(1, "#ff93e5ee");
-        oval(x, y, r, r, gleam);
-        ctx.strokeStyle = "#ffffffcc";
-        ctx.lineWidth = 2;
-        ctx.stroke();
-        oval(x - r * 0.34, y - r * 0.45, r * 0.23, r * 0.14, "white");
-      }
-    } else if (key3 === "music" || key3 === "score") {
-      shadow();
-      rect(63, 383, 7, 89, 3, "#533b51");
-      rect(15, 354, 103, 77, 5, "#584555");
-      rect(20, 359, 93, 65, 3, "#fff4d7");
-      for (let i = 0; i < 5; i++) rect(27, 377 + i * 7, 79, 1, 0, "#877265");
-      for (const [x, y] of [[36, 400], [57, 392], [82, 396], [98, 386]]) {
-        oval(x, y, 5, 4, "#443951");
-        rect(x + 3, y - 21, 2, 21, 1, "#443951");
-      }
-    } else if (key3 === "code" || key3 === "work") {
-      shadow();
-      rect(16, 392, 104, 74, 7, "#323853");
-      rect(22, 398, 92, 62, 4, "#1b2843");
-      for (let i = 0; i < 5; i++) rect(30 + i % 2 * 10, 407 + i * 10, 25 + i * 8, 4, 2, i % 2 ? "#86e3b6" : "#ffc478");
-      rect(10, 464, 116, 8, 4, "#d6e1ee");
-    } else if (key3 === "tea" || key3 === "snack" || key3 === "morning") {
-      shadow();
-      oval(64, 465, 53, 10, "#fff3d9");
-      if (key3 === "snack") {
-        rect(30, 424, 68, 39, 6, "#fff3cd");
-        rect(30, 440, 68, 6, 2, "#ef8977");
-        rect(28, 417, 72, 11, 5, "#fffaf0");
-        oval(66, 410, 11, 10, "#d95658");
-      } else {
-        oval(97, 433, 19, 17, "#fff4d8");
-        oval(97, 433, 11, 10, "#c99067");
-        rect(23, 409, 67, 52, 17, "#fff4d8");
-        oval(56, 411, 33, 8, "#fbebcc");
-        oval(56, 411, 27, 5, "#ab6336");
-      }
-    } else if (key3 === "sketch" || key3 === "book") {
-      shadow();
-      for (let i = 0; i < 3; i++) {
-        const x = 18 + i * 4, y = 454 - i * 17;
-        rect(x, y, 91, 18, 5, ["#567aa1", "#ad6752", "#55a496"][i]);
-        rect(x + 10, y + 4, 81, 10, 2, "#fff7e1");
-      }
-    }
-    ctx.restore();
+    };
+  }
+
+  // src/client/rig-motion.js
+  var basePose = {
+    "idle-calm": "idle-calm",
+    "idle-full": "idle-calm",
+    "idle-anxious": "thinking",
+    "idle-critical": "idle-calm",
+    thinking: "thinking",
+    "working-calm": "working-calm",
+    "working-stressed": "working-stressed",
+    executing: "working-calm",
+    waiting: "thinking",
+    sleeping: "sleeping",
+    reading: "reading",
+    compacting: "reading",
+    grabbed: "idle-calm",
+    rising: "idle-calm",
+    falling: "idle-calm",
+    landing: "idle-calm",
+    petted: "idle-calm",
+    celebrating: "idle-calm",
+    error: "idle-calm"
+  };
+  function clipFor(clips, pose) {
+    return clips[pose] || clips[basePose[pose]] || clips["idle-calm"];
+  }
+  var rates = { eco: [10, 24, 5], balanced: [15, 30, 10], high: [30, 60, 15] };
+  function frameRate(quality, pose, recorded, blending) {
+    const index = blending ? 1 : pose === "sleeping" ? 2 : pose.startsWith("idle-") ? 0 : 1;
+    return Math.min(recorded ? 30 : 60, (rates[quality] || rates.balanced)[index]);
+  }
+  function resolution(size, quality, dpr) {
+    const scale = quality === "high" ? 4 : quality === "eco" ? 1 : 2;
+    return Math.max(128, Math.min(512, Math.ceil(size * Math.max(scale, Math.min(2, dpr)) / 32) * 32));
+  }
+  function reactionFrames(pose, zone, repeat) {
+    const pat = {
+      tuft: "scaleY(.9) rotate(3deg)",
+      tail: "rotate(-8deg)",
+      hands: "translateY(-5%)",
+      cheek: "rotate(7deg) scaleX(.96)",
+      head: "scaleY(.92)"
+    };
+    const moves = {
+      "idle-full": ["scale(1.035, .97)", "scale(.99,1.02)"],
+      "idle-anxious": ["rotate(-3deg)", "rotate(2deg)"],
+      "idle-critical": ["translateX(-1.4%)", "translateX(1.4%)"],
+      waiting: ["rotate(5deg)", "rotate(3deg)"],
+      executing: ["translateY(-2%)", "translateY(0)"],
+      compacting: ["scaleX(.91)", "scaleX(1.02)"],
+      celebrating: ["translateY(-9%) rotate(5deg)", "translateY(-2%) rotate(-4deg)"],
+      error: ["rotate(-5deg) scaleY(.94)", "rotate(3deg) scaleY(.96)"],
+      petted: [pat[zone] || pat.head, repeat ? "rotate(-6deg)" : "scaleY(1.025)"],
+      grabbed: ["scale(.96,1.06)", "rotate(-4deg)"],
+      rising: ["scale(.95,1.06)"],
+      falling: ["scale(.94,1.08)"],
+      landing: ["scale(1.09,.86)", "scale(.98,1.03)"]
+    };
+    return moves[pose]?.map((transform) => ({ transform }));
   }
 
   // src/client/artwork.js
@@ -4443,6 +4040,712 @@ var deskPet = (() => {
     );
   }
 
+  // src/client/rig-art.js
+  function mountRig(canvas, meta, current, base = routeBase()) {
+    const rig = meta.rig;
+    const abort = new AbortController();
+    const { signal } = abort;
+    let player, raf, timer, last = 0, disposed = false, started = false;
+    let nextFrame = 0, lastClip, lastPose, shown = false, deadline;
+    let gazeX = 0, gazeY = 0, nextGlance = 0, glanceUntil = 0, look = 0;
+    let moodUntil = 0, mood = "";
+    function report(mode) {
+      if (canvas.dataset.mode === mode) return;
+      canvas.dataset.mode = mode;
+      current.current.status?.(mode);
+    }
+    function show(live) {
+      if (shown === live && canvas.style.opacity) return;
+      shown = live;
+      canvas.style.opacity = live ? "1" : "0";
+      if (canvas.previousElementSibling) canvas.previousElementSibling.style.visibility = live ? "hidden" : "visible";
+    }
+    const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)");
+    function stopClock() {
+      clearTimeout(timer);
+      cancelAnimationFrame(raf);
+    }
+    function dispose() {
+      if (disposed) return;
+      disposed = true;
+      clearTimeout(deadline);
+      abort.abort();
+      stopClock();
+      document.removeEventListener("visibilitychange", schedule);
+      reduced?.removeEventListener?.("change", schedule);
+      canvas.removeEventListener("webglcontextlost", failed);
+      show(false);
+      player?.dispose();
+    }
+    function failed(event) {
+      if (disposed) return;
+      event?.preventDefault?.();
+      current.current.failed?.(event?.type === "webglcontextlost" ? "context" : "fallback");
+      canvas.dataset.state = "poster";
+      dispose();
+    }
+    function schedule() {
+      stopClock();
+      last = 0;
+      nextFrame = 0;
+      if (disposed || document.hidden || reduced?.matches || !current.current.animated) {
+        show(false);
+        if (rig.recorded && player) {
+          player.dispose();
+          player = null;
+          started = false;
+        }
+        if (!disposed) report("static");
+        return;
+      }
+      if (!started) {
+        started = true;
+        report("loading");
+        deadline = setTimeout(failed, 15e3);
+        init().then(() => clearTimeout(deadline), () => {
+          if (!disposed) failed();
+        });
+      }
+      if (!player) return;
+      raf = requestAnimationFrame(tick);
+    }
+    function tick(now2) {
+      if (disposed) return;
+      const pose = current.current.pose;
+      const clip = clipFor(rig.clips, pose);
+      const changed = clip !== lastClip || pose !== lastPose;
+      if (changed || now2 >= nextFrame - 1) {
+        try {
+          const { quality, attentive, gaze, autonomous } = current.current;
+          const dt = last ? Math.min(0.25, (now2 - last) / 1e3) : 0;
+          const target = attentive && pose === "idle-calm" ? gaze?.current : null;
+          if (!nextGlance) nextGlance = now2 + 12e3 + Math.random() * 12e3;
+          if (now2 >= nextGlance) {
+            look = Math.random() > 0.5 ? 0.6 : -0.6;
+            glanceUntil = now2 + 1200 + Math.random() * 900;
+            nextGlance = now2 + 18e3 + Math.random() * 18e3;
+          }
+          if (changed && ["error", "celebrating"].includes(lastPose)) {
+            mood = lastPose;
+            moodUntil = now2 + 2300;
+          }
+          const idle = pose === "idle-calm";
+          const residual = idle && now2 < moodUntil ? (mood === "error" ? 0.45 : -0.35) * (moodUntil - now2) / 2300 : 0;
+          const glance = autonomous && idle && !target && now2 < glanceUntil;
+          const ease = 1 - Math.exp(-dt * 7);
+          gazeX += ((target?.x ?? (glance ? look : 0)) - gazeX) * ease;
+          gazeY += ((target?.y ?? (["reading", "working-calm", "executing"].includes(pose) ? 0.5 : residual)) - gazeY) * ease;
+          const blending = player.frame(clip, dt, { x: gazeX, y: gazeY, pose, zone: current.current.reaction?.zone, reaction: current.current.reaction });
+          const fps = frameRate(quality, pose, rig.recorded, blending === true);
+          if (rig.recorded) {
+            const transform = "rotate(" + (gazeX * 2).toFixed(2) + "deg) translateY(" + (gazeY * 0.9).toFixed(2) + "%)";
+            if (canvas.style.transform !== transform) canvas.style.transform = transform;
+          }
+          const interval = 1e3 / fps;
+          nextFrame = (changed || now2 - nextFrame >= interval ? now2 : nextFrame) + interval;
+          lastPose = pose;
+          lastClip = clip;
+          last = now2;
+          if (blending !== null) {
+            if (canvas.dataset.state !== "ready") canvas.dataset.state = "ready";
+            show(true);
+            report(rig.recorded ? "recorded" : rig.type);
+          }
+        } catch {
+          failed();
+          return;
+        }
+      }
+      const delay = nextFrame - performance.now() - 12;
+      if (delay > 10) timer = setTimeout(() => {
+        raf = requestAnimationFrame(tick);
+      }, delay);
+      else raf = requestAnimationFrame(tick);
+    }
+    async function init() {
+      if (!["live2d", "glb"].includes(rig.type)) throw Error("Unknown renderer");
+      const root = new URL(base + "/", location.origin);
+      if (root.origin !== location.origin) throw Error("Unexpected mount");
+      if (meta.id === "deepseek-live2d" && rig.recorded) {
+        player = recordedPlayer(canvas, root, meta.revision, failed);
+        return;
+      }
+      const runtime = await import(new URL("runtime/" + rig.type + ".mjs", root).href);
+      const files = /* @__PURE__ */ new Map();
+      const queue = rig.files.slice();
+      async function worker() {
+        while (queue.length && !disposed) {
+          const file = queue.shift();
+          const url = new URL("model/" + meta.id + "/" + file, root);
+          url.searchParams.set("v", meta.revision);
+          const response = await fetch(url, { signal, redirect: "error", mode: "same-origin" });
+          if (!response.ok) throw Error("Model unavailable");
+          files.set(file, await response.arrayBuffer());
+        }
+      }
+      await Promise.all(Array.from({ length: Math.min(4, queue.length) }, worker));
+      if (disposed) return;
+      player = await runtime.create(canvas, rig, files);
+      if (disposed) {
+        player.dispose();
+        return;
+      }
+      schedule();
+    }
+    show(false);
+    canvas.dataset.state = "loading";
+    canvas.addEventListener("webglcontextlost", failed);
+    document.addEventListener("visibilitychange", schedule);
+    reduced?.addEventListener?.("change", schedule);
+    schedule();
+    return { schedule, dispose };
+  }
+  var marks = { waiting: "?", executing: "›_", compacting: "⇥⇤", celebrating: "✦", error: "!", "idle-full": "♪" };
+  function RigEffects({ event, level, effect }) {
+    const mark = !effect && marks[event];
+    return h(
+      "div",
+      { style: { position: "absolute", inset: 0, pointerEvents: "none" } },
+      h(WorkingFx, { pose: event, level, effect }),
+      mark && h(
+        "svg",
+        { viewBox: "0 0 100 100", style: { position: "absolute", inset: 0, width: "100%", height: "100%" } },
+        h("text", {
+          x: 85,
+          y: 22,
+          textAnchor: "middle",
+          fill: event === "error" ? "#dc4860" : "#4065ba",
+          stroke: "#fff",
+          strokeWidth: 3,
+          paintOrder: "stroke",
+          fontSize: 16,
+          fontWeight: 900
+        }, mark)
+      )
+    );
+  }
+  function RigArt(props) {
+    const { meta, pose, event = pose, size = 128, quality = "balanced", animated, main, reaction } = props;
+    const ref = React.useRef(null), owner = React.useRef(null), current = React.useRef();
+    const shell = React.useRef(null);
+    const [fallback, setFallback] = React.useState(null);
+    const [retry, setRetry] = React.useState(0);
+    const [paused, setPaused] = React.useState(() => !!window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches);
+    const local = meta.builtin && ["deepseek-live2d", "deepseek-3d"].includes(meta.id);
+    const forced = local && meta.rig.type === "live2d" && props.recordedOnly && !meta.rig.recorded;
+    const recorded = !!(forced || meta.rig.recorded || fallback?.mode === "recorded");
+    const layers = fallback?.mode === "layers";
+    const pixels = recorded ? 192 : resolution(size, quality, window.devicePixelRatio || 1);
+    const active = animated && !paused;
+    const status2 = (mode) => {
+      if (main) store.put({ rigStatus: { id: meta.id, mode, reason: fallback?.reason || (meta.rig.recorded && mode === "recorded" ? "missing" : null) } });
+    };
+    current.current = { ...props, status: status2, failed: (reason) => {
+      const mode = !local ? "poster" : meta.rig.type === "live2d" && !recorded ? "recorded" : "layers";
+      setFallback({ mode, reason });
+    } };
+    React.useEffect(() => {
+      const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)");
+      const update = () => setPaused(!!reduced?.matches);
+      update();
+      reduced?.addEventListener?.("change", update);
+      return () => reduced?.removeEventListener?.("change", update);
+    }, []);
+    React.useEffect(() => {
+      if (fallback?.reason !== "context" || retry || !active) return;
+      const timer = setTimeout(() => {
+        setRetry(1);
+        setFallback(null);
+      }, 2e3);
+      return () => clearTimeout(timer);
+    }, [fallback, retry, active]);
+    React.useEffect(() => {
+      if (layers || fallback?.mode === "poster") {
+        status2(active ? fallback.mode : "static");
+        return;
+      }
+      const instance = mountRig(ref.current, { ...meta, rig: { ...meta.rig, recorded } }, current);
+      owner.current = instance;
+      return () => {
+        owner.current = null;
+        instance.dispose();
+      };
+    }, [meta.id, meta.revision, recorded, pixels, fallback, retry, layers && active]);
+    React.useEffect(() => owner.current?.schedule(), [animated, pose, quality]);
+    React.useEffect(() => {
+      if (!active || !shell.current?.animate || fallback?.mode === "poster" || layers) return;
+      const moves = reactionFrames(event, reaction?.zone, reaction?.repeat);
+      if (!moves) return;
+      const animation = shell.current.animate([{ transform: "none" }, ...moves, { transform: "none" }], {
+        duration: event === "landing" ? 260 : event === "celebrating" ? 650 : 480,
+        easing: "ease-in-out",
+        iterations: event === "celebrating" || event === "idle-critical" || reaction?.repeat && event === "petted" ? 2 : 1
+      });
+      return () => animation.cancel();
+    }, [event, active, layers, event === "petted" ? reaction : null]);
+    const style = { position: "absolute", inset: 0, width: "100%", height: "100%", pointerEvents: "none" };
+    if (layers && active) return h(WhaleArt, { skin: "deepseek", pose, event, size, level: props.level, reactionEffect: props.effect });
+    return h(
+      "div",
+      { ref: shell, style: { position: "relative", width: "100%", height: "100%", transformOrigin: "50% 88%" }, "data-rig": meta.rig.type },
+      h("img", { src: meta.thumbUrl, alt: "", draggable: false, style }),
+      !layers && fallback?.mode !== "poster" && h("canvas", {
+        ref,
+        key: [meta.id, meta.revision, recorded, pixels, retry].join("/"),
+        width: pixels,
+        height: pixels,
+        style: { ...style, opacity: 0, transformOrigin: "50% 88%" },
+        "aria-hidden": true
+      }),
+      active && fallback?.mode !== "poster" && props.decorations && h(RigEffects, { event, level: props.level, effect: props.effect })
+    );
+  }
+
+  // src/client/sequence.js
+  function playable(skin, list) {
+    return (list || []).filter((k) => skin.kind === "slime" || skin.poses?.[k]?.body);
+  }
+  function sequenceParts(skin, seq, repeat, last) {
+    const repeats = repeat ? playable(skin, seq?.repeat) : [];
+    const loop = repeats.length ? repeats : playable(skin, seq?.loop);
+    const variants2 = playable(skin, seq?.variants);
+    const weighted = new Set(variants2).size < variants2.length;
+    return {
+      intro: playable(skin, seq?.start),
+      loop,
+      pick: loop.length ? null : chooseLine(variants2, weighted ? null : last),
+      end: playable(skin, seq?.end)
+    };
+  }
+  function availableReactions(skin, event) {
+    return (skin?.motion?.reactions?.[event] || []).filter((item) => playable(skin, item.loop).length);
+  }
+  function timing(event, seq, motion, idleMs, parts) {
+    const tick = 1e3 / (seq?.fps || 4);
+    const count = (parts?.intro?.length ?? seq?.start?.length ?? 0) + Math.max(1, parts?.loop?.length ?? seq?.loop?.length ?? 0);
+    const duration = idleMs || motion?.durations?.[event] || actions[event]?.duration || Math.max(1800, count * tick);
+    return { duration, ms: Math.min(tick, duration / count), endMs: Math.min(tick, 800 / (seq?.end?.length || 1)), compressed: count * tick > duration };
+  }
+  function playback(parts, clock2) {
+    const { intro, loop, pick, end } = parts;
+    const frames = [];
+    for (let i = 0; i * clock2.ms < clock2.duration - 1e-3; i++) {
+      const key3 = intro[i] || (loop.length ? loop[(i - intro.length) % loop.length] : pick);
+      const ms = Math.min(clock2.ms, clock2.duration - i * clock2.ms);
+      if (frames.length && frames.at(-1).key === key3) frames.at(-1).ms += ms;
+      else frames.push({ key: key3, ms });
+    }
+    for (const key3 of end || []) frames.push({ key: key3, ms: clock2.endMs });
+    return frames;
+  }
+  function inspectMotion(motion, art, defaults) {
+    const activities = motion.pastimes?.length ? motion.pastimes : defaults;
+    const routes = Object.entries(motion.reactions || {}).flatMap(([key3, items]) => items.map((item) => [key3, item]));
+    const allSequences = [...Object.entries(motion.sequences || {}), ...routes];
+    const broken = allSequences.filter(([, seq]) => Object.values(seq).some((list) => Array.isArray(list) && list.some((key3) => !art[key3])));
+    const inactive = [...new Set(routes.map(([key3]) => key3).filter((key3) => idleActivities.includes(key3) && !activities.includes(key3)))];
+    return { allSequences, broken, inactive };
+  }
+  function useSequence(skin, pose, snapshot, enabled, pastime2) {
+    const [frame, setFrame] = React.useState(null);
+    const prior = React.useRef(null);
+    const last = React.useRef({});
+    const { settings, sessionId } = snapshot;
+    const history = React.useRef(/* @__PURE__ */ new Map());
+    const pat = snapshot.reaction?.pose === pose ? snapshot.reaction : null;
+    const selected = localPose(settings, skin, pose);
+    const active = !selected && enabled && settings.routines && settings.defaultActions[skin?.id] !== true;
+    const event = idleActivities.includes(pose) ? pastime2 === pose ? pose : null : pose;
+    const base = skin?.motion?.sequences?.[pose];
+    const options = active && event && !(pat?.repeat && base?.repeat?.length) ? availableReactions(skin, event) : [];
+    React.useEffect(() => {
+      const old = prior.current;
+      prior.current = null;
+      setFrame(null);
+      if (!active || !skin || !window.setTimeout) return;
+      const slot = skin.id + ":" + pose;
+      const recent2 = history.current.get(slot) || [];
+      const bundle = rotateChoice(options, recent2);
+      if (bundle) {
+        if (history.current.size >= 64) history.current.delete(history.current.keys().next().value);
+        history.current.set(slot, recent2);
+      }
+      const seq = bundle || base;
+      const ending = old && old.skin === skin && old.sessionId === sessionId && pose.startsWith("idle-") && old.pose !== pose ? playable(skin, old.seq.end) : [];
+      if (seq) prior.current = { skin, sessionId, seq, pose };
+      if (!seq && !ending.length) return;
+      const historyKey = skin.id + ":" + pose;
+      const { intro, loop, pick } = sequenceParts(skin, seq, pat?.repeat, last.current[historyKey]);
+      if (pick) last.current[historyKey] = pick;
+      const clock2 = timing(pose, seq, skin.motion, pastime2 === pose ? personality(skin).duration : null, { intro, loop });
+      let timer, i = 0;
+      function step() {
+        let key3, ms = clock2.ms;
+        if (i < ending.length) {
+          key3 = ending[i];
+          ms = Math.min(1e3 / old.seq.fps, 800 / ending.length);
+        } else if (i < ending.length + intro.length) key3 = intro[i - ending.length];
+        else if (loop.length) key3 = loop[(i - ending.length - intro.length) % loop.length];
+        else key3 = pick;
+        setFrame(key3 ? { pose, sessionId, skin, key: key3, bundle, pat, event } : null);
+        i++;
+        if (i <= ending.length + intro.length || loop.length > 1) timer = window.setTimeout(step, ms);
+      }
+      step();
+      return () => window.clearTimeout(timer);
+    }, [skin, sessionId, active, pose, pat, event]);
+    const live = active && frame?.pose === pose && frame.skin === skin && frame.sessionId === sessionId && frame.pat === pat && frame.event === event ? frame : null;
+    return { frame: selected || live?.key, bundle: live?.bundle, pending: options.length > 0 && !live };
+  }
+  function Timeline({ meta, setMeta, art, t, locked, expanded }) {
+    const [event, setEvent] = React.useState("reading");
+    const [phase, setPhase] = React.useState("start");
+    const [playing, setPlaying] = React.useState(false);
+    const [index, setIndex] = React.useState(0);
+    const source = meta.sequences?.[event] || { fps: 4 };
+    const frames = source[phase] || [];
+    const current = frames[index] || frames[0];
+    const url = art[current]?.url;
+    React.useEffect(() => {
+      if (!playing || !frames.length) return;
+      const timer = window.setTimeout(() => setIndex((index + 1) % frames.length), 1e3 / source.fps);
+      return () => window.clearTimeout(timer);
+    }, [index, playing, frames, source.fps]);
+    React.useEffect(() => {
+      reset();
+    }, [locked, expanded, art, meta.sequences]);
+    function reset() {
+      setIndex(0);
+      setPlaying(false);
+    }
+    function change2(patch) {
+      reset();
+      setMeta({ ...meta, sequences: { ...meta.sequences, [event]: { ...source, ...patch } } });
+    }
+    function shift(i, j) {
+      const items = frames.slice();
+      items.splice(j, 0, items.splice(i, 1)[0]);
+      change2({ [phase]: items });
+    }
+    function select(label2, list, value, update, title) {
+      return h(
+        "select",
+        { "aria-label": label2, value, onChange: (e) => {
+          reset();
+          update(e.target.value);
+        } },
+        list.map((k) => h("option", { key: k, value: k }, title(k)))
+      );
+    }
+    const pose = (k) => t("pose." + k);
+    const phaseTitle = (k) => t("seq." + k);
+    const phases = ["start", "loop", "end", "variants", ...event === "petted" ? ["repeat"] : []];
+    const valid = normalizeMotion({ sequences: meta.sequences }).sequences;
+    return h(
+      "details",
+      { name: "dp-making", className: "dp-community", onToggle: (e) => {
+        if (!e.currentTarget.open) reset();
+      } },
+      h("summary", null, t("seq.title") + " · " + Object.keys(valid || {}).length),
+      h(
+        "fieldset",
+        { disabled: locked, style: { border: 0, minWidth: 0, padding: 0, margin: 0 } },
+        meta.reactions?.[event]?.length > 0 && h("p", { className: "dp-note" }, t("hub.routeWins")),
+        phase === "variants" && source.loop?.length > 0 && h("p", { className: "dp-warning" }, t("hub.loopWins")),
+        h("p", { className: "dp-note" }, t(phase === "variants" ? "seq.weights" : "seq.hint")),
+        h(
+          "div",
+          { className: "dp-actions" },
+          select(t("bind.title"), poseKeys, event, (v) => {
+            setEvent(v);
+            setPhase("start");
+          }, pose),
+          select(t("seq.title"), phases, phase, setPhase, phaseTitle),
+          select(t("seq.add"), ["", ...poseKeys.filter((k) => art[k])], "", (k) => {
+            if (k && frames.length < 24) change2({ [phase]: [...frames, k] });
+          }, (k) => k ? pose(k) : t("seq.add")),
+          h("label", null, source.fps + " fps ", h("input", { type: "range", min: 1, max: 12, value: source.fps, onChange: (e) => change2({ fps: Number(e.target.value) }) }))
+        ),
+        frames.map((key3, i) => h(
+          "div",
+          { key: i, className: "dp-actions" },
+          h("span", { style: { flex: 1 } }, i + 1 + " · " + pose(key3) + (art[key3] ? "" : " ⚠")),
+          ...[-1, 1].map((dir) => h("button", { key: dir, type: "button", disabled: i + dir < 0 || i + dir >= frames.length, onClick: () => shift(i, i + dir) }, dir < 0 ? "↑" : "↓")),
+          h("button", { type: "button", onClick: () => change2({ [phase]: frames.filter((_, n) => i !== n) }) }, "×")
+        )),
+        frames.length > 0 && h(
+          "div",
+          { className: "dp-actions" },
+          url && h("img", { src: url, width: 88, height: 88, alt: pose(current) }),
+          h("button", { type: "button", onClick: () => setPlaying(!playing) }, t(playing ? "preview.pause" : "preview.play")),
+          h("button", { type: "button", onClick: () => change2({ [phase]: [] }) }, t("seq.clear"))
+        )
+      )
+    );
+  }
+
+  // image-format.js
+  function matchesArtwork(file, bytes) {
+    if (bytes.length < 20) return false;
+    const at = (offset, text) => {
+      for (let i = 0; i < text.length; i++) if (bytes[offset + i] !== text.charCodeAt(i)) return false;
+      return true;
+    };
+    switch (file.split(".").pop().toLowerCase()) {
+      case "png":
+        return at(0, "PNG\r\n\n") && at(12, "IHDR") && at(bytes.length - 8, "IEND");
+      case "gif":
+        return at(0, "GIF87a") || at(0, "GIF89a");
+      case "webp":
+        return at(0, "RIFF") && at(8, "WEBP");
+      default:
+        return false;
+    }
+  }
+
+  // skin-pack.js
+  function crc32(bytes) {
+    let sum = -1;
+    for (const byte of bytes) {
+      sum ^= byte;
+      for (let bit = 0; bit < 8; bit++) sum = sum >>> 1 ^ (sum & 1 ? 3988292384 : 0);
+    }
+    return ~sum >>> 0;
+  }
+  function zip(entries) {
+    const content = [], directory = [];
+    let offset = 0, length = 0;
+    for (const [file, data] of entries) {
+      const name = new TextEncoder().encode(file);
+      const head = new DataView(new ArrayBuffer(30));
+      head.setUint32(0, 67324752, true);
+      head.setUint16(4, 20, true);
+      head.setUint16(6, 2048, true);
+      head.setUint16(12, 33, true);
+      head.setUint32(14, crc32(data), true);
+      head.setUint32(18, data.length, true);
+      head.setUint32(22, data.length, true);
+      head.setUint16(26, name.length, true);
+      const index = new DataView(new ArrayBuffer(46));
+      index.setUint32(0, 33639248, true);
+      index.setUint16(4, 20, true);
+      new Uint8Array(index.buffer, 6, 26).set(new Uint8Array(head.buffer, 4));
+      index.setUint32(42, offset, true);
+      directory.push(index, name);
+      content.push(head, name, data);
+      length += 46 + name.length;
+      offset += 30 + name.length + data.length;
+    }
+    const end = new DataView(new ArrayBuffer(22));
+    end.setUint32(0, 101010256, true);
+    end.setUint16(8, entries.length, true);
+    end.setUint16(10, entries.length, true);
+    end.setUint32(12, length, true);
+    end.setUint32(16, offset, true);
+    const blob = new Blob([...content, ...directory, end], { type: "application/zip" });
+    if (blob.size > 32 * 1048576) throw Error("skin.limits");
+    return blob;
+  }
+  function validNewSkinId(id) {
+    return typeof id === "string" && /^[a-z0-9][a-z0-9_-]{0,47}$/.test(id) && !Object.hasOwn(bundledNames, id) && !/^(drafts|slime|previews|catalog-previews|con|prn|aux|nul|com\d|lpt\d)$/.test(id);
+  }
+  async function makeSkinPack({ id, zh, en, personality: personality2, files, speech, persona, bindings, sequences, effects, art = {}, motion = {}, reactions, pastimes, overhang, preview }) {
+    if (!validNewSkinId(id)) throw Error("skin.badId");
+    if (!files["idle-calm"]) throw Error("maker.need");
+    const poses = {};
+    const entries = [];
+    let total = 0;
+    const strips = {};
+    const paths = /* @__PURE__ */ new Map();
+    async function add(file, stem) {
+      if (art && Object.keys(art).length && paths.has(file)) return paths.get(file);
+      const ext = file.name.match(/\.(png|webp|gif)$/i)?.[1].toLowerCase();
+      total += file.size;
+      if (!ext || file.size > 4 * 1048576 || total > 32 * 1048576) throw Error("skin.limits");
+      const path2 = stem + "." + ext;
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      if (!matchesArtwork(path2, bytes)) throw Error("maker.format");
+      paths.set(file, path2);
+      entries.push([path2, bytes]);
+      return path2;
+    }
+    for (const key3 of poseKeys) {
+      if (!files[key3]) continue;
+      poses[key3] = { body: await add(files[key3], key3) };
+      const item = art[key3];
+      if (item?.clip) strips[key3] = item.clip;
+      for (const [layer, file] of Object.entries(item?.layers || {})) {
+        if (!/^[a-zA-Z0-9_-]+$/.test(layer) || layer === "body") throw Error("maker.format");
+        poses[key3][layer] = await add(file, key3 + "-" + layer);
+      }
+    }
+    for (const key3 of required) if (!poses[key3]) {
+      poses[key3] = poses["idle-calm"];
+      if (strips["idle-calm"]) strips[key3] = strips["idle-calm"];
+    }
+    const cover = preview || art["idle-calm"]?.still;
+    const name = { zh: zh.trim() || en.trim() || id, en: en.trim() || zh.trim() || id };
+    const manifest = {
+      id,
+      name,
+      version: "1.0.0",
+      renderer: "layers",
+      overhang,
+      preview: cover ? await add(cover, "preview") : poses["idle-calm"].body,
+      minPluginVersion: normalizeMotion({ reactions }).reactions ? "2.6.0" : Object.keys(strips).length ? "2.1.0" : normalizeMotion({ effects }).effects ? "2.1.0" : normalizeMotion({ sequences }).sequences ? "2.0.0" : "1.5.0",
+      persona: publicPersona(persona),
+      motion: normalizeMotion({ ...motion, strips, reactions, pastimes, personality: personality2, sequences, effects, bindings: Object.fromEntries(Object.entries(bindings || {}).filter(([, target]) => Object.hasOwn(files, target) && !!files[target])) }),
+      speech: normalizeSpeech(speech),
+      poses
+    };
+    const json = new TextEncoder().encode(JSON.stringify(manifest, null, 2));
+    if (json.length > 65536) throw Error("maker.manifestSize");
+    entries.unshift(["manifest.json", json]);
+    return zip(entries);
+  }
+
+  // src/client/photo-activities.js
+  var favorites = {
+    playful: ["snack", "clouds", "bubbles", "sketch"],
+    focused: ["book", "work", "code", "sketch"],
+    quiet: ["tea", "book", "plants", "music"]
+  };
+  var routines = /* @__PURE__ */ new Map([
+    ["deepseek", ["shells clouds", "shells sketch", "shells stars", "stars shells"]],
+    ["whale", ["plants tea", "plants snack", "tea plants", "tea book"]],
+    ["whale-hoodie", ["work code", "code work", "code sketch", "dream book"]],
+    ["slime", ["bubbles morning", "bubbles plants", "bubbles clouds", "stars bubbles"]],
+    ["sakiko", ["music book", "music tea", "music dream", "score tea"]]
+  ]);
+  var pastime = /* @__PURE__ */ new Map([["working-calm", "work"], ["reading", "book"], ["idle-full", "tea"], ["sleeping", "rest"], ["executing", "code"]]);
+  var topics = [
+    ["music", /钢琴|音乐|弹琴|听歌|旋律|\b(piano|music|song)\b/i],
+    ["book", /看书|读书|小说|阅读|\b(books?|novel|reading)\b/i],
+    ["tea", /咖啡|喝茶|下午茶|\b(tea|coffee)\b/i],
+    ["snack", /蛋糕|点心|甜品|烘焙|\b(cake|pastry|baking)\b/i],
+    ["sketch", /绘画|画画|素描|\b(sketch|painting|drawing)\b/i],
+    ["plants", /园艺|种花|浇花|花店|植物|\b(gardening|plants?|flowers?)\b/i],
+    ["shells", /海洋|贝壳|海边|\b(ocean|beach|seashells?)\b/i],
+    ["stars", /天文|观星|星空|\b(astronomy|stargazing)\b/i],
+    ["rest", /午睡|睡觉|晚安|\b(nap|sleep)\b/i],
+    ["code", /程序员|编程|代码|开发者|\b(coding|programmer|developer)\b/i],
+    ["work", /工作|\bwork\b/i]
+  ];
+  function interests(text) {
+    return topics.filter(([, pattern]) => pattern.test(text)).map(([key3]) => key3);
+  }
+  function takeMoment(previous, date = /* @__PURE__ */ new Date(), random = Math.random, profile = "playful", topic, id, role = "", pastimes = []) {
+    const hour = date.getHours();
+    const period = hour < 6 ? 3 : hour < 11 ? 0 : hour < 17 ? 1 : hour < 20 ? 2 : 3;
+    const late = hour < 6 || hour >= 22;
+    const recent2 = Array.isArray(previous) ? previous : [previous];
+    const fit = (key4) => {
+      if (key4 === "music" && late) return "score";
+      if (key4 === "stars" && period < 2) return "book";
+      if (period === 3 && ["clouds", "work", "snack", "plants"].includes(key4)) return null;
+      if (late && ["code", "bubbles", "tea"].includes(key4)) return null;
+      return key4;
+    };
+    const eligible = (keys) => keys.map(fit).filter((k) => k && !recent2.includes(k));
+    const routine = eligible(routines.get(id)?.[period].split(" ") || []);
+    const hobbies = eligible(interests(role));
+    const personal = eligible(pastimes.map((p) => pastime.get(p)));
+    const general = eligible([["morning", "book", "clouds"], ["work", "book", "clouds", "rest"], ["clouds", "book", "dream"], ["rest", "stars", "dream"]][period]);
+    const style = eligible(favorites[profile] || favorites.playful);
+    const hint = eligible([topic])[0];
+    const related = !!hint && random() < 0.7;
+    const pool = [...hobbies, ...hobbies, ...routine, ...routine, ...personal, ...general, ...style, ...routine.slice().reverse()];
+    const key3 = related ? hint : pool[Math.floor(random() * pool.length)] || "dream";
+    return { key: key3, period, time: date.toTimeString().slice(0, 5), related };
+  }
+
+  // src/client/photo-props.js
+  function drawActivity(ctx, key3, oval) {
+    const rect = (x, y, w, h2, r, color) => {
+      ctx.beginPath();
+      ctx.roundRect(x, y, w, h2, r);
+      ctx.fillStyle = color;
+      ctx.fill();
+    };
+    const shadow = () => oval(68, 474, 53, 8, "#58374138");
+    ctx.save();
+    if (key3 === "shells") {
+      shadow();
+      for (const [x, y, r, c] of [[48, 448, 34, "#fff0c8"], [89, 457, 25, "#ffad97"]]) {
+        ctx.save();
+        ctx.translate(x, y);
+        for (let i = -3; i <= 3; i++) {
+          ctx.rotate(i * 0.28);
+          oval(0, -r * 0.24, r * 0.24, r * 0.72, i % 2 ? c : "#ffd6bc");
+          ctx.rotate(-i * 0.28);
+        }
+        rect(-r * 0.38, r * 0.24, r * 0.76, 9, 4, c);
+        ctx.restore();
+      }
+    } else if (key3 === "plants") {
+      shadow();
+      for (const [x, y] of [[48, 378], [82, 348]]) {
+        rect(x - 3, y, 6, 440 - y, 2, "#397858");
+        oval(x - 9, y + 37, 14, 7, "#629e67");
+        for (let i = 0; i < 8; i++) oval(x + Math.sin(i * Math.PI / 4) * 18, y + Math.cos(i * Math.PI / 4) * 18, 10, 10, "#ffc24f");
+        oval(x, y, 13, 13, "#8b5031");
+      }
+      rect(30, 421, 72, 52, 12, "#c26a50");
+      rect(24, 416, 84, 16, 6, "#f49969");
+    } else if (key3 === "bubbles") {
+      for (const [x, y, r] of [[65, 357, 38], [109, 280, 19], [46, 234, 14], [648, 185, 35], [603, 122, 12]]) {
+        const gleam = ctx.createLinearGradient(x - r, y - r, x + r, y + r);
+        gleam.addColorStop(0, "#ffffffe0");
+        gleam.addColorStop(0.55, "#97faff42");
+        gleam.addColorStop(1, "#ff93e5ee");
+        oval(x, y, r, r, gleam);
+        ctx.strokeStyle = "#ffffffcc";
+        ctx.lineWidth = 2;
+        ctx.stroke();
+        oval(x - r * 0.34, y - r * 0.45, r * 0.23, r * 0.14, "white");
+      }
+    } else if (key3 === "music" || key3 === "score") {
+      shadow();
+      rect(63, 383, 7, 89, 3, "#533b51");
+      rect(15, 354, 103, 77, 5, "#584555");
+      rect(20, 359, 93, 65, 3, "#fff4d7");
+      for (let i = 0; i < 5; i++) rect(27, 377 + i * 7, 79, 1, 0, "#877265");
+      for (const [x, y] of [[36, 400], [57, 392], [82, 396], [98, 386]]) {
+        oval(x, y, 5, 4, "#443951");
+        rect(x + 3, y - 21, 2, 21, 1, "#443951");
+      }
+    } else if (key3 === "code" || key3 === "work") {
+      shadow();
+      rect(16, 392, 104, 74, 7, "#323853");
+      rect(22, 398, 92, 62, 4, "#1b2843");
+      for (let i = 0; i < 5; i++) rect(30 + i % 2 * 10, 407 + i * 10, 25 + i * 8, 4, 2, i % 2 ? "#86e3b6" : "#ffc478");
+      rect(10, 464, 116, 8, 4, "#d6e1ee");
+    } else if (key3 === "tea" || key3 === "snack" || key3 === "morning") {
+      shadow();
+      oval(64, 465, 53, 10, "#fff3d9");
+      if (key3 === "snack") {
+        rect(30, 424, 68, 39, 6, "#fff3cd");
+        rect(30, 440, 68, 6, 2, "#ef8977");
+        rect(28, 417, 72, 11, 5, "#fffaf0");
+        oval(66, 410, 11, 10, "#d95658");
+      } else {
+        oval(97, 433, 19, 17, "#fff4d8");
+        oval(97, 433, 11, 10, "#c99067");
+        rect(23, 409, 67, 52, 17, "#fff4d8");
+        oval(56, 411, 33, 8, "#fbebcc");
+        oval(56, 411, 27, 5, "#ab6336");
+      }
+    } else if (key3 === "sketch" || key3 === "book") {
+      shadow();
+      for (let i = 0; i < 3; i++) {
+        const x = 18 + i * 4, y = 454 - i * 17;
+        rect(x, y, 91, 18, 5, ["#567aa1", "#ad6752", "#55a496"][i]);
+        rect(x + 10, y + 4, 81, 10, 2, "#fff7e1");
+      }
+    }
+    ctx.restore();
+  }
+
   // src/client/moment.js
   var moments = {
     shells: ["thinking", "在给海边捡来的贝壳排队。", "Sorting seashells from the beach."],
@@ -4758,8 +5061,9 @@ var deskPet = (() => {
       )
     );
   }
-  var fields = ["personalities", "poseOverrides", "movement", "defaultActions", "effectOverrides", "lines"];
+  var fields = ["appearances", "personalities", "poseOverrides", "movement", "defaultActions", "effectOverrides", "lines"];
   var sections = [
+    ["rig.look", ["appearances"]],
     ["profile.title", ["personalities"]],
     ["hub.drawing", ["poseOverrides"]],
     ["hub.posture", ["movement"]],
@@ -4945,7 +5249,7 @@ var deskPet = (() => {
       ),
       msg && h("p", { role: "status" }, msg.failed ? t("hub.partial") + " " + msg.failed.join(", ") : t(msg)),
       h("h4", null, t("v.diagnostics")),
-      h("div", { className: "dp-note" }, t("meta.title") + " 2.12.0 · " + t("prefs.diagnostic", {
+      h("div", { className: "dp-note" }, t("meta.title") + " 2.17.0 · " + t("prefs.diagnostic", {
         name: skinText2(skin?.name) || snap.settings.skin,
         version: skin?.version || "—",
         count: skin?.kind === "slime" ? "SVG" : t("preview.coverage", { n: Object.keys(skin?.poses || {}).length, total: poseKeys.length }),
@@ -5006,6 +5310,8 @@ var deskPet = (() => {
     const { settings, sessionId, pauseUntil } = useSnapshot();
     const { list } = useSkins();
     const [panel, setPanel] = React.useState(false);
+    const profile = skinMeta(settings.skin);
+    const art = appearance(profile, settings);
     const showingPhoto = panel?.photoFor === settings.skin;
     const request = React.useRef(null);
     const [asking, setAsking] = React.useState(false);
@@ -5082,7 +5388,17 @@ var deskPet = (() => {
         h(
           "select",
           { value: settings.skin, "aria-label": t("skin.label"), onChange: (e) => writeSettings({ skin: e.target.value }) },
-          (list || []).map((item) => h("option", { key: item.id, value: item.id }, typeof item.name?.[services.language()] === "string" ? item.name[services.language()] : item.id))
+          profileList(list || [], settings).map((item) => h("option", { key: item.id, value: item.id }, item.builtin && variants.includes(item.id) ? "DeepSeek" : typeof item.name?.[services.language()] === "string" ? item.name[services.language()] : item.id))
+        ),
+        profile?.builtin && variants.includes(profile.id) && h(
+          "label",
+          { className: "dp-head" },
+          t("rig.look"),
+          h(
+            "select",
+            { "data-action": "quick-appearance", value: art.id, onChange: (e) => writeSettings({ appearances: { ...settings.appearances, [profile.id]: e.target.value } }) },
+            variants.filter((id) => list?.some((s) => s.builtin && s.id === id)).map((id) => h("option", { key: id, value: id }, t("rig." + id)))
+          )
         ),
         h(PetChat, { key: settings.skin, skin: settings.skin, t, close }),
         button(
@@ -5988,6 +6304,7 @@ var deskPet = (() => {
     const inactive = useVisibility(snapshot);
     const [point, setPoint] = React.useState(null);
     var petRef = React.useRef(null);
+    const gaze = React.useRef(null);
     React.useEffect(function() {
       claimOwnership();
       evictStalePets();
@@ -6021,7 +6338,8 @@ var deskPet = (() => {
     var skinKind = skinKindOf(skin);
     const meta = skinMeta(skin);
     const loadingSkin = !meta && !catalog.loaded && typeof window.fetch === "function";
-    const geometry = loadingSkin ? { overhang: 0.18 } : meta;
+    const art = appearance(meta, snapshot.settings);
+    const geometry = loadingSkin ? { overhang: 0.18 } : art;
     const landingDepth = perchOverhang(geometry, size, "landing");
     const animated = behavior(snapshot.settings, "animations");
     const physics = animated && snapshot.settings.physicsMotion && !prefersReducedMotion();
@@ -6193,6 +6511,7 @@ var deskPet = (() => {
         if (attentive && node.style?.setProperty) {
           const dx = pointer.x - (rect.left + rect.right) / 2;
           const dy = pointer.y - (rect.top + rect.bottom) / 2;
+          gaze.current = Math.abs(dx) < 300 && Math.abs(dy) < 230 ? { x: Math.max(-1, Math.min(1, dx / 120)), y: Math.max(-1, Math.min(1, dy / 100)) } : null;
           const lean = Math.abs(dy) < 170 && Math.abs(dx) < 240 ? Math.max(-4, Math.min(4, dx / 32)) : 0;
           if (lean !== pointerLean) {
             if (lean || pointerLean) node.style.setProperty("--pet-lean", lean + "deg");
@@ -6216,6 +6535,7 @@ var deskPet = (() => {
       function leave(event) {
         if (event.type === "pointerout" && event.relatedTarget) return;
         pointer = null;
+        gaze.current = null;
         pointerLean = null;
         petRef.current?.style?.removeProperty?.("--pet-lean");
         if (hoverRef.current) {
@@ -6227,6 +6547,7 @@ var deskPet = (() => {
       window.addEventListener("pointerout", leave);
       window.addEventListener("pointermove", track, { passive: true });
       return function() {
+        gaze.current = null;
         window.removeEventListener("blur", leave);
         window.removeEventListener("pointerout", leave);
         petRef.current?.style?.removeProperty?.("--pet-lean");
@@ -6358,6 +6679,11 @@ var deskPet = (() => {
         if (cancelled) return;
         const state2 = store.get();
         const reaction = cueFor("petted", state2.sessionId);
+        const box = petRef.current?.getBoundingClientRect?.();
+        if (box?.width && box.height) {
+          const x = (drag.startX - box.left) / box.width, y = (drag.startY - box.top) / box.height;
+          reaction.zone = y < 0.2 ? "tuft" : x > 0.76 && y > 0.59 ? "tail" : y > 0.71 ? "hands" : y > 0.45 ? "cheek" : "head";
+        }
         reaction.repeat = state2.reaction?.pose === "petted" && state2.reaction.sessionId === state2.sessionId && state2.reaction.until > nowMs();
         store.put({ reaction });
         return;
@@ -6414,7 +6740,7 @@ var deskPet = (() => {
         for (const animation2 of node?.getAnimations?.() || []) animation2.cancel();
         return;
       }
-      if (meta?.rig || flight || old === "grabbed" || old === "landing" || !old || old === visualPose || dragging || !node?.animate || prefersReducedMotion()) return;
+      if (art?.rig || flight || old === "grabbed" || old === "landing" || !old || old === visualPose || dragging || !node?.animate || prefersReducedMotion()) return;
       if (companion) {
         if (chibi || visualPose !== "sleeping") return;
         const settle = node.animate([
@@ -6435,22 +6761,22 @@ var deskPet = (() => {
     }, [visualPose, dragging, animated, inactive, skin]);
     const warm = React.useRef(null);
     React.useEffect(() => {
-      if (!companion || inactive || !meta.poses || !window.Image) return;
+      if (art?.rig || !companion || inactive || !meta.poses || !window.Image) return;
       const cache = /* @__PURE__ */ new Map();
       warm.current = cache;
       return () => {
         cache.clear();
         warm.current = null;
       };
-    }, [meta, inactive, companion, snapshot.settings.poseOverrides, snapshot.settings.defaultActions]);
+    }, [meta, art, inactive, companion, snapshot.settings.poseOverrides, snapshot.settings.defaultActions]);
     React.useEffect(() => {
       const cache = warm.current;
       if (!cache || flight || carrying && !physics) return;
       const events = chibi ? Object.keys(meta.poses) : carrying ? ["rising", "falling", "landing"] : dragging ? ["petted", "grabbed"] : snapshot.running ? ["reading", "working-calm", "idle-calm"] : [];
       for (const event of events) {
         const key3 = localPose(snapshot.settings, meta, event) || event;
-        const art = meta.poses[key3];
-        for (const src of chibi ? Object.values(art || {}) : [art?.body, art?.blink]) {
+        const art2 = meta.poses[key3];
+        for (const src of chibi ? Object.values(art2 || {}) : [art2?.body, art2?.blink]) {
           if (!src || cache.has(src)) continue;
           const img = new window.Image();
           cache.set(src, img);
@@ -6471,7 +6797,7 @@ var deskPet = (() => {
         }
       }
     }
-    var flipped = !meta?.rig && !chibi && skinKind === "layers" && facingLeftRef.current;
+    var flipped = !art?.rig && !chibi && skinKind === "layers" && facingLeftRef.current;
     if (superseded()) return null;
     return h(
       "div",
@@ -6557,7 +6883,24 @@ var deskPet = (() => {
                 transition: "none"
               }
             },
-            meta?.rig ? h(RigArt, { key: skin, meta, pose: frame || pose, animated: animated && !inactive }) : h(WhaleArt, { reactionEffect: bundle?.effect, event: pose, pose: frame || pose, literal: !!frame, level, size, skin })
+            art?.rig ? h(RigArt, {
+              key: art.id + ":" + art.revision + ":" + snapshot.settings.recordedOnly,
+              recordedOnly: snapshot.settings.recordedOnly,
+              meta: art,
+              pose: frame || pose,
+              event: pose,
+              size,
+              level,
+              quality: snapshot.settings.rigQuality,
+              main: true,
+              gaze,
+              attentive,
+              autonomous: behavior(snapshot.settings, "autonomous"),
+              decorations: snapshot.settings.decorations,
+              effect: snapshot.settings.effectOverrides[skin]?.[pose] ?? bundle?.effect,
+              reaction: snapshot.reaction,
+              animated: animated && !inactive && !hidden
+            }) : h(WhaleArt, { reactionEffect: bundle?.effect, event: pose, pose: frame || pose, literal: !!frame, level, size, skin: art?.id || skin })
           ) : h(PetArt, { level, size, pose: frame || pose })
         ),
         boundedHit && h("div", {
@@ -6822,7 +7165,7 @@ var deskPet = (() => {
     return parts?.length === 3 ? parts[0] + "." + parts[1] + "." + (Number(parts[2]) + 1) : "1.0.0";
   }
   function Submission({ skin, pack, preview, t, catalog, target, account = "" }) {
-    const settings = useSnapshot().settings;
+    const settings = useSnapshot(["settings"]).settings;
     const [approvedLines, setApprovedLines] = React.useState(null);
     const custom = !pack && Object.entries(settings.lines).some(([key3, line]) => key3.startsWith(skin.id + ":") && line.trim());
     const personal = custom ? localSpeech(skin, settings.lines) : null;
@@ -7082,7 +7425,7 @@ var deskPet = (() => {
     return match && catalog.some((item) => item.id === match[1] && item.version.localeCompare(match[2], "en", { numeric: true }) >= 0) ? "listed" : "merged";
   }
   function Contributions({ t, catalog, installed, label: label2, create }) {
-    const settings = useSnapshot().settings;
+    const settings = useSnapshot(["settings"]).settings;
     const [account, setAccount] = React.useState(settings.contributor);
     const [history, setHistory] = React.useState(null);
     const [busy, setBusy] = React.useState(false);
@@ -8179,7 +8522,7 @@ var deskPet = (() => {
       selectPose(pose);
       writeSettings({ poseOverrides });
     }
-    const clip = skin.motion?.strips?.[actual];
+    const clip = !appearance(skin, settings, skins).rig && skin.motion?.strips?.[actual];
     const frameIndex = frame?.skin === skin.id && frame.pose === pose && clip && frame.index < clip.frames ? frame.index : null;
     function scrub(index) {
       setStep(-1);
@@ -8193,10 +8536,11 @@ var deskPet = (() => {
       const literal = playing?.key || localPose(settings, skin, key3);
       const level = actions[key3].level || "calm";
       const visualPose = isAICompanion(skin) && literal ? literal : key3;
-      if (skin.rig && size === 128) return h(
+      const art = appearance(skin, settings, skins);
+      if (art.rig && size === 128) return h(
         "div",
         { key: skin.id, style: { position: "relative", width: size, height: size } },
-        h(RigArt, { meta: skin, pose: literal || key3, animated: animated && !paused })
+        h(RigArt, { key: art.id + ":" + art.revision + ":" + settings.recordedOnly, recordedOnly: settings.recordedOnly, meta: art, size, level, pose: literal || key3, event: key3, decorations: settings.decorations, quality: settings.rigQuality, effect: settings.effectOverrides[skin.id]?.[key3] ?? playing?.bundle?.effect, animated: animated && !paused })
       );
       return h(
         "div",
@@ -8214,7 +8558,7 @@ var deskPet = (() => {
           "data-pet": level,
           style: { ...motionStyle(skin), width: size, height: size, position: "relative", flexShrink: 0 }
         },
-        h(layerSkin ? WhaleArt : PetArt, { level, reactionEffect: playing?.bundle?.effect, event: key3, pose: literal || key3, literal: !!literal, size, skin: skin.id, preview: key3, frame: size === 128 ? frameIndex : null })
+        h(layerSkin ? WhaleArt : PetArt, { level, reactionEffect: playing?.bundle?.effect, event: key3, pose: literal || key3, literal: !!literal, size, skin: art.id, preview: key3, frame: size === 128 ? frameIndex : null })
       );
     }
     const control = {
@@ -8716,7 +9060,7 @@ var deskPet = (() => {
     const [removing, setRemoving] = React.useState(null);
     const [query, setQuery] = React.useState("");
     const [filter, setFilter] = React.useState("all");
-    const settings = useSnapshot().settings;
+    const { settings, rigStatus } = useSnapshot(["settings", "rigStatus", "pauseUntil"]);
     const favorites2 = settings.favorites;
     const [category, setCategory] = React.useState("category");
     const [author, setAuthor] = React.useState("");
@@ -8878,8 +9222,12 @@ var deskPet = (() => {
     function installedPanel() {
       const skin = byId.get(props.current);
       const update = updates2.find((item) => item.id === props.current);
-      const many = installed.length > 4;
-      const shown = many ? installed.filter((item) => [item.id, item.name?.zh, item.name?.en, skinText(item.name)].join(" ").toLowerCase().includes(search.trim().toLowerCase())) : installed;
+      const family = skin?.builtin && variants.includes(skin.id);
+      const art = appearance(skin, settings, installed);
+      const profiles2 = variants.filter((id) => byId.get(id)?.builtin);
+      const choices = profileList(installed, settings);
+      const many = choices.length > 4;
+      const shown = many ? choices.filter((item) => [item.id, item.name?.zh, item.name?.en, skinText(item.name)].join(" ").toLowerCase().includes(search.trim().toLowerCase())) : choices;
       if (many && sort === "name") shown.sort((a, b) => skinText(a.name).localeCompare(skinText(b.name)));
       if (many && sort === "active") shown.sort((a, b) => Number(b.id === props.current) - Number(a.id === props.current));
       const local = skin?.builtin === false && !skin.fromStore && !skin.needsRepair;
@@ -8901,7 +9249,7 @@ var deskPet = (() => {
         h("div", { className: "dp-cards" + (many && compact ? " dp-compact" : "") }, shown.map(function(skin2) {
           const active = skin2.id === props.current;
           const removable = active && skin2.builtin === false;
-          const name = skinText(skin2.name) || skin2.id;
+          const name = skin2.builtin && variants.includes(skin2.id) ? "DeepSeek" : skinText(skin2.name) || skin2.id;
           const version = !skin2.builtin && skin2.version ? " · v" + skin2.version : "";
           const question = t("skin.removePrompt", { name }) + (skin2.backupVersion ? " " + t("v.eraseBackup") : "");
           const status2 = skin2.needsRepair ? "skin.damaged" : active ? "skin.active" : skin2.builtin ? "skin.builtin" : skin2.fromStore ? "skin.downloadedLabel" : "skin.local";
@@ -8915,7 +9263,7 @@ var deskPet = (() => {
                 "data-skin": skin2.id,
                 "data-skin-active": active ? "true" : "false",
                 "aria-pressed": active,
-                title: skinText(skin2.description),
+                title: skinText(appearance(skin2, settings, installed).description),
                 className: "dp-card",
                 onClick: () => {
                   setRemoving(null);
@@ -8923,7 +9271,7 @@ var deskPet = (() => {
                   writeSettings({ skin: normalizeSkin(skin2.id) });
                 }
               },
-              preview(skin2, skin2.thumbUrl),
+              preview(skin2, appearance(skin2, settings, installed).thumbUrl),
               h("span", { style: nameStyle }, name),
               h("span", { className: "dp-status" }, t(status2) + version)
             ),
@@ -8971,7 +9319,7 @@ var deskPet = (() => {
               h(
                 "div",
                 { className: "dp-name" },
-                h("strong", null, skinText(skin.name) || skin.id),
+                h("strong", null, family ? "DeepSeek" : skinText(skin.name) || skin.id),
                 skin.version && h("span", { className: "dp-version" }, "v" + skin.version)
               ),
               update && action(t(update.repair ? "skin.reviewRepair" : "skin.reviewUpdate"), "review-update", () => {
@@ -8981,11 +9329,45 @@ var deskPet = (() => {
               }),
               skin.github && link("https://github.com/" + skin.github, t("skin.author", { author: skin.author || skin.github }))
             ),
-            skin.description && h("span", { className: "dp-note" }, skinText(skin.description)),
+            family && h(
+              "div",
+              { style: STACK },
+              h(
+                "label",
+                { className: "dp-head" },
+                t("rig.look"),
+                selector(t("rig.look"), profiles2, art.id, (id) => writeSettings({ appearances: { ...settings.appearances, [skin.id]: id } }), (id) => t("rig." + id), "appearance")
+              ),
+              h("span", { className: "dp-note" }, t("rig.shared")),
+              profiles2.length > 1 && h(
+                "details",
+                null,
+                h("summary", null, t("rig.profile")),
+                selector(t("rig.profile"), profiles2, skin.id, (skin2) => writeSettings({ skin: skin2 }), (id) => id === "deepseek" ? t("rig.main") : skinText(byId.get(id).name), "legacy-profile")
+              )
+            ),
+            family && art.id === "deepseek-live2d" && art.rig && !art.rig.recorded && h("label", { className: "dp-head" }, t("rig.force"), h("input", {
+              type: "checkbox",
+              "data-action": "recorded-only",
+              checked: settings.recordedOnly,
+              onChange: (e) => writeSettings({ recordedOnly: e.target.checked })
+            })),
+            art.rig && h(
+              "label",
+              { className: "dp-head" },
+              t("rig.quality"),
+              selector(t("rig.quality"), ["eco", "balanced", "high"], settings.rigQuality, (rigQuality) => writeSettings({ rigQuality }), (id) => t("rig." + id), "rig-quality")
+            ),
+            art.rig && rigStatus?.id === art.id && h(
+              "span",
+              { className: "dp-note", role: "status" },
+              [t("rig." + rigStatus.mode), rigStatus.reason && t("rig." + rigStatus.reason)].filter(Boolean).join(" · ")
+            ),
+            !family && skin.description && h("span", { className: "dp-note" }, skinText(skin.description)),
             h(
               "div",
               { className: "dp-note", "data-action": "skin-overview" },
-              t("profile." + (Object.hasOwn(settings.personalities, skin.id) ? settings.personalities[skin.id] : skinProfile(skin))) + " · " + (skin.kind === "slime" ? t("skin.slime") : t(Object.keys(settings.poseOverrides[skin.id] || {}).length || Object.keys(settings.effectOverrides[skin.id] || {}).length ? "pet.stats" : "pet.baseStats", {
+              t("profile." + (Object.hasOwn(settings.personalities, skin.id) ? settings.personalities[skin.id] : skinProfile(skin))) + " · " + (family && art.rig ? t("rig.info") : skin.kind === "slime" ? t("skin.slime") : t(Object.keys(settings.poseOverrides[skin.id] || {}).length || Object.keys(settings.effectOverrides[skin.id] || {}).length ? "pet.stats" : "pet.baseStats", {
                 n: poseKeys.filter((key3) => skin.poses?.[key3]?.body).length,
                 total: poseKeys.length,
                 clips: Object.keys(skin.motion?.strips || {}).length,
@@ -9366,7 +9748,7 @@ var deskPet = (() => {
   }
   function makeSettingsSection(t, subscribeLocale) {
     return function PetSettings() {
-      var snapshot = useSnapshot();
+      var snapshot = useSnapshot(["settings", "notifyOffline", "notifyError", "pauseUntil", "speechScope", "speechTest", "unsaved", "hide"]);
       const tab = React.useState("installed");
       function testSpeech(lang) {
         const { settings: { skin }, speechScope: speechScope2 } = store.get();
@@ -9686,6 +10068,29 @@ var deskPet = (() => {
   // src/client/locale.js
   var NS = "dsh-desk-pet";
   var EN = {
+    "rig.force": "Use recorded playback even when real-time Live2D is available",
+    "rig.look": "Appearance",
+    "rig.deepseek": "Original",
+    "rig.deepseek-live2d": "Live2D",
+    "rig.deepseek-3d": "3D",
+    "rig.quality": "Model quality",
+    "rig.eco": "Eco",
+    "rig.balanced": "Balanced",
+    "rig.high": "High",
+    "rig.profile": "Separate profiles (switches chats)",
+    "rig.shared": "Changing appearance keeps chats, personality and stats.",
+    "rig.main": "Main profile",
+    "rig.info": "6 base clips · 19 states with reactions",
+    "rig.loading": "Loading",
+    "rig.live2d": "Live2D · real time",
+    "rig.recorded": "Live2D · recorded",
+    "rig.glb": "3D · WebGL",
+    "rig.static": "Static · motion paused",
+    "rig.poster": "Static preview",
+    "rig.fallback": "Model unavailable · using fallback",
+    "rig.context": "WebGL interrupted · using fallback",
+    "rig.layers": "Original animation",
+    "rig.missing": "Local runtime unavailable",
     "hub.same": "No changes to general preferences.",
     "hub.posture": "Seat and sway",
     "hub.toDefault": "Reset to default",
@@ -10372,6 +10777,29 @@ var deskPet = (() => {
     "section.title": "Companion"
   };
   var ZH = {
+    "rig.force": "即使支持实时 Live2D，也使用预渲染播放",
+    "rig.look": "外观模式",
+    "rig.deepseek": "原始动画",
+    "rig.deepseek-live2d": "Live2D",
+    "rig.deepseek-3d": "3D",
+    "rig.quality": "模型画质",
+    "rig.eco": "节能",
+    "rig.balanced": "均衡",
+    "rig.high": "高画质",
+    "rig.profile": "独立资料（会切换聊天）",
+    "rig.shared": "切换外观会保留聊天、人格和陪伴统计。",
+    "rig.main": "主资料",
+    "rig.info": "6 组基础动作 · 组合反馈覆盖 19 种状态",
+    "rig.loading": "正在加载",
+    "rig.live2d": "Live2D · 实时",
+    "rig.recorded": "Live2D · 预渲染",
+    "rig.glb": "3D · WebGL",
+    "rig.static": "静态 · 动画已暂停",
+    "rig.poster": "静态预览",
+    "rig.fallback": "模型播放失败，已降级",
+    "rig.context": "WebGL 中断，已降级",
+    "rig.layers": "原始动画",
+    "rig.missing": "本地未配备实时运行库",
     "hub.same": "可恢复的常规设置与本机相同。",
     "hub.posture": "坐姿与摆幅",
     "hub.toDefault": "恢复默认",

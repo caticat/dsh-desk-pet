@@ -37,18 +37,18 @@ export function whaleStyle(model,camera,rig){
         'float edge=pow(1.-abs(normal.z),2.5);',
         'float blue=smoothstep(.08,.24,base.b-base.r);',
         'float warm=smoothstep(.055,.22,base.r-base.b);',
-        'float lit=.84*smoothstep(-.25,.86,k)+.16*smoothstep(.1,.42,k);',
+        'float lit=.50*smoothstep(-.25,.86,k)+.50*smoothstep(.06,.22,k);',
         'vec3 shade=mix(vec3(.36,.33,.43),vec3(1.11,1.09,1.04),lit);',
         'shade=mix(shade,vec3(1.,.97,.98),warm*.54);',
         'float sheen=pow(max(0.,dot(normal,normalize(vec3(-.17,.47,.86)))),16.);',
         'vec3 tint=vec3(.10,.22,.48)*edge*(.012+.048*blue);',
-        'outgoingLight=base*shade+tint+blue*sheen*vec3(.018,.019,.027);',
+        'outgoingLight=base*shade*(1.+blue*.32)+tint+blue*sheen*vec3(.028,.036,.065);',
         '#include <opaque_fragment>'
       ].join('\n'))
     }
   }
 
-  return function draw(render){
+  return function draw(render,{x=0,y=0,pose}={}){
     control.forEach((o,i)=>{
       backup[i][0].copy(o.position)
       backup[i][1].copy(o.scale)
@@ -91,9 +91,11 @@ export function whaleStyle(model,camera,rig){
         // at the narrowest part of the blink, never halfway through the iris.
         const [eye,lid,stress]=['Eye','Lid','Stress'].map(n=>joint[n+side])
         const blink=eye.scale.z
-        const visible=blink>.56?eye:(lid.scale.z>stress.scale.z?lid:stress)
+        const visible=pose==='petted'?lid:blink>.56?eye:(lid.scale.z>stress.scale.z?lid:stress)
         for(const o of [eye,lid,stress]){
           o.position.copy(bind[o.name])
+          if(o===visible && o===eye){o.position.x+=x*.022;o.position.y-=y*.016}
+          if(o===visible && pose==='petted')o.scale.set(1,1,1)
           if(o!==visible){o.scale.setScalar(.001);o.position.y+=.27}
           else o.scale.z=o===eye?Math.max(.55,blink):.8+.2*smooth(.35,.95,o.scale.z)
         }

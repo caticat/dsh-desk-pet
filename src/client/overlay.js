@@ -9,7 +9,7 @@ import { Speech } from './personality.js'
 import { React, h, services } from './runtime.js'
 import { composerAnchor } from './anchor.js'
 import { behavior, normalizeSkin, clampSize, store, writeSettings, useSnapshot, localPose } from './state.js'
-import { perchOverhang, skinMeta, skinKindOf, useSkins } from './skins.js'
+import { appearance, perchOverhang, skinMeta, skinKindOf, useSkins } from './skins.js'
 import { clearAnchorIfMissing } from './sessions.js'
 import { REVEAL_PADDING, PHYSICS, flightVisual, usePhysics } from './physics.js'
 import { nowMs, cueFor, usePetPose, prefersReducedMotion } from './motion.js'
@@ -69,6 +69,7 @@ export function PetLayer() {
   const [point,setPoint] = React.useState(null)
 
   var petRef = React.useRef(null)
+  const gaze=React.useRef(null)
   // Claim the overlay for this module instance, then evict any pet node left
   // behind by a previous module instance. A reload re-evaluates this module
   // without unmounting the old tree, and the old component may never render
@@ -114,7 +115,8 @@ export function PetLayer() {
   var skinKind = skinKindOf(skin)
   const meta = skinMeta(skin)
   const loadingSkin = !meta && !catalog.loaded && typeof window.fetch === "function"
-  const geometry = loadingSkin ? {overhang:.18} : meta
+  const art = appearance(meta,snapshot.settings)
+  const geometry = loadingSkin ? {overhang:.18} : art
   const landingDepth = perchOverhang(geometry, size, 'landing')
   const animated = behavior(snapshot.settings, 'animations')
   const physics = animated && snapshot.settings.physicsMotion && !prefersReducedMotion()
@@ -337,6 +339,8 @@ export function PetLayer() {
       if (attentive && node.style?.setProperty) {
         const dx = pointer.x - (rect.left + rect.right) / 2
         const dy = pointer.y - (rect.top + rect.bottom) / 2
+        gaze.current=Math.abs(dx)<300 && Math.abs(dy)<230 ?
+          {x:Math.max(-1,Math.min(1,dx/120)),y:Math.max(-1,Math.min(1,dy/100))}:null
         const lean = Math.abs(dy) < 170 && Math.abs(dx) < 240 ? Math.max(-4, Math.min(4, dx / 32)) : 0
         if (lean !== pointerLean) {
           if (lean || pointerLean) node.style.setProperty('--pet-lean', lean + 'deg')
@@ -363,6 +367,7 @@ export function PetLayer() {
     function leave(event) {
       if (event.type === 'pointerout' && event.relatedTarget) return
       pointer = null
+      gaze.current=null
       pointerLean = null
       petRef.current?.style?.removeProperty?.('--pet-lean')
       if (hoverRef.current) {
@@ -374,6 +379,7 @@ export function PetLayer() {
     window.addEventListener('pointerout', leave)
     window.addEventListener('pointermove', track, { passive: true })
     return function () {
+      gaze.current=null
       window.removeEventListener('blur', leave)
       window.removeEventListener('pointerout', leave)
       petRef.current?.style?.removeProperty?.('--pet-lean')
@@ -535,6 +541,11 @@ export function PetLayer() {
       if (cancelled) return
       const state=store.get()
       const reaction=cueFor('petted',state.sessionId)
+      const box=petRef.current?.getBoundingClientRect?.()
+      if(box?.width && box.height){
+        const x=(drag.startX-box.left)/box.width,y=(drag.startY-box.top)/box.height
+        reaction.zone=y<.20?'tuft':x>.76 && y>.59?'tail':y>.71?'hands':y>.45?'cheek':'head'
+      }
       reaction.repeat=state.reaction?.pose==='petted' && state.reaction.sessionId===state.sessionId && state.reaction.until>nowMs()
       store.put({reaction})
       return
@@ -583,7 +594,7 @@ export function PetLayer() {
       for (const animation of node?.getAnimations?.() || []) animation.cancel()
       return
     }
-    if (meta?.rig || flight || old === 'grabbed' || old === 'landing' || !old || old === visualPose || dragging || !node?.animate || prefersReducedMotion()) return
+    if (art?.rig || flight || old === 'grabbed' || old === 'landing' || !old || old === visualPose || dragging || !node?.animate || prefersReducedMotion()) return
     if (companion) {
       // The seated layers share a clock. A second scale pulse makes tool changes jump.
       if (chibi || visualPose !== 'sleeping') return
@@ -607,14 +618,14 @@ export function PetLayer() {
   // doesn't need the flight frames, and a throw doesn't need a new pat.
   const warm = React.useRef(null)
   React.useEffect(() => {
-    if (!companion || inactive || !meta.poses || !window.Image) return
+    if (art?.rig || !companion || inactive || !meta.poses || !window.Image) return
     const cache = new Map()
     warm.current = cache
     return () => {
       cache.clear()
       warm.current = null
     }
-  }, [meta, inactive, companion, snapshot.settings.poseOverrides, snapshot.settings.defaultActions])
+  }, [meta, art, inactive, companion, snapshot.settings.poseOverrides, snapshot.settings.defaultActions])
   React.useEffect(() => {
     const cache = warm.current
     if (!cache || flight || (carrying && !physics)) return
@@ -649,7 +660,7 @@ export function PetLayer() {
     }
   }
   // Front-facing Q artwork has asymmetric eyes, lettering and fixed accessories.
-  var flipped = !meta?.rig && !chibi && skinKind === 'layers' && facingLeftRef.current
+  var flipped = !art?.rig && !chibi && skinKind === 'layers' && facingLeftRef.current
 
   // A reloaded module owns the overlay; the instance being replaced stops
   // painting instead of fighting it over the position.
@@ -742,8 +753,11 @@ export function PetLayer() {
                   transition: 'none',
                 },
               },
-              meta?.rig ? h(RigArt,{key:skin,meta,pose:frame||pose,animated:animated && !inactive}) :
-              h(WhaleArt, { reactionEffect:bundle?.effect,event:pose, pose: frame || pose, literal:!!frame, level: level, size: size, skin: skin })
+              art?.rig ? h(RigArt,{key:art.id+':'+art.revision+':'+snapshot.settings.recordedOnly,recordedOnly:snapshot.settings.recordedOnly,meta:art,pose:frame||pose,event:pose,size,level,
+                quality:snapshot.settings.rigQuality,main:true,gaze,attentive,autonomous:behavior(snapshot.settings,'autonomous'),
+                decorations:snapshot.settings.decorations,effect:snapshot.settings.effectOverrides[skin]?.[pose] ?? bundle?.effect,
+                reaction:snapshot.reaction,animated:animated && !inactive && !hidden}) :
+              h(WhaleArt, { reactionEffect:bundle?.effect,event:pose, pose: frame || pose, literal:!!frame, level: level, size: size, skin: art?.id || skin })
             )
           : h(PetArt, { level: level, size: size, pose: frame || pose })
       ),

@@ -23,7 +23,7 @@ function nextVersion(current) {
 }
 
 export function Submission({ skin, pack, preview, t, catalog, target, account = '' }) {
-  const settings = useSnapshot().settings
+  const settings = useSnapshot(['settings']).settings
   const [approvedLines,setApprovedLines] = React.useState(null)
   const custom = !pack && Object.entries(settings.lines).some(([key,line])=>key.startsWith(skin.id+':') && line.trim())
   const personal = custom ? localSpeech(skin,settings.lines) : null
@@ -183,7 +183,7 @@ function status(pr, catalog) {
 }
 
 export function Contributions({t, catalog, installed, label,create}) {
-  const settings = useSnapshot().settings
+  const settings = useSnapshot(['settings']).settings
   const [account,setAccount] = React.useState(settings.contributor)
   const [history,setHistory] = React.useState(null)
   const [busy,setBusy] = React.useState(false)

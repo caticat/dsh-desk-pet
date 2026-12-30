@@ -5,6 +5,7 @@ import {attachDeepSeekPose} from './deepseek-pose.js'
 
 let core
 export async function create(canvas,rig,files){
+  const expression={}
   const url=new URL('./live2dcubismcore.min.js',import.meta.url).href
   const actor=new Live2DCubismModel(canvas,{cubismCorePath:url,autoAnimate:false,autoInteraction:false,
     enablePan:false,zoomEnabled:false,tapInteraction:false,enableMotion:false,enableLipsync:false,
@@ -26,7 +27,7 @@ export async function create(canvas,rig,files){
     if (rig.entry === 'DeepSeek.model3.json') {
       actor.enableBreath = false
       actor.enableEyeblink = false
-      attachDeepSeekPose(actor.model)
+      attachDeepSeekPose(actor.model,expression)
     }
     const bounds=actor.characterPosition()
     const height=canvas.height
@@ -35,7 +36,8 @@ export async function create(canvas,rig,files){
   }catch(error){release();throw error}
   let current,failed=false
   return {
-    frame(clip,dt){
+    frame(clip,dt,input){
+      Object.assign(expression,input)
       if(failed)throw Error('Motion failed')
       if(current!==clip || actor.motionManager.isFinished()){
         const [group,index]=clip.split(':')

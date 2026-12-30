@@ -3,6 +3,15 @@ import { actions } from '../../actions.js'
 var NS = 'dsh-desk-pet'
 
 var EN = {
+  'rig.force':'Use recorded playback even when real-time Live2D is available',
+  'rig.look':'Appearance', 'rig.deepseek':'Original', 'rig.deepseek-live2d':'Live2D', 'rig.deepseek-3d':'3D',
+  'rig.quality':'Model quality', 'rig.eco':'Eco', 'rig.balanced':'Balanced', 'rig.high':'High',
+  'rig.profile':'Separate profiles (switches chats)', 'rig.shared':'Changing appearance keeps chats, personality and stats.',
+  'rig.main':'Main profile', 'rig.info':'6 base clips · 19 states with reactions',
+  'rig.loading':'Loading', 'rig.live2d':'Live2D · real time', 'rig.recorded':'Live2D · recorded',
+  'rig.glb':'3D · WebGL', 'rig.static':'Static · motion paused', 'rig.poster':'Static preview',
+  'rig.fallback':'Model unavailable · using fallback', 'rig.context':'WebGL interrupted · using fallback',
+  'rig.layers':'Original animation', 'rig.missing':'Local runtime unavailable',
   'hub.same': "No changes to general preferences.",
   'hub.posture': "Seat and sway",
   'hub.toDefault': "Reset to default",
@@ -662,6 +671,15 @@ var EN = {
 }
 
 var ZH = {
+  'rig.force':'即使支持实时 Live2D，也使用预渲染播放',
+  'rig.look':'外观模式', 'rig.deepseek':'原始动画', 'rig.deepseek-live2d':'Live2D', 'rig.deepseek-3d':'3D',
+  'rig.quality':'模型画质', 'rig.eco':'节能', 'rig.balanced':'均衡', 'rig.high':'高画质',
+  'rig.profile':'独立资料（会切换聊天）', 'rig.shared':'切换外观会保留聊天、人格和陪伴统计。',
+  'rig.main':'主资料', 'rig.info':'6 组基础动作 · 组合反馈覆盖 19 种状态',
+  'rig.loading':'正在加载', 'rig.live2d':'Live2D · 实时', 'rig.recorded':'Live2D · 预渲染',
+  'rig.glb':'3D · WebGL', 'rig.static':'静态 · 动画已暂停', 'rig.poster':'静态预览',
+  'rig.fallback':'模型播放失败，已降级', 'rig.context':'WebGL 中断，已降级',
+  'rig.layers':'原始动画', 'rig.missing':'本地未配备实时运行库',
   'hub.same': "可恢复的常规设置与本机相同。",
   'hub.posture': "坐姿与摆幅",
   'hub.toDefault': "恢复默认",

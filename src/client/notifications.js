@@ -280,7 +280,7 @@ export function startNotifyPoller(t) {
     cursor = null
     handledLocally.clear()
     inFlight = false
-    if (enabled) poll()
+    syncTimer()
   })
 
   function handleEvent(ev) {
@@ -356,8 +356,15 @@ export function startNotifyPoller(t) {
       })
   }
 
-  poll()
-  var timerId = window.setInterval(poll, 1500)
+  var timerId = null
+  function syncTimer(){
+    if(timerId!==null)window.clearInterval?.(timerId)
+    timerId=null
+    if(!enabled || stopped)return
+    timerId=window.setInterval(poll,1500)
+    poll()
+  }
+  syncTimer()
   return function () {
     stopped = true
     notifyFromSession = null

@@ -1,7 +1,7 @@
 {
   "name": "dsh-desk-pet",
-  "version": "2.16.0",
-  "description": "Companion for DeepSeek Harness with individual chats, personas, animations and phrases. Includes six companions including Blender GLB and Live2D models and supports optional skins.",
+  "version": "2.17.0",
+  "description": "Companion for DeepSeek Harness with individual chats, personas, animations and phrases. DeepSeek defaults to Live2D with optional layered and Blender GLB appearances.",
   "type": "module",
   "author": "caticat",
   "license": "SEE LICENSE IN NOTICE.md",

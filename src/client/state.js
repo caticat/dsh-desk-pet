@@ -80,7 +80,11 @@ export function readSettings(backup) {
     notifyOnComplete: true,
     notifyWhenFocused: false,
     focusNotifyConfigured: true,
-    skin: DEFAULT_SKIN,
+    skin: 'deepseek',
+    appearances: {deepseek:'deepseek-live2d'},
+    rigQuality: 'balanced',
+    recordedOnly:false,
+    deepseekProfile:'deepseek',
     size: 128,
     thresholds: normalizeThresholds(null),
     x: null,
@@ -91,6 +95,16 @@ export function readSettings(backup) {
     if (!raw) return next
     var parsed = JSON.parse(raw)
     if (!parsed || typeof parsed !== 'object') return next
+    // Existing profiles retain their previous renderer, including old separate model IDs.
+    next.appearances = {}
+    for (const id of ['deepseek','deepseek-live2d','deepseek-3d']) {
+      const value = parsed.appearances?.[id]
+      if (['deepseek','deepseek-live2d','deepseek-3d'].includes(value)) next.appearances[id]=value
+    }
+    const priorProfile=parsed.deepseekProfile || parsed.skin
+    if(['deepseek','deepseek-3d','deepseek-live2d'].includes(priorProfile))next.deepseekProfile=priorProfile
+    next.recordedOnly=parsed.recordedOnly===true
+    if (['eco','balanced','high'].includes(parsed.rigQuality)) next.rigQuality=parsed.rigQuality
     if (!backup && parsed.companionStats===true) next.companionStats=true
     if (parsed.motionStyle === 'lively') next.motionStyle = 'lively'
     for (const key of ['decorations','physicsMotion','focusMode','routines','dayCycle','quickMenu','updateAlerts']) if(typeof parsed[key]==='boolean')next[key]=parsed[key]
@@ -239,6 +253,7 @@ export var store = (function () {
 export function writeSettings(patch) {
   var current = store.get()
   var settings = Object.assign({}, current.settings, patch)
+  if(['deepseek','deepseek-live2d','deepseek-3d'].includes(settings.skin))settings.deepseekProfile=settings.skin
   let persisted=true
   if (patch && patch.thresholds !== undefined) {
     settings.thresholds = normalizeThresholds(patch.thresholds)
@@ -258,11 +273,19 @@ export function writeSettings(patch) {
   return persisted
 }
 
-export function useSnapshot() {
+// Panels opt in to the fields they display. Streaming pressure and anchor
+// changes should not rebuild the store, chat settings and pose editor.
+export function useSnapshot(keys) {
   var pair = React.useState(store.get())
   var setSnapshot = pair[1]
   React.useEffect(function () {
-    const update = () => setSnapshot(store.get())
+    let previous=pair[0]
+    const update = () => {
+      const next=store.get()
+      if(keys && !keys.some(key=>previous[key]!==next[key]))return
+      previous=next
+      setSnapshot(next)
+    }
     const unsubscribe = store.subscribe(update)
     // The overlay can change the active skin before this effect subscribes.
     if (pair[0] !== store.get()) update()

@@ -4,9 +4,27 @@
 
 ![Deepseek 随上下文占用变化的四种表情](assets/preview.png)
 
-每位伙伴都有独立的对话、人设、动作和台词。默认的`Deepseek(*)`停在 DeepSeek Harness（DSH）输入框上方，随当前会话的工作状态和上下文占用率变换动作。轻点摸头，拖动调整位置，向上甩动可以抛起。内置 Deepseek（无花版）、`Deepseek(*)`（花饰款）、Claude(Deepseek)（卫衣款）、DeepSeek · 3D 和凝胶史莱姆，面板跟随 DSH 的中英文设置。
+每位伙伴都有独立的对话、人设、动作和台词。新用户默认使用 DeepSeek 的 Live2D 外观，伙伴停在 DeepSeek Harness（DSH）输入框上方，随当前会话的工作状态和上下文占用率变换动作。轻点摸头，拖动调整位置，向上甩动可以抛起。内置 DeepSeek（无花版，可切换三种外观）、`Deepseek(*)`（花饰款）、Claude(Deepseek)（卫衣款）和凝胶史莱姆，面板跟随 DSH 的中英文设置。
 
 三款经典鲸鱼伙伴按无花版、花饰款、卫衣款排列。每款都有独立的设置和对话。升级保留原选择，打开专属对话时仅更新仍沿用旧默认名称的标题。自定义名称不变。
+
+## 2.17.0 · DeepSeek 外观与互动
+
+在「设置 → 伙伴 → 已安装」中选中 DeepSeek，或右键伙伴，在「外观模式」切换 Live2D、原始动画和 3D。聊天、人格、台词、模型设置、生活照和统计跟随当前资料。升级会保留原来的选择。要找回旧版其他会话，请展开「独立资料（会切换聊天）」。切换资料不会合并或覆盖聊天。
+
+发行包默认用预渲染 Live2D，配备授权本地运行库时优先实时播放。设置页显示实际播放方式和降级原因。实时 Live2D 加载失败时尝试预渲染，内置模型无法播放时使用分层原画。关闭动画或系统要求减少动态效果时显示静态预览。
+
+两种模型用 6 组基础动作搭配姿态、特效和交互，响应 19 种状态。点击呆毛、头部、脸颊、手和尾巴会触发不同反馈。实时模型支持视线微调，预渲染版使用轻微倾斜。专注模式可暂停指针反应和自主活动。
+
+| 模型画质 | 待机 | 活动 | 睡眠 |
+| --- | ---: | ---: | ---: |
+| 节能 | 10 | 24 | 5 |
+| 均衡（默认） | 15 | 30 | 10 |
+| 高画质 | 30 | 60 | 15 |
+
+实时运行库可用时，可以勾选「即使支持实时 Live2D，也使用预渲染播放」。预览与桌宠播放同一动作时共享图集，切换动作只保留上一帧用于过渡。关闭动画、隐藏页面或开启系统减少动态效果会释放预渲染图集。关闭完成通知会停止轮询。
+
+以上为目标帧率（fps），预渲染最高 30 fps。实时画布随尺寸调整，最大 512 × 512。仅预渲染图集固定为每帧 192 × 192。
 
 ## 2.16.0 · DeepSeek 双模型动作升级
 
@@ -238,7 +256,7 @@ DSH 0.4.0-rc.1 移除了workspace的目录字段，伙伴改为通过工作区�
 
 <img src="assets/skins/catalog-previews/sakiko.png" width="128" alt="校服小祥坐姿" />
 
-在 **设置 → 伙伴 → 伙伴中心 → 伙伴商店** 找到「丰川祥子（小祥）」，点击 **下载并启用**。默认形象仍是`Deepseek(*)`。安装包只附小祥的缩略图和备用目录。可先查看[动作总览](https://github.com/caticat/dsh-desk-pet-skins/blob/main/previews/sakiko-16.png)，再按需下载完整素材。小祥为非官方同人伙伴。
+在 **设置 → 伙伴 → 伙伴中心 → 伙伴商店** 找到「丰川祥子（小祥）」，点击 **下载并启用**。安装包只附小祥的缩略图和备用目录。可先查看[动作总览](https://github.com/caticat/dsh-desk-pet-skins/blob/main/previews/sakiko-16.png)，再按需下载完整素材。小祥为非官方同人伙伴。
 
 ## 伙伴管理
 
@@ -386,13 +404,22 @@ npm run check:source # 检查构建结果与源码是否一致
 npm run check        # 语法检查 client.js / index.js
 npm test             # 冒烟、商店、导入与社区投稿测试
 npm run verify       # 完整离线验证，含内置伙伴与示例 ZIP
-npm run check:companions  # 校验每个内置伙伴目录的 19 态素材是否完整
+npm run check:skins  # 校验分层素材与模型动作清单
 node scripts/rebuild-ahoge.mjs  # 重建呆毛/主体分层（幂等）
 ```
 
 页面控制台提供只读诊断句柄 `__DSH_DESK_PET__`（`anchor()`、`anchorTrace()`、`position()`、`settings()`），插件卸载时自动清理。
 
 Host 路由：`POST /dsh-desk-pet/skins/import` 导入、`GET /dsh-desk-pet/skins` 列表、`POST /dsh-desk-pet/skins/download` 下载、`DELETE /dsh-desk-pet/skins/<id>` 删除已下载伙伴。所有参数都做 id 白名单与目录逃逸校验，拒绝删除内置伙伴与非 `raw.githubusercontent.com` 下载源。
+
+### 外观回归测试
+
+在项目根目录运行 `node scripts/test-appearance.mjs`，加 `--recorded` 可强制模拟发行包。测试使用本机 Edge，在隔离页面中加载设置和角色，检查状态切换、降低动态效果、模型故障恢复与资料隔离。首次准备可选测试依赖时运行以下命令。
+
+```sh
+npm install --prefix .preview/qa-tools playwright-core
+npm install --prefix .preview/review-050 react@19 react-dom@19
+```
 
 ## 隐私说明
 

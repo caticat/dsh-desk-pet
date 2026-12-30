@@ -3033,8 +3033,10 @@ console.log('completion notifications')
     const panel = prepare(regs.find(r => r.meta.name === 'settings.section').component)
     chooseTab(panel, 'preferences')
     const toggle = findAll(panel.render({}), n => n.props && n.props['data-setting'] === 'notifyOnComplete')[0]
+    const latePoll=pollFn
     toggle.props.onChange({ target: { checked: false } })
-    pollFn()
+    check('disabling notifications releases the interval', !pollFn)
+    latePoll()
     check('disabled notifications stop polling', pollStep === 2)
     toggle.props.onChange({ target: { checked: true } })
     await new Promise(r => setTimeout(r, 0))

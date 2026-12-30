@@ -11,7 +11,7 @@ import { PosePreview } from './preview.js'
 import { poseKeys, required as BASE_POSES, optionalPoses as EXTRA_POSES } from '../../actions.js'
 import { React, h, services } from './runtime.js'
 import { store, behavior, pausedByFocus, SIZE_MIN, SIZE_MAX, DEFAULT_THRESHOLDS, normalizeSkin, normalizeThresholds, clampSize, writeSettings, useSnapshot } from './state.js'
-import { skinMeta, BUILTIN_SKINS, routeBase, mountPath, loadSkins, downloadSkin, importError, importSkin, removeSkin, useSkins } from './skins.js'
+import { appearance, profileList, variants, skinMeta, BUILTIN_SKINS, routeBase, mountPath, loadSkins, downloadSkin, importError, importSkin, removeSkin, useSkins } from './skins.js'
 import { PetArt } from './artwork.js'
 import { notificationAccess, requestNotificationPermission, sendTestNotification } from './notifications.js'
 
@@ -121,7 +121,7 @@ function SkinPicker(props) {
   const [removing, setRemoving] = React.useState(null)
   const [query, setQuery] = React.useState('')
   const [filter, setFilter] = React.useState('all')
-  const settings = useSnapshot().settings
+  const {settings,rigStatus} = useSnapshot(['settings','rigStatus','pauseUntil'])
   const favorites = settings.favorites
   const [category,setCategory] = React.useState('category')
   const [author,setAuthor] = React.useState('')
@@ -261,8 +261,12 @@ function SkinPicker(props) {
   function installedPanel() {
     const skin = byId.get(props.current)
     const update = updates.find(item => item.id === props.current)
-    const many=installed.length>4
-    const shown=many ? installed.filter(item=>[item.id,item.name?.zh,item.name?.en,skinText(item.name)].join(' ').toLowerCase().includes(search.trim().toLowerCase())) : installed
+    const family=skin?.builtin && variants.includes(skin.id)
+    const art=appearance(skin,settings,installed)
+    const profiles=variants.filter(id=>byId.get(id)?.builtin)
+    const choices=profileList(installed,settings)
+    const many=choices.length>4
+    const shown=many ? choices.filter(item=>[item.id,item.name?.zh,item.name?.en,skinText(item.name)].join(' ').toLowerCase().includes(search.trim().toLowerCase())) : choices
     if(many && sort==='name')shown.sort((a,b)=>skinText(a.name).localeCompare(skinText(b.name)))
     if(many && sort==='active')shown.sort((a,b)=>Number(b.id===props.current)-Number(a.id===props.current))
     const local = skin?.builtin === false && !skin.fromStore && !skin.needsRepair
@@ -276,7 +280,7 @@ function SkinPicker(props) {
       h('div', { className: 'dp-cards'+(many && compact?' dp-compact':'') }, shown.map(function (skin) {
         const active = skin.id === props.current
         const removable = active && skin.builtin === false
-        const name = skinText(skin.name) || skin.id
+        const name = skin.builtin && variants.includes(skin.id) ? 'DeepSeek' : skinText(skin.name) || skin.id
         const version = !skin.builtin && skin.version ? ' · v' + skin.version : ''
         const question = t('skin.removePrompt', { name })+(skin.backupVersion?' '+t('v.eraseBackup'):'')
         const status = skin.needsRepair ? 'skin.damaged' : active ? 'skin.active' : skin.builtin ? 'skin.builtin' :
@@ -284,14 +288,14 @@ function SkinPicker(props) {
         return h('div', { key: skin.id, className: 'dp-choice' },
           h('button', {
             type: 'button', 'data-skin': skin.id, 'data-skin-active': active ? 'true' : 'false',
-            'aria-pressed': active, title: skinText(skin.description), className: 'dp-card',
+            'aria-pressed': active, title: skinText(appearance(skin,settings,installed).description), className: 'dp-card',
             onClick: () => {
               setRemoving(null)
               notice[1]('')
               writeSettings({ skin: normalizeSkin(skin.id) })
             },
           },
-            preview(skin, skin.thumbUrl),
+            preview(skin, appearance(skin,settings,installed).thumbUrl),
             h('span', { style: nameStyle }, name),
             h('span', { className: 'dp-status' }, t(status) + version)),
           removable && h('button', {
@@ -306,7 +310,7 @@ function SkinPicker(props) {
       h('div', { className:'dp-identity' },
       h('div',{className:'dp-head'},
         h('div',{className:'dp-name'},
-          h('strong',null,skinText(skin.name)||skin.id),
+          h('strong',null,family?'DeepSeek':skinText(skin.name)||skin.id),
           skin.version && h('span',{className:'dp-version'},'v'+skin.version)),
         update && action(t(update.repair?'skin.reviewRepair':'skin.reviewUpdate'),'review-update',()=>{
           resetStore('updates')
@@ -314,10 +318,23 @@ function SkinPicker(props) {
           show('store',false)
         }),
         skin.github && link('https://github.com/'+skin.github,t('skin.author',{author:skin.author||skin.github}))),
-      skin.description && h('span',{className:'dp-note'},skinText(skin.description)),
+      family && h('div',{style:STACK},
+        h('label',{className:'dp-head'},t('rig.look'),
+          selector(t('rig.look'),profiles,art.id,id=>writeSettings({appearances:{...settings.appearances,[skin.id]:id}}),id=>t('rig.'+id),'appearance')),
+        h('span',{className:'dp-note'},t('rig.shared')),
+        profiles.length>1 && h('details',null,h('summary',null,t('rig.profile')),
+          selector(t('rig.profile'),profiles,skin.id,skin=>writeSettings({skin}),id=>id==='deepseek'?t('rig.main'):skinText(byId.get(id).name),'legacy-profile'))),
+      family && art.id==='deepseek-live2d' && art.rig && !art.rig.recorded &&
+        h('label',{className:'dp-head'},t('rig.force'),h('input',{type:'checkbox','data-action':'recorded-only',
+          checked:settings.recordedOnly,onChange:e=>writeSettings({recordedOnly:e.target.checked})})),
+      art.rig && h('label',{className:'dp-head'},t('rig.quality'),
+        selector(t('rig.quality'),['eco','balanced','high'],settings.rigQuality,rigQuality=>writeSettings({rigQuality}),id=>t('rig.'+id),'rig-quality')),
+      art.rig && rigStatus?.id===art.id && h('span',{className:'dp-note',role:'status'},
+        [t('rig.'+rigStatus.mode),rigStatus.reason && t('rig.'+rigStatus.reason)].filter(Boolean).join(' · ')),
+      !family && skin.description && h('span',{className:'dp-note'},skinText(skin.description)),
       h('div',{className:'dp-note','data-action':'skin-overview'},
         t('profile.'+(Object.hasOwn(settings.personalities,skin.id)?settings.personalities[skin.id]:skinProfile(skin)))+' · '+
-        (skin.kind==='slime'?t('skin.slime'):t(Object.keys(settings.poseOverrides[skin.id]||{}).length || Object.keys(settings.effectOverrides[skin.id]||{}).length ? 'pet.stats':'pet.baseStats',{
+        (family && art.rig?t('rig.info'):skin.kind==='slime'?t('skin.slime'):t(Object.keys(settings.poseOverrides[skin.id]||{}).length || Object.keys(settings.effectOverrides[skin.id]||{}).length ? 'pet.stats':'pet.baseStats',{
           n:poseKeys.filter(key=>skin.poses?.[key]?.body).length,total:poseKeys.length,
           clips:Object.keys(skin.motion?.strips||{}).length,
           custom:Object.keys(settings.poseOverrides[skin.id]||{}).length+Object.keys(settings.effectOverrides[skin.id]||{}).length
@@ -514,7 +531,7 @@ function SkinPicker(props) {
 
 export function makeSettingsSection(t, subscribeLocale) {
   return function PetSettings() {
-    var snapshot = useSnapshot()
+    var snapshot = useSnapshot(['settings','notifyOffline','notifyError','pauseUntil','speechScope','speechTest','unsaved','hide'])
     const tab = React.useState('installed')
     function testSpeech(lang) {
       const { settings:{skin}, speechScope } = store.get()

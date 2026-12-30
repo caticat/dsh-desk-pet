@@ -194,6 +194,73 @@ assert.equal(timing('petted',{fps:1},null,null,repeated).ms,375)
 const report=inspectMotion({reactions:{reading:[sequence]}},poses,profile.choices)
 assert.deepEqual(report.inactive,['reading'])
 assert.equal(report.broken.length,1)
+{
+  const {readSettings}=await import('../src/client/state.js')
+  const {appearance,profileList,variants}=await import('../src/client/skins.js')
+  const {basePose,clipFor,frameRate,resolution,reactionFrames}=await import('../src/client/rig-motion.js')
+  const {poseKeys}=await import('../actions.js')
+  const profiles=variants.map(id=>({id,builtin:true,poses:{}}))
+  const fresh=readSettings()
+  assert.equal(fresh.skin,'deepseek')
+  assert.equal(appearance(profiles[1],fresh,profiles).id,'deepseek-live2d')
+  for(const item of profiles){
+    const legacy=readSettings(JSON.stringify({skin:item.id,surfaceMigration:true}))
+    assert.equal(appearance(item,legacy,profiles),item)
+    assert.deepEqual(profileList(profiles,legacy),[item])
+    const upgraded=readSettings(JSON.stringify({...legacy,appearances:{[item.id]:'deepseek-live2d'}}))
+    assert.equal(upgraded.skin,item.id)
+    assert.equal(appearance(item,upgraded,profiles),profiles[0])
+    assert.deepEqual(companionPatch(upgraded,item.id).appearances,upgraded.appearances)
+  }
+  assert.equal(appearance(profiles[1],fresh,[profiles[1]]),profiles[1])
+  assert.equal(readSettings('{"rigQuality":"bad"}').rigQuality,'balanced')
+  assert.deepEqual(Object.keys(basePose).sort(),[...poseKeys].sort())
+  for(const id of ['deepseek-live2d','deepseek-3d']){
+    const {model}=JSON.parse(fs.readFileSync(new URL(id+'/manifest.json',root)))
+    for(const pose of poseKeys){
+      assert.ok(model.clips[basePose[pose]],pose)
+      assert.ok(model.clips[pose] || reactionFrames(pose),pose)
+      assert.equal(clipFor(model.clips,pose),model.clips[pose] || model.clips[basePose[pose]])
+    }
+  }
+  assert.equal(clipFor({'idle-calm':'Idle',petted:'Pat'},'petted'),'Pat')
+  assert.equal(frameRate('high','reading',true,false),30)
+  assert.equal(frameRate('high','reading',false,false),60)
+  assert.equal(frameRate('eco','sleeping',false,false),5)
+  assert.equal(frameRate('balanced','idle-calm',false,false),15)
+  assert.equal(resolution(128,'balanced',1),256)
+  assert.equal(resolution(256,'high',3),512)
+  assert.notDeepEqual(reactionFrames('petted','tail'),reactionFrames('petted','cheek'))
+  console.log('Appearance migration, profile isolation, 19 reactions and model quality passed')
+}
+{
+  const {acquireSheet}=await import('../src/client/recorded.js')
+  let decodes=0,closed=0
+  const before=globalThis.Image
+  globalThis.Image=class {
+    naturalWidth=2880
+    naturalHeight=2304
+    async decode(){decodes++}
+    removeAttribute(){}
+  }
+  window.createImageBitmap=async()=>({close(){closed++}})
+  const a=acquireSheet('Idle'),b=acquireSheet('Idle')
+  await Promise.all([a.ready,b.ready])
+  assert.equal(decodes,1)
+  assert.equal(a.bitmap,b.bitmap)
+  a.release()
+  a.release()
+  assert.equal(closed,0)
+  b.release()
+  assert.equal(closed,1)
+  const stale=acquireSheet('Idle')
+  stale.release()
+  await stale.ready
+  assert.equal(stale.bitmap,null)
+  globalThis.Image=before
+  delete window.createImageBitmap
+  console.log('Preview and overlay share one decode, release last owner and discard stale work')
+}
 const backup=companionPatch({size:200,lines:{'one:zh:hello':'hi','one-a:zh:hello':'no'},personalities:{two:'quiet'}},'one')
 assert.deepEqual(backup.lines,{'one:zh:hello':'hi'})
 assert.deepEqual(backup.personalities,{})

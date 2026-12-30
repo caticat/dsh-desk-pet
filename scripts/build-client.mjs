@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url'
 const root = fileURLToPath(new URL('../', import.meta.url))
 const result = await build({
   absWorkingDir: root,
+  define:{__PLUGIN_VERSION__:JSON.stringify(JSON.parse(fs.readFileSync(new URL('../package.json',import.meta.url))).version)},
   entryPoints: ['src/client/main.js'],
   write: false,
   bundle: true,

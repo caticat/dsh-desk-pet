@@ -36,7 +36,7 @@ export async function create(canvas,rig,files){
   const weights=new Map()
   return {
     view(yaw){model.rotation.y=yaw},
-    frame(clip,dt){
+    frame(clip,dt,input){
       const next=actions.get(clip)
       if(!next)throw Error('Missing animation')
       const changed=next!==active
@@ -62,7 +62,7 @@ export async function create(canvas,rig,files){
         if(t===1 && action!==active && action.isRunning())action.stop()
       }
       mixer.update(dt)
-      draw(render)
+      draw(render,input)
       return t<1
     },
     dispose(){

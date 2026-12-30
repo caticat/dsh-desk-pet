@@ -1,4 +1,5 @@
 import { isAICompanion } from '../../actions.js'
+import { appearance } from './skins.js'
 import { RigArt } from './rig-art.js'
 import { personality,customLines,preset } from './personality.js'
 import { timing,playback,availableReactions,sequenceParts } from './sequence.js'
@@ -106,7 +107,7 @@ export function PosePreview({ skins, current, t, profile }) {
     selectPose(pose)
     writeSettings({ poseOverrides })
   }
-  const clip = skin.motion?.strips?.[actual]
+  const clip = !appearance(skin,settings,skins).rig && skin.motion?.strips?.[actual]
   const frameIndex = frame?.skin === skin.id && frame.pose === pose && clip && frame.index < clip.frames ? frame.index : null
   function scrub(index) {
     setStep(-1)
@@ -120,15 +121,16 @@ export function PosePreview({ skins, current, t, profile }) {
     const literal = playing?.key || localPose(settings, skin, key)
     const level = actions[key].level || 'calm'
     const visualPose = isAICompanion(skin) && literal ? literal : key
-    if(skin.rig && size===128)return h('div',{key:skin.id,style:{position:'relative',width:size,height:size}},
-      h(RigArt,{meta:skin,pose:literal||key,animated:animated&&!paused}))
+    const art=appearance(skin,settings,skins)
+    if(art.rig && size===128)return h('div',{key:skin.id,style:{position:'relative',width:size,height:size}},
+      h(RigArt,{key:art.id+':'+art.revision+':'+settings.recordedOnly,recordedOnly:settings.recordedOnly,meta:art,size,level,pose:literal||key,event:key,decorations:settings.decorations,quality:settings.rigQuality,effect:settings.effectOverrides[skin.id]?.[key] ?? playing?.bundle?.effect,animated:animated&&!paused}))
     return h('div', { key: skin.id + key + (size === 128 ? run : ''), 'data-pet-pose': visualPose, 'data-pet-skin':skin.id,
       'data-pet-motion': settings.motionStyle, 'data-pet-fx-enabled':String(settings.decorations && animated),
       'data-pet-frame': literal || key, 'data-pet-skin-kind': skin.kind,
       'data-pet-animated': String(size === 128 && animated),
       'data-flight-preview': animated && size === 128 ? key : undefined, 'data-pet-paused': paused ? 'true' : 'false', 'data-pet': level,
       style: { ...motionStyle(skin), width: size, height: size, position: 'relative', flexShrink: 0 } },
-      h(layerSkin ? WhaleArt : PetArt, { level, reactionEffect:playing?.bundle?.effect, event:key, pose: literal || key, literal:!!literal, size, skin: skin.id, preview: key, frame: size === 128 ? frameIndex : null }))
+      h(layerSkin ? WhaleArt : PetArt, { level, reactionEffect:playing?.bundle?.effect, event:key, pose: literal || key, literal:!!literal, size, skin: art.id, preview: key, frame: size === 128 ? frameIndex : null }))
   }
   const control = { minWidth: 0, maxWidth: '100%', border: '1px solid var(--dsw-alias-border-l1)', borderRadius: 6,
     padding: '5px 8px', font: 'inherit', background: 'var(--dsw-alias-bg-layer-1)', color: 'inherit' }

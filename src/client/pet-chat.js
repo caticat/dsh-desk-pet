@@ -486,7 +486,7 @@ async function openChat(skin, token, origin,mode,target,valid=()=>true) {
 }
 
 export function PetChat({skin,t,close,resetVersion=0}) {
-  const snapshot = useSnapshot()
+  const snapshot = useSnapshot(['sessionId','speechScope','settings'])
   const [busy,setBusy] = React.useState(false)
   const [error,setError] = React.useState('')
   const [history,setHistory] = React.useState(null)

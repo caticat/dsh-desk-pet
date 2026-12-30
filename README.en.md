@@ -1,10 +1,16 @@
-# Companion for DSH 2.16.0
+# Companion for DSH 2.17.0
 
-The redesigned 3D model and real-time Live2D target 30 fps at rest and 60 fps during activity. Select **DeepSeek · Live2D** for six poses with corrected edge transparency. The release includes the model and six 30 fps recorded animations. Installations with a licensed local renderer and Cubism Core use real-time playback. Neither SDK nor Core ships in the package. Previously imported characters retain their settings.
+New installations start with DeepSeek in Live2D. Change Appearance in Settings or the companion’s context menu to switch between Live2D, Original and 3D without changing chats, personality or stats. Existing profiles retain their appearance. Use Separate profiles to access old model-specific chats.
+
+Six base clips combine with gestures and effects for 19 states. Eco, Balanced and High target 10/24/5, 15/30/10 and 30/60/15 fps respectively for idle, active and sleep. Recorded playback is capped at 30 fps. Real-time playback supports subtle eye movement and recorded playback uses a gentle tilt.
+
+ When real-time rendering is installed, you can still choose recorded playback. The preview and overlay share decoded sheets, and the player releases its sheet when hidden. Disabling notifications also stops polling.
+
+The release includes the model and six 30 fps recorded animations. Installations with a licensed local renderer and Cubism Core use real-time playback. Neither SDK nor Core ships in the package. Previously imported characters retain their settings.
 
 DSH 0.4.0-rc.1 moved a workspace's directory into its default environment. The companion reads it through the registry, so both the 0.3 and 0.4 lines install; the requirement is now `^0.3.0-rc.2 || ^0.4.0-rc.1`. Existing chats, personas and titles are unchanged.
 
-Select **DeepSeek · 3D** for six Blender animations. Other states reuse clips. Local GLB skin packages are supported. Reduced motion and unavailable WebGL use a still poster.
+Select **3D** in Appearance for six Blender animations. Other states reuse clips. Local GLB skin packages are supported. Reduced motion shows a still poster. Built-in models fall back to recorded Live2D where available, then to layered animation.
 
 High-pressure output adds a lightning bolt and sweat cue. Layered seated companions can animate individual accessories while keeping their position on the composer. See [artwork credits](NOTICE.md).
 

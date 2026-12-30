@@ -94,6 +94,19 @@ export function skinMeta(id) {
   return null
 }
 
+export const variants=['deepseek-live2d','deepseek','deepseek-3d']
+export function profileList(list,settings){
+  const active=variants.includes(settings.skin)?settings.skin:settings.deepseekProfile
+  const visible=list.some(item=>item.builtin && item.id===active)?active:
+    list.find(item=>item.builtin && variants.includes(item.id))?.id
+  return list.filter(item=>!item.builtin || !variants.includes(item.id) || item.id===visible)
+}
+export function appearance(profile, settings, list=skinList()) {
+  if (!profile?.builtin || !variants.includes(profile.id)) return profile
+  const id=settings.appearances?.[profile.id] || profile.id
+  return list.find(item=>item.builtin && item.id===id && (item.rig || item.poses)) || profile
+}
+
 export function skinKindOf(id) {
   var meta = skinMeta(id)
   return meta && meta.kind === 'slime' ? 'slime' : 'layers'
@@ -183,15 +196,24 @@ export function loadSkins(query) {
       for (var i = 0; i < data.skins.length; i++) {
         var normalized = normalizeSkinEntry(data.skins[i])
         if (normalized) {
-          const old=previous.get(normalized.id)
-          list.push(old && JSON.stringify(old)===JSON.stringify(normalized) ? old : normalized)
+          list.push(normalized)
         }
       }
       // A valid Host always has bundled skins. A transient empty response must
       // not erase a user's choice or cached artwork.
       if (!list.length) throw new Error('Empty skin list')
+      const original=list.find(s=>s.builtin && s.id==='deepseek')
+      if(original) for(const item of list) {
+        if(item.builtin && variants.includes(item.id) && item.rig){
+          item.speech=original.speech
+          item.poses=original.poses
+        }
+      }
       putSkins({
-        list:list.sort(byCompanionOrder),
+        list:list.map(item=>{
+          const old=previous.get(item.id)
+          return old && JSON.stringify(old)===JSON.stringify(item)?old:item
+        }).sort(byCompanionOrder),
         offline: !!data.offline, refreshing: false,
         catalog: Array.isArray(data.catalog) ? data.catalog : [],
         loaded: true,
