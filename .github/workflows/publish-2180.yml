@@ -2,9 +2,9 @@ name: Publish dsh-desk-pet 2.18.0
 on:
   push:
     branches: [publish-dsh-desk-pet-2.18.0]
-    paths: [.github/workflows/publish-2180.yml]
 permissions:
   contents: write
+concurrency: dsh-desk-pet-2180
 jobs:
   release:
     runs-on: ubuntu-latest
