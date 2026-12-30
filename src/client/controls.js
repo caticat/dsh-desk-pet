@@ -300,7 +300,7 @@ export function Quick({point,close}) {
     h('div',{className:'dp-head'},showingPhoto?button('‹ '+t('skin.label'),()=>setPanel(false)):h('strong',null,t('skin.label')),button('×',close,{'aria-label':t('v.close')})),
     showingPhoto ? h(Moment,{key:settings.skin,id:settings.skin,t,fallback:panel.fallback}) : panel===true ? h(services.Panel) : h('div',{className:'dp-detail'},
       h('select',{value:settings.skin,'aria-label':t('skin.label'),onChange:e=>writeSettings({skin:e.target.value})},
-        profileList(list||[],settings).map(item=>h('option',{key:item.id,value:item.id},item.builtin && variants.includes(item.id)?'DeepSeek':typeof item.name?.[services.language()]==='string'?item.name[services.language()]:item.id))),
+        profileList(list||[]).map(item=>h('option',{key:item.id,value:item.id},item.builtin && variants.includes(item.id)?'DeepSeek':typeof item.name?.[services.language()]==='string'?item.name[services.language()]:item.id))),
       profile?.builtin && variants.includes(profile.id) && h('label',{className:'dp-head'},t('rig.look'),
         h('select',{'data-action':'quick-appearance',value:art.id,onChange:e=>writeSettings({appearances:{...settings.appearances,[profile.id]:e.target.value}})},
           variants.filter(id=>list?.some(s=>s.builtin && s.id===id)).map(id=>h('option',{key:id,value:id},t('rig.'+id))))),

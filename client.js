@@ -349,6 +349,11 @@ var deskPet = (() => {
     const base = meta?.poses?.["idle-calm"]?.body;
     return !!base && Object.hasOwn(standingRoles, meta.id) && meta.id !== "ai-deepseek" && meta.poses.reading?.body === base && meta.poses["working-calm"]?.body === base && meta.motion?.strips?.["working-calm"]?.layer === "fxL";
   }
+  function recordedSheet(clip) {
+    const match = /^([A-Za-z][A-Za-z0-9_-]{0,63}):(0|[1-9][0-9]{0,2})$/.exec(clip);
+    if (!match) return null;
+    return match[1] + (match[2] === "0" ? "" : "." + match[2]) + ".webp";
+  }
   function isAICompanion(meta) {
     return isStoreCompanion(meta) || isChibiCompanion(meta);
   }
@@ -518,6 +523,9 @@ var deskPet = (() => {
   function normalizeSkin(value) {
     return typeof value === "string" && SKIN_ID_RE.test(value) ? value : DEFAULT_SKIN;
   }
+  function profileId(id) {
+    return id === "deepseek-live2d" || id === "deepseek-3d" ? "deepseek" : normalizeSkin(id);
+  }
   function normalizeThresholds(raw) {
     var full = DEFAULT_THRESHOLDS.full;
     var anxious = DEFAULT_THRESHOLDS.anxious;
@@ -587,7 +595,6 @@ var deskPet = (() => {
       appearances: { deepseek: "deepseek-live2d" },
       rigQuality: "balanced",
       recordedOnly: false,
-      deepseekProfile: "deepseek",
       size: 128,
       thresholds: normalizeThresholds(null),
       x: null,
@@ -598,13 +605,8 @@ var deskPet = (() => {
       if (!raw) return next;
       var parsed = JSON.parse(raw);
       if (!parsed || typeof parsed !== "object") return next;
-      next.appearances = {};
-      for (const id of ["deepseek", "deepseek-live2d", "deepseek-3d"]) {
-        const value = parsed.appearances?.[id];
-        if (["deepseek", "deepseek-live2d", "deepseek-3d"].includes(value)) next.appearances[id] = value;
-      }
-      const priorProfile = parsed.deepseekProfile || parsed.skin;
-      if (["deepseek", "deepseek-3d", "deepseek-live2d"].includes(priorProfile)) next.deepseekProfile = priorProfile;
+      const look = parsed.appearances?.deepseek;
+      if (["deepseek", "deepseek-live2d", "deepseek-3d"].includes(look)) next.appearances.deepseek = look;
       next.recordedOnly = parsed.recordedOnly === true;
       if (["eco", "balanced", "high"].includes(parsed.rigQuality)) next.rigQuality = parsed.rigQuality;
       if (!backup && parsed.companionStats === true) next.companionStats = true;
@@ -648,7 +650,7 @@ var deskPet = (() => {
       if (typeof parsed.snapToSurface === "boolean") next.snapToSurface = parsed.snapToSurface;
       if (typeof parsed.notifyOnComplete === "boolean") next.notifyOnComplete = parsed.notifyOnComplete;
       if (parsed.focusNotifyConfigured === true && typeof parsed.notifyWhenFocused === "boolean") next.notifyWhenFocused = parsed.notifyWhenFocused;
-      if (typeof parsed.skin === "string") next.skin = normalizeSkin(parsed.skin);
+      if (typeof parsed.skin === "string") next.skin = profileId(parsed.skin);
       if (Number.isFinite(parsed.size)) next.size = clampSize(parsed.size);
       if (parsed.thresholds && typeof parsed.thresholds === "object") {
         next.thresholds = normalizeThresholds(parsed.thresholds);
@@ -732,7 +734,7 @@ var deskPet = (() => {
   function writeSettings(patch) {
     var current = store.get();
     var settings = Object.assign({}, current.settings, patch);
-    if (["deepseek", "deepseek-live2d", "deepseek-3d"].includes(settings.skin)) settings.deepseekProfile = settings.skin;
+    if (patch.skin) settings.skin = profileId(patch.skin);
     let persisted = true;
     if (patch && patch.thresholds !== void 0) {
       settings.thresholds = normalizeThresholds(patch.thresholds);
@@ -866,14 +868,12 @@ var deskPet = (() => {
     return null;
   }
   var variants = ["deepseek-live2d", "deepseek", "deepseek-3d"];
-  function profileList(list, settings) {
-    const active = variants.includes(settings.skin) ? settings.skin : settings.deepseekProfile;
-    const visible = list.some((item) => item.builtin && item.id === active) ? active : list.find((item) => item.builtin && variants.includes(item.id))?.id;
-    return list.filter((item) => !item.builtin || !variants.includes(item.id) || item.id === visible);
+  function profileList(list) {
+    return list.filter((item) => !item.builtin || item.id === "deepseek" || !variants.includes(item.id));
   }
   function appearance(profile, settings, list = skinList()) {
-    if (!profile?.builtin || !variants.includes(profile.id)) return profile;
-    const id = settings.appearances?.[profile.id] || profile.id;
+    if (!profile?.builtin || profile.id !== "deepseek") return profile;
+    const id = settings.appearances?.deepseek || "deepseek-live2d";
     return list.find((item) => item.builtin && item.id === id && (item.rig || item.poses)) || profile;
   }
   function skinKindOf(id) {
@@ -961,13 +961,6 @@ var deskPet = (() => {
         }
       }
       if (!list.length) throw new Error("Empty skin list");
-      const original = list.find((s) => s.builtin && s.id === "deepseek");
-      if (original) for (const item of list) {
-        if (item.builtin && variants.includes(item.id) && item.rig) {
-          item.speech = original.speech;
-          item.poses = original.poses;
-        }
-      }
       putSkins({
         list: list.map((item) => {
           const old = previous.get(item.id);
@@ -3403,9 +3396,9 @@ var deskPet = (() => {
     const copy = previousFrame.getContext("2d");
     let clip, lease, timeout, previous, elapsed = 0, lastIndex = -1, patTime = 0, lastPat, fade = 0, fading = false;
     function select(key3) {
-      const name = key3.split(":")[0];
-      if (!/^(Idle|Think|Read|Rush|Type|Sleep)$/.test(name)) throw Error("Unknown animation");
-      const url = new URL("recorded/" + name + ".webp", root);
+      const name = recordedSheet(key3);
+      if (!name) throw Error("Unknown animation");
+      const url = new URL("recorded/" + name, root);
       url.searchParams.set("v", revision);
       clearTimeout(timeout);
       lease?.release();
@@ -5388,7 +5381,7 @@ var deskPet = (() => {
         h(
           "select",
           { value: settings.skin, "aria-label": t("skin.label"), onChange: (e) => writeSettings({ skin: e.target.value }) },
-          profileList(list || [], settings).map((item) => h("option", { key: item.id, value: item.id }, item.builtin && variants.includes(item.id) ? "DeepSeek" : typeof item.name?.[services.language()] === "string" ? item.name[services.language()] : item.id))
+          profileList(list || []).map((item) => h("option", { key: item.id, value: item.id }, item.builtin && variants.includes(item.id) ? "DeepSeek" : typeof item.name?.[services.language()] === "string" ? item.name[services.language()] : item.id))
         ),
         profile?.builtin && variants.includes(profile.id) && h(
           "label",
@@ -9225,7 +9218,7 @@ var deskPet = (() => {
       const family = skin?.builtin && variants.includes(skin.id);
       const art = appearance(skin, settings, installed);
       const profiles2 = variants.filter((id) => byId.get(id)?.builtin);
-      const choices = profileList(installed, settings);
+      const choices = profileList(installed);
       const many = choices.length > 4;
       const shown = many ? choices.filter((item) => [item.id, item.name?.zh, item.name?.en, skinText(item.name)].join(" ").toLowerCase().includes(search.trim().toLowerCase())) : choices;
       if (many && sort === "name") shown.sort((a, b) => skinText(a.name).localeCompare(skinText(b.name)));
@@ -9338,13 +9331,7 @@ var deskPet = (() => {
                 t("rig.look"),
                 selector(t("rig.look"), profiles2, art.id, (id) => writeSettings({ appearances: { ...settings.appearances, [skin.id]: id } }), (id) => t("rig." + id), "appearance")
               ),
-              h("span", { className: "dp-note" }, t("rig.shared")),
-              profiles2.length > 1 && h(
-                "details",
-                null,
-                h("summary", null, t("rig.profile")),
-                selector(t("rig.profile"), profiles2, skin.id, (skin2) => writeSettings({ skin: skin2 }), (id) => id === "deepseek" ? t("rig.main") : skinText(byId.get(id).name), "legacy-profile")
-              )
+              h("span", { className: "dp-note" }, t("rig.shared"))
             ),
             family && art.id === "deepseek-live2d" && art.rig && !art.rig.recorded && h("label", { className: "dp-head" }, t("rig.force"), h("input", {
               type: "checkbox",
@@ -9367,7 +9354,7 @@ var deskPet = (() => {
             h(
               "div",
               { className: "dp-note", "data-action": "skin-overview" },
-              t("profile." + (Object.hasOwn(settings.personalities, skin.id) ? settings.personalities[skin.id] : skinProfile(skin))) + " · " + (family && art.rig ? t("rig.info") : skin.kind === "slime" ? t("skin.slime") : t(Object.keys(settings.poseOverrides[skin.id] || {}).length || Object.keys(settings.effectOverrides[skin.id] || {}).length ? "pet.stats" : "pet.baseStats", {
+              t("profile." + (Object.hasOwn(settings.personalities, skin.id) ? settings.personalities[skin.id] : skinProfile(skin))) + " · " + (family && art.rig ? t("rig.info", { n: new Set(Object.values(art.rig.clips)).size }) : skin.kind === "slime" ? t("skin.slime") : t(Object.keys(settings.poseOverrides[skin.id] || {}).length || Object.keys(settings.effectOverrides[skin.id] || {}).length ? "pet.stats" : "pet.baseStats", {
                 n: poseKeys.filter((key3) => skin.poses?.[key3]?.body).length,
                 total: poseKeys.length,
                 clips: Object.keys(skin.motion?.strips || {}).length,
@@ -10077,10 +10064,8 @@ var deskPet = (() => {
     "rig.eco": "Eco",
     "rig.balanced": "Balanced",
     "rig.high": "High",
-    "rig.profile": "Separate profiles (switches chats)",
     "rig.shared": "Changing appearance keeps chats, personality and stats.",
-    "rig.main": "Main profile",
-    "rig.info": "6 base clips · 19 states with reactions",
+    "rig.info": "{n} base clips · 19 states with reactions",
     "rig.loading": "Loading",
     "rig.live2d": "Live2D · real time",
     "rig.recorded": "Live2D · recorded",
@@ -10786,10 +10771,8 @@ var deskPet = (() => {
     "rig.eco": "节能",
     "rig.balanced": "均衡",
     "rig.high": "高画质",
-    "rig.profile": "独立资料（会切换聊天）",
     "rig.shared": "切换外观会保留聊天、人格和陪伴统计。",
-    "rig.main": "主资料",
-    "rig.info": "6 组基础动作 · 组合反馈覆盖 19 种状态",
+    "rig.info": "{n} 组基础动作 · 组合反馈覆盖 19 种状态",
     "rig.loading": "正在加载",
     "rig.live2d": "Live2D · 实时",
     "rig.recorded": "Live2D · 预渲染",

@@ -2,7 +2,7 @@ import {isRig,withPoster,rigPlan,validateRig} from './model-files.js'
 import { petCatalog, validateChoice, currentModel, selectPetModel } from './pet-models.js'
 import { randomUUID } from 'node:crypto'
 import { metadata, submissionRoute } from './community.js'
-import { byCompanionOrder, replyText, required, publicPersona, normalizeSpeech, normalizeMotion, spriteLayers } from './actions.js'
+import { recordedSheet, byCompanionOrder, replyText, required, publicPersona, normalizeSpeech, normalizeMotion, spriteLayers } from './actions.js'
 /**
  * Host half of dsh-desk-pet.
  *
@@ -922,8 +922,12 @@ export async function handleDeskPetRequest(req, res, ctx) {
     res.writeHead(200,{'Content-Type':'text/javascript','X-Content-Type-Options':'nosniff','Cache-Control':'no-cache'})
     return fs.createReadStream(file).on('error',()=>res.destroy?.()).pipe(res)
   }
-  if(method==='GET' && /^recorded\/(Idle|Think|Type|Rush|Read|Sleep)\.webp$/.test(rest)){
-    const file=path.join(BUNDLED_SKINS_DIR,'deepseek-live2d',path.basename(rest))
+  if(method==='GET' && rest.startsWith('recorded/')){
+    const name=rest.slice('recorded/'.length)
+    const live=(await bundledSkins()).find(s=>s.id==='deepseek-live2d')
+    if(!live?.model || !Object.values(live.model.clips).some(clip=>recordedSheet(clip)===name))
+      return sendJson(res,404,{error:'Unknown animation'})
+    const file=path.join(BUNDLED_SKINS_DIR,'deepseek-live2d',name)
     if(!fs.existsSync(file))return sendJson(res,404,{error:'Missing animation'})
     res.writeHead(200,{'Content-Type':'image/webp','Cache-Control':'private, max-age=3600'})
     return fs.createReadStream(file).on('error',()=>res.destroy?.()).pipe(res)

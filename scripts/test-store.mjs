@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import os from 'node:os'
 import fs from 'node:fs'
 import path from 'node:path'
-import { Readable } from 'node:stream'
+import { Readable, Writable } from 'node:stream'
 import { fileURLToPath } from 'node:url'
 
 const home = fs.mkdtempSync(path.join(os.tmpdir(), 'desk-pet-store-'))
@@ -277,7 +277,27 @@ try {
   const initial = await call('')
   const live=initial.skins.find(s=>s.id==='deepseek-live2d')
   assert.ok(live?.builtin && live.renderer==='live2d')
-  assert.equal(new Set(Object.values(live.model.clips)).size,6)
+  const groups=JSON.parse(fs.readFileSync(new URL('../assets/skins/deepseek-live2d/DeepSeek.model3.json',import.meta.url))).FileReferences.Motions
+  const clips=new Set(Object.values(live.model.clips))
+  assert.ok(clips.size>=6)
+  for(const clip of clips){
+    const [group,index]=clip.split(':')
+    assert.ok(groups[group]?.[Number(index)],clip)
+  }
+  async function sheetStatus(file){
+    return new Promise((resolve,reject)=>{
+      let status,bytes=0
+      const res=new Writable({write(chunk,encoding,done){bytes+=chunk.length;done()}})
+      res.writeHead=n=>{status=n}
+      res.on('error',reject).on('finish',()=>resolve({status,bytes}))
+      handleDeskPetRequest({url:'/dsh-desk-pet/recorded/'+file,method:'GET',headers:{}},res).catch(reject)
+    })
+  }
+  const idleSheet=await sheetStatus('Idle.webp?v=test')
+  assert.equal(idleSheet.status,200)
+  assert.ok(idleSheet.bytes>0)
+  assert.equal((await sheetStatus('preview.png')).status,404)
+  assert.equal((await sheetStatus('Unknown.webp')).status,404)
   assert.equal(typeof live.recorded,'boolean')
   const blenderSkin=initial.skins.find(s=>s.id==='deepseek-3d')
   assert.ok(blenderSkin?.builtin && blenderSkin.renderer==='glb')

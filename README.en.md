@@ -1,6 +1,6 @@
 # Companion for DSH 2.17.0
 
-New installations start with DeepSeek in Live2D. Change Appearance in Settings or the companion’s context menu to switch between Live2D, Original and 3D without changing chats, personality or stats. Existing profiles retain their appearance. Use Separate profiles to access old model-specific chats.
+New installations start with DeepSeek in Live2D. Change Appearance in Settings or the companion’s context menu to switch between Live2D, Original and 3D without changing chats, personality or stats. All three appearances use the main DeepSeek profile. Old model-specific chats are left untouched and are no longer listed separately.
 
 Six base clips combine with gestures and effects for 19 states. Eco, Balanced and High target 10/24/5, 15/30/10 and 30/60/15 fps respectively for idle, active and sleep. Recorded playback is capped at 30 fps. Real-time playback supports subtle eye movement and recorded playback uses a gentle tilt.
 

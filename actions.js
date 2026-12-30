@@ -46,6 +46,12 @@ export function isChibiCompanion(meta){
     meta.poses.reading?.body === base && meta.poses['working-calm']?.body === base &&
     meta.motion?.strips?.['working-calm']?.layer === 'fxL'
 }
+// Built-in recordings are named after their Cubism group and optional motion index.
+export function recordedSheet(clip){
+  const match=/^([A-Za-z][A-Za-z0-9_-]{0,63}):(0|[1-9][0-9]{0,2})$/.exec(clip)
+  if(!match)return null
+  return match[1]+(match[2]==='0'?'':'.'+match[2])+'.webp'
+}
 export function isAICompanion(meta){
   return isStoreCompanion(meta) || isChibiCompanion(meta)
 }

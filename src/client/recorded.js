@@ -1,4 +1,6 @@
-﻿// A decoded sheet is about 25 MiB. Share it across the overlay and preview,
+﻿import {recordedSheet} from '../../actions.js'
+
+// A decoded sheet is about 25 MiB. Share it across the overlay and preview,
 // retaining only the active clip per player. Frame transitions use a 192px copy.
 const sheets=new Map()
 export function acquireSheet(url){
@@ -43,9 +45,9 @@ export function recordedPlayer(canvas,root,revision,failed){
   const copy=previousFrame.getContext('2d')
   let clip,lease,timeout,previous,elapsed=0,lastIndex=-1,patTime=0,lastPat,fade=0,fading=false
   function select(key){
-    const name=key.split(':')[0]
-    if(!/^(Idle|Think|Read|Rush|Type|Sleep)$/.test(name))throw Error('Unknown animation')
-    const url=new URL('recorded/'+name+'.webp',root)
+    const name=recordedSheet(key)
+    if(!name)throw Error('Unknown animation')
+    const url=new URL('recorded/'+name,root)
     url.searchParams.set('v',revision)
     clearTimeout(timeout)
     lease?.release()

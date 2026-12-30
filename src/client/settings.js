@@ -264,7 +264,7 @@ function SkinPicker(props) {
     const family=skin?.builtin && variants.includes(skin.id)
     const art=appearance(skin,settings,installed)
     const profiles=variants.filter(id=>byId.get(id)?.builtin)
-    const choices=profileList(installed,settings)
+    const choices=profileList(installed)
     const many=choices.length>4
     const shown=many ? choices.filter(item=>[item.id,item.name?.zh,item.name?.en,skinText(item.name)].join(' ').toLowerCase().includes(search.trim().toLowerCase())) : choices
     if(many && sort==='name')shown.sort((a,b)=>skinText(a.name).localeCompare(skinText(b.name)))
@@ -321,9 +321,7 @@ function SkinPicker(props) {
       family && h('div',{style:STACK},
         h('label',{className:'dp-head'},t('rig.look'),
           selector(t('rig.look'),profiles,art.id,id=>writeSettings({appearances:{...settings.appearances,[skin.id]:id}}),id=>t('rig.'+id),'appearance')),
-        h('span',{className:'dp-note'},t('rig.shared')),
-        profiles.length>1 && h('details',null,h('summary',null,t('rig.profile')),
-          selector(t('rig.profile'),profiles,skin.id,skin=>writeSettings({skin}),id=>id==='deepseek'?t('rig.main'):skinText(byId.get(id).name),'legacy-profile'))),
+        h('span',{className:'dp-note'},t('rig.shared'))),
       family && art.id==='deepseek-live2d' && art.rig && !art.rig.recorded &&
         h('label',{className:'dp-head'},t('rig.force'),h('input',{type:'checkbox','data-action':'recorded-only',
           checked:settings.recordedOnly,onChange:e=>writeSettings({recordedOnly:e.target.checked})})),
@@ -334,7 +332,7 @@ function SkinPicker(props) {
       !family && skin.description && h('span',{className:'dp-note'},skinText(skin.description)),
       h('div',{className:'dp-note','data-action':'skin-overview'},
         t('profile.'+(Object.hasOwn(settings.personalities,skin.id)?settings.personalities[skin.id]:skinProfile(skin)))+' · '+
-        (family && art.rig?t('rig.info'):skin.kind==='slime'?t('skin.slime'):t(Object.keys(settings.poseOverrides[skin.id]||{}).length || Object.keys(settings.effectOverrides[skin.id]||{}).length ? 'pet.stats':'pet.baseStats',{
+        (family && art.rig?t('rig.info',{n:new Set(Object.values(art.rig.clips)).size}):skin.kind==='slime'?t('skin.slime'):t(Object.keys(settings.poseOverrides[skin.id]||{}).length || Object.keys(settings.effectOverrides[skin.id]||{}).length ? 'pet.stats':'pet.baseStats',{
           n:poseKeys.filter(key=>skin.poses?.[key]?.body).length,total:poseKeys.length,
           clips:Object.keys(skin.motion?.strips||{}).length,
           custom:Object.keys(settings.poseOverrides[skin.id]||{}).length+Object.keys(settings.effectOverrides[skin.id]||{}).length

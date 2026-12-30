@@ -16,6 +16,10 @@ export function normalizeSkin(value) {
   return typeof value === 'string' && SKIN_ID_RE.test(value) ? value : DEFAULT_SKIN
 }
 
+function profileId(id){
+  return id==='deepseek-live2d' || id==='deepseek-3d' ? 'deepseek' : normalizeSkin(id)
+}
+
 export function normalizeThresholds(raw) {
   var full = DEFAULT_THRESHOLDS.full
   var anxious = DEFAULT_THRESHOLDS.anxious
@@ -84,7 +88,6 @@ export function readSettings(backup) {
     appearances: {deepseek:'deepseek-live2d'},
     rigQuality: 'balanced',
     recordedOnly:false,
-    deepseekProfile:'deepseek',
     size: 128,
     thresholds: normalizeThresholds(null),
     x: null,
@@ -95,14 +98,8 @@ export function readSettings(backup) {
     if (!raw) return next
     var parsed = JSON.parse(raw)
     if (!parsed || typeof parsed !== 'object') return next
-    // Existing profiles retain their previous renderer, including old separate model IDs.
-    next.appearances = {}
-    for (const id of ['deepseek','deepseek-live2d','deepseek-3d']) {
-      const value = parsed.appearances?.[id]
-      if (['deepseek','deepseek-live2d','deepseek-3d'].includes(value)) next.appearances[id]=value
-    }
-    const priorProfile=parsed.deepseekProfile || parsed.skin
-    if(['deepseek','deepseek-3d','deepseek-live2d'].includes(priorProfile))next.deepseekProfile=priorProfile
+    const look=parsed.appearances?.deepseek
+    if(['deepseek','deepseek-live2d','deepseek-3d'].includes(look))next.appearances.deepseek=look
     next.recordedOnly=parsed.recordedOnly===true
     if (['eco','balanced','high'].includes(parsed.rigQuality)) next.rigQuality=parsed.rigQuality
     if (!backup && parsed.companionStats===true) next.companionStats=true
@@ -147,7 +144,7 @@ export function readSettings(backup) {
     if (typeof parsed.snapToSurface === 'boolean') next.snapToSurface = parsed.snapToSurface
     if (typeof parsed.notifyOnComplete === 'boolean') next.notifyOnComplete = parsed.notifyOnComplete
     if (parsed.focusNotifyConfigured===true && typeof parsed.notifyWhenFocused === 'boolean') next.notifyWhenFocused = parsed.notifyWhenFocused
-    if (typeof parsed.skin === 'string') next.skin = normalizeSkin(parsed.skin)
+    if (typeof parsed.skin === 'string') next.skin = profileId(parsed.skin)
     if (Number.isFinite(parsed.size)) next.size = clampSize(parsed.size)
     if (parsed.thresholds && typeof parsed.thresholds === 'object') {
       next.thresholds = normalizeThresholds(parsed.thresholds)
@@ -253,7 +250,7 @@ export var store = (function () {
 export function writeSettings(patch) {
   var current = store.get()
   var settings = Object.assign({}, current.settings, patch)
-  if(['deepseek','deepseek-live2d','deepseek-3d'].includes(settings.skin))settings.deepseekProfile=settings.skin
+  if(patch.skin)settings.skin=profileId(patch.skin)
   let persisted=true
   if (patch && patch.thresholds !== undefined) {
     settings.thresholds = normalizeThresholds(patch.thresholds)

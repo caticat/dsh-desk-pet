@@ -95,15 +95,12 @@ export function skinMeta(id) {
 }
 
 export const variants=['deepseek-live2d','deepseek','deepseek-3d']
-export function profileList(list,settings){
-  const active=variants.includes(settings.skin)?settings.skin:settings.deepseekProfile
-  const visible=list.some(item=>item.builtin && item.id===active)?active:
-    list.find(item=>item.builtin && variants.includes(item.id))?.id
-  return list.filter(item=>!item.builtin || !variants.includes(item.id) || item.id===visible)
+export function profileList(list){
+  return list.filter(item=>!item.builtin || item.id==='deepseek' || !variants.includes(item.id))
 }
 export function appearance(profile, settings, list=skinList()) {
-  if (!profile?.builtin || !variants.includes(profile.id)) return profile
-  const id=settings.appearances?.[profile.id] || profile.id
+  if (!profile?.builtin || profile.id!=='deepseek') return profile
+  const id=settings.appearances?.deepseek || 'deepseek-live2d'
   return list.find(item=>item.builtin && item.id===id && (item.rig || item.poses)) || profile
 }
 
@@ -202,13 +199,6 @@ export function loadSkins(query) {
       // A valid Host always has bundled skins. A transient empty response must
       // not erase a user's choice or cached artwork.
       if (!list.length) throw new Error('Empty skin list')
-      const original=list.find(s=>s.builtin && s.id==='deepseek')
-      if(original) for(const item of list) {
-        if(item.builtin && variants.includes(item.id) && item.rig){
-          item.speech=original.speech
-          item.poses=original.poses
-        }
-      }
       putSkins({
         list:list.map(item=>{
           const old=previous.get(item.id)
