@@ -1,0 +1,37 @@
+name: Publish dsh-desk-pet 2.18.0
+on:
+  push:
+    branches: [publish-dsh-desk-pet-2.18.0]
+    paths: [.github/workflows/publish-2180.yml]
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 3d46800f9f0a28820fceca01b00097c5e8bec927
+          persist-credentials: false
+      - name: Verify and package
+        run: |
+          set -eu
+          test "$(node -p "require('./package.json').version")" = 2.18.0
+          node scripts/test-motion-quality.mjs
+          npm pack --ignore-scripts --silent
+          tar tzf dsh-desk-pet-2.18.0.tgz > files.txt
+          test "$(grep -c '^package/assets/skins/deepseek-live2d/.*\.webp$' files.txt)" = 19
+          if grep -Ei 'live2d\.mjs|cubismcore|whale-rig\.py' files.txt; then exit 1; fi
+          cat > notes.md <<'EOF'
+          ## DeepSeek Live2D
+          - 19 种状态各有独立动作。新增 13 组动作和对应的 30 fps 预渲染图集，短动作按实际时长加载。
+          - 均衡模式短暂保留上一组动作，高画质提前加载阅读或打字，节能模式只保留当前图集。
+          - 安装请使用 dsh-desk-pet-2.18.0.tgz。默认预渲染，实时渲染需要本地授权运行库。包内不含 Cubism Core 或 SDK。
+          
+          原角色设计 [上善无形](https://b23.tv/Kn7yvnF)，女仆鲸鱼娘设计 [ZipZipPipe](https://www.bilibili.com/video/BV1tE9XBbErS/)。角色素材按 [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/) 共享。
+          EOF
+      - name: Publish v2.18.0
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create v2.18.0 dsh-desk-pet-2.18.0.tgz --repo caticat/dsh-desk-pet --target 3d46800f9f0a28820fceca01b00097c5e8bec927 --title "伙伴 v2.18.0 · Live2D 独立动作" --notes-file notes.md
