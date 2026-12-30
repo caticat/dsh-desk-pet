@@ -248,14 +248,25 @@ export function startNotifyPoller(t) {
   }
   var stopped = false
   var cursor = null
+  var delay = 1500
+  var leader = false
+  var channel, election, relinquish
   var fallback = false
   var handledLocally = new Map()
   function connection(offline) {
     fallback = offline
+    const next=offline?Math.min(30000,delay*2):1500
+    if(delay!==next){
+      delay=next
+      if(timerId!==null){
+        window.clearInterval(timerId)
+        timerId=window.setInterval(poll,delay)
+      }
+    }
     store.put({ notifyOffline: offline })
   }
   notifyFromSession = function (id) {
-    if (stopped || !enabled || !fallback) return
+    if (stopped || !enabled || !leader || !fallback) return
     var event
     try {
       event = completedTurn(id)
@@ -275,11 +286,9 @@ export function startNotifyPoller(t) {
     var next = store.get().settings.notifyOnComplete
     if (next === enabled) return
     enabled = next
-    generation++
     connection(false)
     cursor = null
     handledLocally.clear()
-    inFlight = false
     syncTimer()
   })
 
@@ -314,7 +323,7 @@ export function startNotifyPoller(t) {
   }
 
   function poll() {
-    if (stopped || inFlight) return
+    if (stopped || !leader || inFlight) return
     var settings = store.get().settings
     if (!settings || settings.notifyOnComplete === false) return
     inFlight = true
@@ -334,6 +343,7 @@ export function startNotifyPoller(t) {
         connection(false)
         var firstSync = cursor === null
         cursor = data.seq
+        channel?.postMessage({cursor})
         // First poll establishes the cursor without replaying historical turns.
         if (firstSync) return
         for (var i = 0; i < data.events.length; i++) {
@@ -357,19 +367,66 @@ export function startNotifyPoller(t) {
   }
 
   var timerId = null
-  function syncTimer(){
-    if(timerId!==null)window.clearInterval?.(timerId)
-    timerId=null
-    if(!enabled || stopped)return
-    timerId=window.setInterval(poll,1500)
+  function start(){
+    leader=true
+    timerId=window.setInterval(poll,delay)
     poll()
   }
+  function leave(){
+    leader=false
+    generation++
+    inFlight=false
+    if(timerId!==null)window.clearInterval?.(timerId)
+    timerId=null
+    election?.abort()
+    relinquish?.()
+    election=relinquish=null
+    channel?.close()
+    channel=null
+  }
+  // One poller per origin and mount. Only the cursor crosses window boundaries.
+  function syncTimer(){
+    leave()
+    if(!enabled || stopped)return
+    if(!window.navigator?.locks?.request || !window.BroadcastChannel)return start()
+    const name='desk-pet:notify:'+routeBase()
+    const controller=election=new AbortController()
+    try{
+      channel=new window.BroadcastChannel(name)
+      channel.onmessage=({data})=>{
+        if(controller.signal.aborted)return
+        if(!leader && Number.isSafeInteger(data?.cursor))cursor=data.cursor
+        if(leader && data?.hello && cursor!==null)channel.postMessage({cursor})
+        if(leader && data?.focus && !isPageFocusedAndVisible() && !inFlight)syncTimer()
+      }
+      channel.postMessage({hello:true,focus:isPageFocusedAndVisible()})
+      window.navigator.locks.request(name,{signal:controller.signal},()=>{
+        if(controller.signal.aborted)return
+        return new Promise(resolve=>{
+          relinquish=resolve
+          start()
+        })
+      }).catch(()=>{
+        if(!controller.signal.aborted){leave();start()}
+      })
+    }catch{leave();start()}
+  }
+  function requestFocus(){
+    if(!leader)channel?.postMessage({focus:true})
+  }
+  function restore(event){if(event.persisted)syncTimer()}
+  window.addEventListener?.('focus',requestFocus)
+  window.addEventListener?.('pagehide',leave)
+  window.addEventListener?.('pageshow',restore)
   syncTimer()
   return function () {
     stopped = true
     notifyFromSession = null
     liveToasts.clear()
     unsubscribe()
-    if (typeof window.clearInterval === 'function') window.clearInterval(timerId)
+    leave()
+    window.removeEventListener?.('focus',requestFocus)
+    window.removeEventListener?.('pagehide',leave)
+    window.removeEventListener?.('pageshow',restore)
   }
 }

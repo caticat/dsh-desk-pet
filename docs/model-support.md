@@ -26,6 +26,8 @@ v2.13.0 内置 DeepSeek · 3D，Live2D 保留为开发选项。已使用临时�
 1. 在仓库根目录使用 Blender 4.5.3 的 bpy 运行 `scripts/whale-study.py`，生成 `.preview/models/whale-3d/whale.blend` 和 `whale.glb`。工程内的六个动画以 NLA 轨道导出。旧版草模 `scripts/whale-rig.py` 写入相同目录，重建精修版时只运行 `scripts/whale-study.py`。
 2. 将官方 [CubismWebSamples](https://github.com/Live2D/CubismWebSamples/tree/b1de66b0b1f1cb881d95fb6158622aeb6a2827bd/Samples/Resources/Mark) 检出到 `.preview/cubism-samples`，保留 Mark 原始目录结构。将匹配的官方 Cubism 5 Core 放到 `.preview/rig-test/live2dcubismcore.min.js`。构建脚本会验证文件哈希。此目录及所有模型均不进版本库。
 3. 运行 `npm install --prefix .preview/rig-test --ignore-scripts live2d-renderer@0.5.9 path-browserify@1.0.1 playwright-core@1.66.1`，再运行 `npm run build` 和 `node scripts/build-rigs.mjs --live2d`。
+   - 重新构建适配器后，已配置本地 QA 依赖的机器可运行 `node scripts/test-appearance.mjs --leak --retire`。测试在无界面 Edge 中切换十次实时外观，卸载后等待缓存到期并强制回收，检查缓冲区、DOM 节点与事件监听器，再验证短时隐藏和长时卸载。强制回收只用于测试。
+   - 0.5.9 的共享着色器表会持有已卸载画布。适配器按 WebGL 上下文移除对应项，并通过用户模型的释放方法回收模型及 moc。升级依赖时需核对内部字段 `_shaderMap` 和释放接口，不能同时调用 `destroy()` 和 `release()`。现有本地安装需重建可选运行时才会应用修复。
 4. 安装 Edge 的机器上运行 `node scripts/test-rigs.mjs`。测试走临时宿主导入、列表、文件服务和画布，输出两套开发样包及截图到 `.preview/models`。Mark 仅按顺序映射六段官方动作，不表示它真的在打字或阅读。用 `node scripts/inspect-skin.mjs .preview/models/whale-3d.zip .preview/models/mark-demo.zip` 复查。
 
 ## 选择路线

@@ -41,6 +41,7 @@
     "assets/settings.png",
     "assets/skin-store.png",
     "assets/my-pet.zip",
+    "assets/recorded/*.webp",
     "assets/whale/*.png",
     "assets/skins/deepseek-3d/whale.glb",
     "assets/skins/deepseek-live2d/*.moc3",
@@ -76,6 +77,7 @@
     "node": ">=20"
   },
   "scripts": {
+    "bench:recorded": "node scripts/test-appearance.mjs --recorded --bench",
     "verify": "node scripts/check-bundle.mjs && node scripts/check-skins.mjs && node scripts/test-motion-quality.mjs && node smoke.mjs && node scripts/test-store.mjs && node scripts/test-community.mjs && node scripts/inspect-skin.mjs assets/my-pet.zip",
     "inspect:skin": "node scripts/inspect-skin.mjs",
     "build": "node scripts/build-client.mjs && node scripts/build-rigs.mjs",

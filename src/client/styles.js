@@ -11,6 +11,7 @@ export var CSS = [
   '@keyframes dsh-fall{55%{transform:translateY(7%) rotate(-6deg) scale(.95,1.07)}}',
   '@keyframes dsh-touch{12%{transform:scale(1.08,.88)}23%{transform:scale(.98,1.03)}38%{transform:none}}',
   '}',
+  '[data-pet] [data-sampled]{animation-play-state:paused!important}',
   '[data-pet-paused="true"] *{animation-play-state:paused!important}',
   '[data-pet-animated="false"] *{animation:none!important;transition:none!important}',
   '@keyframes dsh-strip{from{transform:translateX(0)}to{transform:translateX(-100%)}}',

@@ -43,5 +43,12 @@ for(const key of clips){
   assert.equal(webp.toString('ascii',12,16),'VP8X')
   assert.equal(webp.readUIntLE(24,3)+1,2880)
   assert.equal(webp.readUIntLE(27,3)+1,Meta.Duration*384)
+  if(Meta.Duration>=2){
+    const intro=read('../recorded/'+name+'.intro.webp')
+    assert.equal(intro.toString('ascii',12,16),'VP8L')
+    const dimensions=intro.readUInt32LE(21)
+    assert.equal((dimensions&16383)+1,2880)
+    assert.equal(((dimensions>>>14)&16383)+1,192)
+  }
 }
 console.log('Six GLB and nineteen Live2D loops and 30 fps sheets passed')

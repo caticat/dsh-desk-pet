@@ -284,13 +284,13 @@ try {
     const [group,index]=clip.split(':')
     assert.ok(groups[group]?.[Number(index)],clip)
   }
-  async function sheetStatus(file){
+  async function sheetStatus(file,route='recorded/'){
     return new Promise((resolve,reject)=>{
       let status,bytes=0
       const res=new Writable({write(chunk,encoding,done){bytes+=chunk.length;done()}})
       res.writeHead=n=>{status=n}
       res.on('error',reject).on('finish',()=>resolve({status,bytes}))
-      handleDeskPetRequest({url:'/dsh-desk-pet/recorded/'+file,method:'GET',headers:{}},res).catch(reject)
+      handleDeskPetRequest({url:'/dsh-desk-pet/'+route+file,method:'GET',headers:{}},res).catch(reject)
     })
   }
   const idleSheet=await sheetStatus('Idle.webp?v=test')
@@ -299,7 +299,15 @@ try {
   assert.equal((await sheetStatus('preview.png')).status,404)
   assert.equal((await sheetStatus('Unknown.webp')).status,404)
   assert.equal(typeof live.recorded,'boolean')
+  assert.ok(live.sheets.intro.includes('Read:0'))
+  assert.equal((await sheetStatus('Read.intro.webp?v=1')).status,200)
+  assert.equal((await sheetStatus('Unknown.intro.webp')).status,404)
+  assert.equal((await sheetStatus('../Read.intro.webp')).status,404)
   const blenderSkin=initial.skins.find(s=>s.id==='deepseek-3d')
+  const glb=await sheetStatus('whale.glb','model/deepseek-3d/')
+  assert.equal(glb.status,200)
+  assert.equal(glb.bytes,fs.statSync('assets/skins/deepseek-3d/whale.glb').size)
+  assert.equal((await sheetStatus('unknown.glb','model/deepseek-3d/')).status,404)
   assert.ok(blenderSkin?.builtin && blenderSkin.renderer==='glb')
   assert.equal(new Set(Object.values(blenderSkin.model.clips)).size,6)
   assert.ok(!initial.skins.some(s=>s.id.startsWith('ai-')))

@@ -328,7 +328,10 @@ function SkinPicker(props) {
       art.rig && h('label',{className:'dp-head'},t('rig.quality'),
         selector(t('rig.quality'),['eco','balanced','high'],settings.rigQuality,rigQuality=>writeSettings({rigQuality}),id=>t('rig.'+id),'rig-quality')),
       art.rig && rigStatus?.id===art.id && h('span',{className:'dp-note',role:'status'},
-        [t('rig.'+rigStatus.mode),rigStatus.reason && t('rig.'+rigStatus.reason)].filter(Boolean).join(' · ')),
+        [t('rig.'+rigStatus.mode),rigStatus.reason && t('rig.'+rigStatus.reason)].filter(Boolean).join(' · '),
+        rigStatus.mode==='recorded' && !art.rig.sheets?.hd?.length && h('div',null,t('rig.recordedSize')),
+        ['sheet','context','fallback'].includes(rigStatus.reason) && h('button',{type:'button','data-action':'rig-retry',
+          onClick:()=>store.put({rigRetry:(store.get().rigRetry||0)+1})},t('rig.retry'))),
       !family && skin.description && h('span',{className:'dp-note'},skinText(skin.description)),
       h('div',{className:'dp-note','data-action':'skin-overview'},
         t('profile.'+(Object.hasOwn(settings.personalities,skin.id)?settings.personalities[skin.id]:skinProfile(skin)))+' · '+

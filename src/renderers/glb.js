@@ -40,6 +40,7 @@ export async function create(canvas,rig,files){
       const next=actions.get(clip)
       if(!next)throw Error('Missing animation')
       const changed=next!==active
+      if(!changed && input?.restart)next.time=0
       if(changed){
         if(whale){
           const carrying=name=>name==='Read'||name==='Sleep'

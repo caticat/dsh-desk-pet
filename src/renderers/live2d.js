@@ -1,7 +1,21 @@
 // Optional local SDK integration. No Core or SDK libraries are included in npm packs.
 import {Live2DCubismModel} from 'live2d-renderer'
+import {CubismShaderManager_WebGL} from 'live2d-renderer/build/framework/src/rendering/cubismshader_webgl'
 import {zip} from '../../skin-pack.js'
 import {attachDeepSeekPose} from './deepseek-pose.js'
+
+// live2d-renderer 0.5.9 retains each GL context in the shared SDK shader map.
+// Only evict our own context. A settings preview may still be drawing.
+function releaseShaders(gl){
+  const map=CubismShaderManager_WebGL.getInstance()._shaderMap
+  for(const it=map.begin();it.notEqual(map.end());it.preIncrement()){
+    if(it.ptr().first!==gl)continue
+    const shader=it.ptr().second
+    map.erase(it)
+    shader.release()
+    break
+  }
+}
 
 let core
 export async function create(canvas,rig,files){
@@ -10,9 +24,22 @@ export async function create(canvas,rig,files){
   const actor=new Live2DCubismModel(canvas,{cubismCorePath:url,autoAnimate:false,autoInteraction:false,
     enablePan:false,zoomEnabled:false,tapInteraction:false,enableMotion:false,enableLipsync:false,
     randomMotion:false,checkMocConsistency:true,keepAspect:true,scale:1})
+  let released=false
   function release(){
+    if(released)return
+    released=true
     actor.audioContext?.close().catch(()=>{})
-    if(actor.model)actor.destroy()
+    actor.touchController.cancelInteractions()
+    actor.cameraController.removeListeners()
+    const gl=canvas.getContext('webgl2')
+    try{
+      actor.webGLRenderer.deleteTextures()
+      actor.webGLRenderer.deleteShader()
+    }finally{
+      // destroy() only releases the model. The inherited release() owns
+      // both the model and its moc, and must never run after destroy().
+      try{actor.release()}finally{releaseShaders(gl)}
+    }
   }
   // Load from an in-memory archive. The SDK never resolves a user-provided URL.
   const archive=zip([...files].map(([file,bytes])=>['model/'+file,new Uint8Array(bytes)]))
@@ -24,6 +51,8 @@ export async function create(canvas,rig,files){
     })
     await core
     await actor.load(await archive.arrayBuffer())
+    // structuredClone of a view can retain the entire Core memory buffer.
+    actor.defaultPartOpacities=actor.defaultPartOpacities.slice()
     if (rig.entry === 'DeepSeek.model3.json') {
       actor.enableBreath = false
       actor.enableEyeblink = false
@@ -39,7 +68,7 @@ export async function create(canvas,rig,files){
     frame(clip,dt,input){
       Object.assign(expression,input)
       if(failed)throw Error('Motion failed')
-      if(current!==clip || actor.motionManager.isFinished()){
+      if(input?.restart || current!==clip || actor.motionManager.isFinished()){
         const [group,index]=clip.split(':')
         current=clip
         actor.startMotion(group,Number(index),3).catch(()=>{failed=true})

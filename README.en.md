@@ -2,11 +2,16 @@
 
 New installations start with DeepSeek in Live2D. Change Appearance in Settings or the companion’s context menu to switch between Live2D, Original and 3D without changing chats, personality or stats. All three appearances use the main DeepSeek profile. Old model-specific chats are left untouched and are no longer listed separately.
 
-Each of the 19 Live2D states has its own motion and recorded sheet. 3D uses six base clips. Balanced and High retain one spare sheet for up to four seconds. High predicts switches between reading and typing. Eco keeps only the current sheet. Eco, Balanced and High target 10/24/5, 15/30/10 and 30/60/15 fps respectively for idle, active and sleep. Recorded playback is capped at 30 fps. Real-time playback supports subtle eye movement and recorded playback uses a gentle tilt.
+Each of the 19 Live2D states has its own motion and recorded sheet. 3D uses six base clips. Balanced and High retain one spare sheet for up to four seconds. High predicts switches between reading and typing. Eco keeps only the current sheet. Eco, Balanced and High target 10/24/5, 15/30/10 and 30/60/15 fps respectively for idle, active and sleep. Recorded playback is capped at 30 fps. After 12 seconds of uninterrupted calm idle, Balanced targets 10 fps on the main canvas. Sustained real-time work, reading and thinking use 20 fps. A pose change restores the initial rate. Real-time playback supports subtle eye movement and recorded playback uses a gentle tilt.
 
- When real-time rendering is installed, you can still choose recorded playback. The preview and overlay share decoded sheets, and the player releases its sheet when hidden. Disabling notifications also stops polling.
+When real-time rendering is installed, you can still choose recorded playback. The preview and overlay share decoded sheets at matching sizes. Balanced and Eco cache 128, 160 or 192 px frames according to display size. Long clips start with a half-second segment. Recorded frames default to 192 px. High uses optional 256 px sheets on larger main canvases. A missing clip temporarily falls back to idle. Use Retry playback in settings to try again.
 
-The release includes the model and six 30 fps recorded animations. Installations with a licensed local renderer and Cubism Core use real-time playback. Neither SDK nor Core ships in the package. Previously imported characters retain their settings.
+Losing focus or hovering in click-through mode pauses playback and retains the current sheet for up to 1.5 seconds. Hiding the page releases the recorded sheet immediately. Hidden or unfocused canvases stop drawing. The built-in real-time Live2D main canvas stays warm for 60 seconds in Balanced and High. Other canvases retire after 15 seconds.
+
+DeepSeek Original shares a clock for the calm idle and typing layers. Balanced targets 12 and 20 fps respectively, Eco targets 8 and 12. Some covered windows still report focus and visibility. After 30 seconds in the same pose without input, Eco and Balanced limit these Original loops to 8 fps and the main model to 6 fps at calm idle or 10 fps during ordinary work, reading and thinking. Input or a pose change lifts the limit. High keeps the original cadence.
+ Windows on the same origin and mount share notification polling when Web Locks and BroadcastChannel are available. Failed polls back off to a maximum interval of 30 seconds. Disabling notifications stops polling.
+
+The local build includes the model and 19 recorded animations at 30 fps. Installations with a licensed local renderer and Cubism Core use real-time playback. Neither SDK nor Core ships in the package. Previously imported characters retain their settings.
 
 DSH 0.4.0-rc.1 moved a workspace's directory into its default environment. The companion reads it through the registry, so both the 0.3 and 0.4 lines install; the requirement is now `^0.3.0-rc.2 || ^0.4.0-rc.1`. Existing chats, personas and titles are unchanged.
 

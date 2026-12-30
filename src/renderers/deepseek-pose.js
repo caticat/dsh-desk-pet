@@ -13,7 +13,7 @@ export function attachDeepSeekPose(model,expression={}) {
   const tail=ids.indexOf('ParamTail')
   const savedEyes=new Map()
   const hair=ids.indexOf('ParamHairFront')
-  let previous = 0
+  let previous = 0, shifted=false
   model.update = function (...args) {
     for (let i = 0; i < indices.length; ++i) raw[i] = values[indices[i]]
     let winner = previous
@@ -34,12 +34,17 @@ export function attachDeepSeekPose(model,expression={}) {
       (pose==='petted' && zone==='tuft'?Math.sin(performance.now()*.025)*.45:0)))
     const wag=tail>=0 && pose==='petted' && zone==='tail'
     const oldTail=values[tail]
-    if(wag)values[tail]=Math.sin(performance.now()*.016)*(zone==='tail'?1:.7)
+    if(wag)values[tail]=Math.sin(performance.now()*.016)
     // Both eyes are single meshes. Translate each only a fraction of its width.
     try {
       // Some Core builds keep unchanged meshes across updates. Undo the previous offset first.
-      for(const [index,points] of savedEyes)core.drawables.vertexPositions[index].set(points)
+      if(shifted){
+        for(const [index,points] of savedEyes)core.drawables.vertexPositions[index].set(points)
+        shifted=false
+      }
       const result=original.apply(this, args)
+      if(sleep || rush || raw[7]>=.5 || (Math.abs(x)<.001 && Math.abs(y)<.001))return result
+      shifted=true
       for(const index of eyes){
         const points=core.drawables.vertexPositions[index]
         if(!points)continue

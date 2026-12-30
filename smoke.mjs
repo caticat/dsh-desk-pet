@@ -2931,7 +2931,7 @@ console.log('completion notifications')
     const openedSessions = []
     const revealedCalls = []
     let pollStep = 0
-    let pollFn = null
+    let pollFn = null, pollDelay
 
     local.window.Notification = function MockNotification(title, opts) {
       this.title = title
@@ -2941,7 +2941,8 @@ console.log('completion notifications')
       createdToasts.push(this)
     }
     local.window.Notification.permission = 'granted'
-    local.window.setInterval = (fn) => {
+    local.window.setInterval = (fn,ms) => {
+      pollDelay = ms
       pollFn = fn
       return 42
     }
@@ -3060,6 +3061,12 @@ console.log('completion notifications')
     local.window.fetch = async () => ({ ok: false, status: 404 })
     pollFn()
     await new Promise(r => setTimeout(r, 0))
+    check('offline polling backs off',pollDelay===3000)
+    for(let attempt=0;attempt<5;attempt++){
+      pollFn()
+      await new Promise(r=>setTimeout(r,0))
+    }
+    check('offline polling interval is bounded',pollDelay===30000)
     const row = localSessions.summary.byId['sess-notify-1']
     let reason = 'completed'
     localSessions.binding = () => ({ session: { eventSource: { getSnapshot: () => ({ entries: [
@@ -3085,6 +3092,7 @@ console.log('completion notifications')
     local.window.fetch = online
     pollFn()
     await new Promise(r => setTimeout(r, 0))
+    check('healthy polling resumes at 1.5 seconds',pollDelay===1500)
     check('recovery does not replay a fallback notification', createdToasts.length === before + 1)
     local.window.fetch = async () => ({ ok: false, status: 404 })
     pollFn()

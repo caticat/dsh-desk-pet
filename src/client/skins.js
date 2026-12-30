@@ -158,7 +158,7 @@ function normalizeSkinEntry(entry) {
   if (id !== entry.id) return null
   return {
     id: id,
-    rig: ['glb','live2d'].includes(entry.renderer) && entry.model ? {...entry.model,type:entry.renderer,recorded:entry.recorded===true} : null,
+    rig: ['glb','live2d'].includes(entry.renderer) && entry.model ? {...entry.model,type:entry.renderer,sheets:entry.sheets,recorded:entry.recorded===true} : null,
     kind: entry.renderer === 'slime' || entry.kind === 'slime' ? 'slime' : 'layers',
     // Older Hosts returned builtin=false for bundled skins. Only user copies are removable.
     fromStore: !!entry.fromStore, needsRepair: !!entry.needsRepair,

@@ -18,6 +18,24 @@ export function PosePreview({ skins, current, t, profile }) {
   const [frame, setFrame] = React.useState(null)
   const [paused, setPaused] = React.useState(false)
   const [opened, setOpened] = React.useState(false)
+  const stage=React.useRef(null)
+  const [offscreen,setOffscreen]=React.useState(false)
+  React.useEffect(()=>{
+    if(!opened || !stage.current)return
+    let outside=false
+    const sync=()=>setOffscreen(outside || !!document.hidden)
+    const observer=window.IntersectionObserver && new window.IntersectionObserver(([entry])=>{
+      outside=!entry.isIntersecting
+      sync()
+    })
+    observer?.observe(stage.current)
+    document.addEventListener('visibilitychange',sync)
+    sync()
+    return ()=>{
+      observer?.disconnect()
+      document.removeEventListener('visibilitychange',sync)
+    }
+  },[opened])
   const [pose, setPose] = React.useState('idle-calm')
   const skin = skins.find(item => item.id === current)
   const [step,setStep]=React.useState(-1)
@@ -66,7 +84,7 @@ export function PosePreview({ skins, current, t, profile }) {
   const scene=tourEvents.indexOf(sample?.event)
   const remaining=React.useRef(null)
   React.useEffect(()=>{
-    if(!sample?.ms || !opened || paused || !window.setTimeout)return
+    if(!sample?.ms || !opened || paused || offscreen || !window.setTimeout)return
     const ms=remaining.current?.sample===sample?remaining.current.ms:sample.ms
     const started=Date.now()
     const timer=window.setTimeout(()=>setStep(step+1),ms)
@@ -74,7 +92,7 @@ export function PosePreview({ skins, current, t, profile }) {
       window.clearTimeout(timer)
       remaining.current={sample,ms:Math.max(1,ms-(Date.now()-started))}
     }
-  },[step,sample,opened,paused])
+  },[step,sample,opened,paused,offscreen])
   function jumpTo(index){
     const start=timeline.findIndex(item=>item.event===tourEvents[index])
     if(start>=0)setStep(start)
@@ -123,12 +141,12 @@ export function PosePreview({ skins, current, t, profile }) {
     const visualPose = isAICompanion(skin) && literal ? literal : key
     const art=appearance(skin,settings,skins)
     if(art.rig && size===128)return h('div',{key:skin.id,style:{position:'relative',width:size,height:size}},
-      h(RigArt,{key:art.id+':'+art.revision+':'+settings.recordedOnly,recordedOnly:settings.recordedOnly,meta:art,size,level,pose:literal||key,event:key,decorations:settings.decorations,quality:settings.rigQuality,effect:settings.effectOverrides[skin.id]?.[key] ?? playing?.bundle?.effect,animated:animated&&!paused}))
+      h(RigArt,{key:art.id+':'+art.revision+':'+settings.recordedOnly,recordedOnly:settings.recordedOnly,meta:art,size,level,pose:literal||key,event:key,decorations:settings.decorations,quality:settings.rigQuality,effect:settings.effectOverrides[skin.id]?.[key] ?? playing?.bundle?.effect,animated,suspended:offscreen,frozen:paused,replay:run}))
     return h('div', { key: skin.id + key + (size === 128 ? run : ''), 'data-pet-pose': visualPose, 'data-pet-skin':skin.id,
       'data-pet-motion': settings.motionStyle, 'data-pet-fx-enabled':String(settings.decorations && animated),
       'data-pet-frame': literal || key, 'data-pet-skin-kind': skin.kind,
       'data-pet-animated': String(size === 128 && animated),
-      'data-flight-preview': animated && size === 128 ? key : undefined, 'data-pet-paused': paused ? 'true' : 'false', 'data-pet': level,
+      'data-flight-preview': animated && size === 128 ? key : undefined, 'data-pet-paused': paused || offscreen ? 'true' : 'false', 'data-pet': level,
       style: { ...motionStyle(skin), width: size, height: size, position: 'relative', flexShrink: 0 } },
       h(layerSkin ? WhaleArt : PetArt, { level, reactionEffect:playing?.bundle?.effect, event:key, pose: literal || key, literal:!!literal, size, skin: art.id, preview: key, frame: size === 128 ? frameIndex : null }))
   }
@@ -225,7 +243,7 @@ export function PosePreview({ skins, current, t, profile }) {
         ['quiet','focused','playful','auto'].map(style=>h('button',{key:style,type:'button','data-style':style,onClick:()=>applyStyle(style)},
           t(style==='focused'?'hub.natural':'profile.'+style))))),
     opened && h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 14, justifyContent: 'center', alignItems: 'center', padding: '0 0 14px' } },
-      picture(pose, 128),
+      h('div',{ref:stage,'data-pet-paused':offscreen?'true':undefined},picture(pose, 128)),
       h('div', { style: { display: 'grid', gap: 8, flex: '1 1 234px', minWidth: 0 } },
         h('div', { style: { display: 'flex', alignItems: 'center', gap: 6 } },
           h('span', { style:{flexShrink:0} },t('bind.event')),

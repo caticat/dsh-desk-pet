@@ -10,9 +10,26 @@ export function clipFor(clips,pose) {
   return clips[pose] || clips[basePose[pose]] || clips['idle-calm']
 }
 const rates={eco:[10,24,5],balanced:[15,30,10],high:[30,60,15]}
-export function frameRate(quality,pose,recorded,blending){
+export function frameRate(quality,pose,recorded,blending,steadyMs=0,quiet=false){
   const index=blending?1:pose==='sleeping'?2:pose.startsWith('idle-')?0:1
+  // Keep authored timing. Only lower the sampling rate on long, uneventful
+  // loops. Recorded typing stays at 30 to avoid uneven frame skips.
+  // Some desktop compositors keep covered windows focused and visible.
+  // Without a visibility signal keep the loop moving at a lower cadence.
+  if(quiet && quality!=='high' && !blending && steadyMs>=12000){
+    if(pose==='idle-calm')return 6
+    if(['working-calm','reading','thinking'].includes(pose))return 10
+  }
+  if(quality==='balanced' && !blending && steadyMs>=12000){
+    if(pose==='idle-calm')return 10
+    if(!recorded && ['working-calm','reading','thinking'].includes(pose))return 20
+  }
   return Math.min(recorded?30:60,(rates[quality]||rates.balanced)[index])
+}
+export function recordedSize(size,dpr,quality,hd){
+  if(hd)return 256
+  if(quality==='high')return 192
+  return Math.min(192,Math.max(128,Math.ceil(size*dpr/32)*32))
 }
 export function resolution(size,quality,dpr){
   const scale=quality==='high'?4:quality==='eco'?1:2

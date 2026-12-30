@@ -1,3 +1,4 @@
+import {sampleOriginal} from './original-clock.js'
 import {RigArt} from './rig-art.js'
 import { isAICompanion, isChibiCompanion } from '../../actions.js'
 import { countGesture, useCompanionTime } from './stats.js'
@@ -316,7 +317,7 @@ export function PetLayer() {
   // Hover detection: one global passive listener, one rAF per burst, tested
   // against the pet's own rectangle. Page content is never inspected.
   React.useEffect(function () {
-    if (inactive || superseded()) {
+    if (inactive || snapshot.hide || superseded()) {
       hoverRef.current = false
       setHovered(false)
       return
@@ -389,7 +390,7 @@ export function PetLayer() {
         frameRef.current = 0
       }
     }
-  }, [inactive, attentive])
+  }, [inactive, attentive, snapshot.hide])
 
   var dragging = dragRef.current !== null
   // While mouse-through is on and nothing reveals it, the pet fades out
@@ -564,13 +565,13 @@ export function PetLayer() {
   var level = snapshot.level || 'calm'
   const flight = physics && flightRef.current ? flightVisual(flightRef.current,skin,landingDepth,size) : null
   const carrying = dragging && dragRef.current.moved
-  const state = usePetPose(snapshot, carrying || !!flight, petRef,inactive)
+  const state = usePetPose(snapshot, carrying || !!flight, petRef,inactive || hidden)
   const pose = flight ? flight.pose : state.pose
   const pastime = state.pastime
   useCompanionTime(skin,!!snapshot.settings.companionStats && !!position && !hidden && !inactive && !superseded())
   const chibi = isChibiCompanion(meta)
   const companion = isAICompanion(meta)
-  const {frame,bundle,pending} = useSequence(meta,pose,snapshot,animated && !inactive && !prefersReducedMotion(),pastime)
+  const {frame,bundle,pending} = useSequence(meta,pose,snapshot,animated && !inactive && !hidden && !prefersReducedMotion(),pastime)
   // User remaps change body mechanics, while the event still selects speech and effects.
   const visualPose = companion && frame ? frame : pose
   // Hold the collision plane steady throughout a throw, including the rebound.
@@ -585,12 +586,28 @@ export function PetLayer() {
   // over the editor, and the outer element keeps pointer capture during drags.
   const boundedHit = companion && !dragging && !flight && interactive
   const hitBottom = perched && position ? Math.max(overhang,position.y+size-anchor.top) : size/32
+  const lastInput=React.useRef(0)
+  React.useEffect(()=>{
+    const reset=()=>{lastInput.current=performance.now()}
+    reset()
+    if(inactive || hidden || !animated || skin!=='deepseek' || snapshot.settings.rigQuality==='high')return
+    const events=['pointermove','pointerdown','keydown','wheel','focus']
+    for(const type of events)window.addEventListener(type,reset,{passive:true})
+    return ()=>{for(const type of events)window.removeEventListener(type,reset)}
+  },[inactive,hidden,animated,pose,skin,art?.id,snapshot.settings.rigQuality])
+  React.useEffect(()=>{
+    if(!animated || inactive || hidden || dragging || flight || art?.rig ||
+      art?.id!=='deepseek' || !art.builtin || !['idle-calm','working-calm'].includes(visualPose) ||
+      prefersReducedMotion())return
+    const box=petRef.current?.querySelector?.('.dsh-desk-pet__sprite-box')
+    return sampleOriginal(box,visualPose,snapshot.settings.rigQuality,()=>performance.now()-lastInput.current>=30000)
+  },[animated,inactive,hidden,dragging,!!flight,art,visualPose,frame,snapshot.settings.rigQuality,snapshot.settings.motionStyle])
   const previousPose = React.useRef(null)
   React.useEffect(() => {
     const old = previousPose.current
     previousPose.current = visualPose
     const node = petRef.current?.firstElementChild
-    if (!animated || inactive) {
+    if (!animated || inactive || hidden) {
       for (const animation of node?.getAnimations?.() || []) animation.cancel()
       return
     }
@@ -613,19 +630,19 @@ export function PetLayer() {
       { scale: '1', transformOrigin: '50% 94%' },
     ], { duration: 235, easing: 'ease-out' })
     return () => animation?.cancel()
-  }, [visualPose, dragging, animated,inactive,skin])
+  }, [visualPose, dragging, animated,inactive,hidden,skin])
   // Retain decoded interaction frames only for the active skin. A click
   // doesn't need the flight frames, and a throw doesn't need a new pat.
   const warm = React.useRef(null)
   React.useEffect(() => {
-    if (art?.rig || !companion || inactive || !meta.poses || !window.Image) return
+    if (art?.rig || !companion || inactive || hidden || !meta.poses || !window.Image) return
     const cache = new Map()
     warm.current = cache
     return () => {
       cache.clear()
       warm.current = null
     }
-  }, [meta, art, inactive, companion, snapshot.settings.poseOverrides, snapshot.settings.defaultActions])
+  }, [meta, art, inactive, hidden, companion, snapshot.settings.poseOverrides, snapshot.settings.defaultActions])
   React.useEffect(() => {
     const cache = warm.current
     if (!cache || flight || (carrying && !physics)) return
@@ -646,7 +663,7 @@ export function PetLayer() {
         img.decode?.().catch(() => cache.delete(src))
       }
     }
-  }, [dragging, carrying, physics, !!flight, snapshot.running, meta, inactive, snapshot.settings.poseOverrides, snapshot.settings.defaultActions])
+  }, [dragging, carrying, physics, !!flight, snapshot.running, meta, inactive, hidden, snapshot.settings.poseOverrides, snapshot.settings.defaultActions])
 
   if (position) {
     var petCenterX = position.x + size / 2
@@ -715,7 +732,7 @@ export function PetLayer() {
           opacity: hidden ? 0 : 1,
         },
         'data-pet-physics':physics?'true':'false',
-        'data-pet-paused':inactive?'true':'false',
+        'data-pet-paused':inactive || hidden?'true':'false',
         onContextMenu:event=>{
           if(!snapshot.settings.quickMenu || !interactive)return
           event.preventDefault()
@@ -753,10 +770,10 @@ export function PetLayer() {
                   transition: 'none',
                 },
               },
-              art?.rig ? h(RigArt,{key:art.id+':'+art.revision+':'+snapshot.settings.recordedOnly,recordedOnly:snapshot.settings.recordedOnly,meta:art,pose:frame||pose,event:pose,size,level,
-                quality:snapshot.settings.rigQuality,main:true,gaze,attentive,autonomous:behavior(snapshot.settings,'autonomous'),
+              art?.rig ? h(RigArt,{key:art.id+':'+art.revision+':'+snapshot.settings.recordedOnly+':'+snapshot.rigRetry,recordedOnly:snapshot.settings.recordedOnly,meta:art,pose:frame||pose,event:pose,size,level,
+                quality:snapshot.settings.rigQuality,main:true,lastInput,gaze,attentive,autonomous:behavior(snapshot.settings,'autonomous'),
                 decorations:snapshot.settings.decorations,effect:snapshot.settings.effectOverrides[skin]?.[pose] ?? bundle?.effect,
-                reaction:snapshot.reaction,animated:animated && !inactive && !hidden}) :
+                reaction:snapshot.reaction,animated:animated && !snapshot.hide,suspended:inactive || hidden}) :
               h(WhaleArt, { reactionEffect:bundle?.effect,event:pose, pose: frame || pose, literal:!!frame, level: level, size: size, skin: art?.id || skin })
             )
           : h(PetArt, { level: level, size: size, pose: frame || pose })

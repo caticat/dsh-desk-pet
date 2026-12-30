@@ -294,6 +294,7 @@ function normalizeSkinManifest(manifest, source, baseId) {
     renderer: isRig(manifest) ? manifest.renderer : manifest.renderer === 'slime' ? 'slime' : 'layers',
     ...(isRig(manifest)?{model:manifest.model}:{}),
     ...(source==='bundled' && id==='deepseek-live2d' ? {
+      sheets: recordedVariants(manifest),
       recorded: !['live2d.mjs','live2dcubismcore.min.js'].every(f=>fs.existsSync(path.join(PLUGIN_ROOT,'runtime',f)))
     } : {}),
     motion: normalizeMotion(manifest.motion),
@@ -590,15 +591,30 @@ function compatible(m) {
   return m.minPluginVersion === undefined || (typeof m.minPluginVersion==='string' &&
     !!semver.valid(m.minPluginVersion) && semver.lte(m.minPluginVersion,pluginVersion))
 }
+// Optional playback assets are restricted to the bundled clip list.
+const sheetDir=path.join(PLUGIN_ROOT,'assets','recorded')
+function recordedVariants(manifest){
+  const sheets={intro:[],hd:[]}
+  let files
+  try{files=new Set(fs.readdirSync(sheetDir))}catch{return sheets}
+  for(const key of Object.values(manifest.model.clips)){
+    for(const kind of Object.keys(sheets)){
+      const file=recordedSheet(key).replace('.webp','.'+kind+'.webp')
+      if(files.has(file))sheets[kind].push(key)
+    }
+  }
+  return sheets
+}
+
 // Reuse only the two shipped model plans. User files always go through fresh validation.
 const modelSources=new Map()
 function bundledModel(id){
   if(!['deepseek-3d','deepseek-live2d'].includes(id))throw Error('Not a bundled model')
-  if(!modelSources.has(id))modelSources.set(id,diskSource(path.join(BUNDLED_SKINS_DIR,id),id)
+  if(!modelSources.has(id))modelSources.set(id,diskSource(path.join(BUNDLED_SKINS_DIR,id),id,true)
     .catch(error=>{modelSources.delete(id);throw error}))
   return modelSources.get(id)
 }
-async function diskSource(dir,id) {
+async function diskSource(dir,id,bundled=false) {
   if (!(await fsp.lstat(dir)).isDirectory()) throw Error('Invalid skin directory')
   const root = await fsp.realpath(dir)
   async function read(file) {
@@ -606,7 +622,9 @@ async function diskSource(dir,id) {
     const rel = path.relative(root,full)
     if (rel.startsWith('..') || path.isAbsolute(rel)) throw Error('Invalid skin path')
     const stat = await fsp.stat(full)
-    if (!stat.isFile() || stat.size > MAX_ASSET_BYTES) throw Error('Invalid image size')
+    // Only the shipped GLB exceeds the image limit. Imports keep the 4 MiB cap.
+    const limit=bundled && id==='deepseek-3d' && file==='whale.glb' ? 8*1024*1024 : MAX_ASSET_BYTES
+    if (!stat.isFile() || stat.size > limit) throw Error('Invalid asset size')
     return fsp.readFile(full)
   }
   const manifest = JSON.parse(await read('manifest.json'))
@@ -925,9 +943,10 @@ export async function handleDeskPetRequest(req, res, ctx) {
   if(method==='GET' && rest.startsWith('recorded/')){
     const name=rest.slice('recorded/'.length)
     const live=(await bundledSkins()).find(s=>s.id==='deepseek-live2d')
-    if(!live?.model || !Object.values(live.model.clips).some(clip=>recordedSheet(clip)===name))
+    const original=name.replace(/\.(intro|hd)\.webp$/,'.webp')
+    if(!live?.model || !Object.values(live.model.clips).some(clip=>recordedSheet(clip)===original))
       return sendJson(res,404,{error:'Unknown animation'})
-    const file=path.join(BUNDLED_SKINS_DIR,'deepseek-live2d',name)
+    const file=path.join(original===name?path.join(BUNDLED_SKINS_DIR,'deepseek-live2d'):sheetDir,name)
     if(!fs.existsSync(file))return sendJson(res,404,{error:'Missing animation'})
     res.writeHead(200,{'Content-Type':'image/webp','Cache-Control':'private, max-age=3600'})
     return fs.createReadStream(file).on('error',()=>res.destroy?.()).pipe(res)

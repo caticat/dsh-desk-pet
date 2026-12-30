@@ -197,7 +197,7 @@ assert.equal(report.broken.length,1)
 {
   const {readSettings}=await import('../src/client/state.js')
   const {appearance,profileList,variants}=await import('../src/client/skins.js')
-  const {basePose,clipFor,frameRate,resolution,reactionFrames}=await import('../src/client/rig-motion.js')
+  const {basePose,clipFor,frameRate,recordedSize,resolution,reactionFrames}=await import('../src/client/rig-motion.js')
   const {poseKeys,recordedSheet}=await import('../actions.js')
   assert.equal(recordedSheet('Pat:0'),'Pat.webp')
   assert.equal(recordedSheet('Pat:1'),'Pat.1.webp')
@@ -233,13 +233,29 @@ assert.equal(report.broken.length,1)
   assert.equal(frameRate('high','reading',false,false),60)
   assert.equal(frameRate('eco','sleeping',false,false),5)
   assert.equal(frameRate('balanced','idle-calm',false,false),15)
+  assert.equal(frameRate('balanced','idle-calm',false,false,12000),10)
+  assert.equal(frameRate('balanced','working-calm',false,false,12000),20)
+  assert.equal(frameRate('balanced','working-calm',true,false,12000),30)
+  assert.equal(frameRate('balanced','working-calm',false,true,20000),30)
+  assert.equal(frameRate('high','idle-calm',false,false,20000),30)
+  assert.equal(frameRate('balanced','waiting',false,false,20000),30)
+  assert.equal(frameRate('balanced','idle-calm',false,false,30000,true),6)
+  assert.equal(frameRate('balanced','working-calm',true,false,30000,true),10)
+  assert.equal(frameRate('balanced','working-calm',false,true,30000,true),30)
+  assert.equal(frameRate('high','working-calm',false,false,30000,true),60)
+  assert.equal(frameRate('balanced','waiting',false,false,30000,true),30)
+  assert.equal(recordedSize(128,1,'balanced',false),128)
+  assert.equal(recordedSize(128,1.25,'balanced',false),160)
+  assert.equal(recordedSize(128,2,'balanced',false),192)
+  assert.equal(recordedSize(128,1,'high',false),192)
+  assert.equal(recordedSize(256,1,'high',true),256)
   assert.equal(resolution(128,'balanced',1),256)
   assert.equal(resolution(256,'high',3),512)
   assert.notDeepEqual(reactionFrames('petted','tail'),reactionFrames('petted','cheek'))
   console.log('Unified profile, appearance selection, 19 reactions and model quality passed')
 }
 {
-  const {acquireSheet}=await import('../src/client/recorded.js')
+  const {acquireSheet,recordedPlayer}=await import('../src/client/recorded.js')
   let decodes=0,closed=0
   const before=globalThis.Image
   globalThis.Image=class {
@@ -263,6 +279,89 @@ assert.equal(report.broken.length,1)
   stale.release()
   await stale.ready
   assert.equal(stale.bitmap,null)
+  const oldDocument=globalThis.document
+  let wakeups=0,frameX
+  const ctx={clearRect(){},drawImage(...args){if(args.length===9)frameX=args[1]}}
+  const canvas={getContext:()=>ctx}
+  globalThis.document={createElement:()=>canvas}
+  const play=recordedPlayer(canvas,'https://example.invalid/','1',assert.fail,()=>wakeups++)
+  const options={quality:'balanced',main:true}
+  const frame=(key,dt=0)=>play.frame(key,dt,options)
+  const settle=()=>new Promise(resolve=>setImmediate(resolve))
+  const start=decodes
+  assert.equal(frame('Pat:0'),null)
+  await settle()
+  assert.equal(wakeups,1)
+  frame('Pat:0')
+  frame('Pat:0',.2)
+  assert.equal(frameX,6*192)
+  play.frame('Pat:0',0,{...options,restart:true})
+  assert.equal(frameX,0)
+  frame('Read:0')
+  frame('Type:0')
+  frame('Pat:0')
+  await settle()
+  assert.equal(decodes-start,3,'cancelled requests preserve last visible sheet')
+  assert.equal(wakeups,1,'stale requests do not schedule frames')
+  frame('Read:0')
+  await settle()
+  frame('Read:0')
+  const prior=closed
+  play.frame('Read:0',0,{...options,quality:'eco'})
+  assert.equal(closed,prior+1)
+  frame('Pat:0')
+  play.dispose()
+  await settle()
+  assert.equal(wakeups,2)
+  const urls=[]
+  let complete
+  globalThis.Image=class {
+    async decode(){
+      urls.push(this.src)
+      if(this.src.includes('Think.hd'))throw Error('optional HD missing')
+      const hd=this.src.includes('.hd.')
+      this.width=this.naturalWidth=hd?3840:2880
+      this.naturalHeight=this.src.includes('intro')?192:hd?3072:2304
+      if(this.src.includes('Read.hd'))await new Promise(resolve=>{complete=resolve})
+    }
+    removeAttribute(){}
+  }
+  window.createImageBitmap=async image=>({width:image.width,close(){}})
+  let tile,y
+  ctx.drawImage=(...args)=>{if(args.length===9){tile=args[3];y=args[2]}}
+  const hd=recordedPlayer(canvas,'https://example.invalid/','2',assert.fail,()=>{},
+    {intro:['Read:0'],hd:['Read:0','Think:0']},256)
+  const sample=(key,dt=0)=>hd.frame(key,dt,{quality:'high',main:true})
+  sample('Read:0')
+  await settle()
+  sample('Read:0')
+  assert.equal(tile,192)
+  sample('Read:0',.25)
+  assert.equal(sample('Read:0',.25),null,'wait at seam instead of looping the intro')
+  complete()
+  await settle()
+  sample('Read:0')
+  assert.equal(tile,256)
+  assert.equal(y,256,'resume at frame 15 on the full sheet')
+  sample('Think:0')
+  await settle()
+  sample('Think:0')
+  assert.equal(tile,192)
+  assert.equal(hd.degraded,false)
+  assert.deepEqual(urls.map(u=>new URL(u).pathname.split('/').pop()),
+    ['Read.intro.webp','Read.hd.webp','Think.hd.webp','Think.webp'])
+  hd.dispose()
+  let resize
+  window.createImageBitmap=async(image,options)=>{resize=options;return {width:options?.resizeWidth||image.width,close(){}}}
+  const full=acquireSheet('Idle',192),small=acquireSheet('Idle',192,0,128)
+  await Promise.all([full.ready,small.ready])
+  assert.equal(full.bitmap.width,2880)
+  assert.equal(small.bitmap.width,1920)
+  assert.equal(resize.resizeHeight,1536)
+  full.release()
+  small.release()
+  if(oldDocument===undefined)delete globalThis.document
+  else globalThis.document=oldDocument
   globalThis.Image=before
   delete window.createImageBitmap
   console.log('Preview and overlay share one decode, release last owner and discard stale work')

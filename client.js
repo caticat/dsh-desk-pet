@@ -916,7 +916,7 @@ var deskPet = (() => {
     if (id !== entry.id) return null;
     return {
       id,
-      rig: ["glb", "live2d"].includes(entry.renderer) && entry.model ? { ...entry.model, type: entry.renderer, recorded: entry.recorded === true } : null,
+      rig: ["glb", "live2d"].includes(entry.renderer) && entry.model ? { ...entry.model, type: entry.renderer, sheets: entry.sheets, recorded: entry.recorded === true } : null,
       kind: entry.renderer === "slime" || entry.kind === "slime" ? "slime" : "layers",
       // Older Hosts returned builtin=false for bundled skins. Only user copies are removable.
       fromStore: !!entry.fromStore,
@@ -2482,14 +2482,25 @@ var deskPet = (() => {
     }
     var stopped = false;
     var cursor = null;
+    var delay = 1500;
+    var leader = false;
+    var channel, election, relinquish;
     var fallback = false;
     var handledLocally = /* @__PURE__ */ new Map();
     function connection2(offline) {
       fallback = offline;
+      const next = offline ? Math.min(3e4, delay * 2) : 1500;
+      if (delay !== next) {
+        delay = next;
+        if (timerId !== null) {
+          window.clearInterval(timerId);
+          timerId = window.setInterval(poll, delay);
+        }
+      }
       store.put({ notifyOffline: offline });
     }
     notifyFromSession = function(id) {
-      if (stopped || !enabled || !fallback) return;
+      if (stopped || !enabled || !leader || !fallback) return;
       var event;
       try {
         event = completedTurn(id);
@@ -2508,11 +2519,9 @@ var deskPet = (() => {
       var next = store.get().settings.notifyOnComplete;
       if (next === enabled) return;
       enabled = next;
-      generation++;
       connection2(false);
       cursor = null;
       handledLocally.clear();
-      inFlight = false;
       syncTimer();
     });
     function handleEvent(ev) {
@@ -2537,7 +2546,7 @@ var deskPet = (() => {
       });
     }
     function poll() {
-      if (stopped || inFlight) return;
+      if (stopped || !leader || inFlight) return;
       var settings = store.get().settings;
       if (!settings || settings.notifyOnComplete === false) return;
       inFlight = true;
@@ -2554,6 +2563,7 @@ var deskPet = (() => {
         connection2(false);
         var firstSync = cursor === null;
         cursor = data.seq;
+        channel?.postMessage({ cursor });
         if (firstSync) return;
         for (var i = 0; i < data.events.length; i++) {
           var ev = data.events[i];
@@ -2571,20 +2581,74 @@ var deskPet = (() => {
       });
     }
     var timerId = null;
-    function syncTimer() {
-      if (timerId !== null) window.clearInterval?.(timerId);
-      timerId = null;
-      if (!enabled || stopped) return;
-      timerId = window.setInterval(poll, 1500);
+    function start() {
+      leader = true;
+      timerId = window.setInterval(poll, delay);
       poll();
     }
+    function leave() {
+      leader = false;
+      generation++;
+      inFlight = false;
+      if (timerId !== null) window.clearInterval?.(timerId);
+      timerId = null;
+      election?.abort();
+      relinquish?.();
+      election = relinquish = null;
+      channel?.close();
+      channel = null;
+    }
+    function syncTimer() {
+      leave();
+      if (!enabled || stopped) return;
+      if (!window.navigator?.locks?.request || !window.BroadcastChannel) return start();
+      const name = "desk-pet:notify:" + routeBase();
+      const controller = election = new AbortController();
+      try {
+        channel = new window.BroadcastChannel(name);
+        channel.onmessage = ({ data }) => {
+          if (controller.signal.aborted) return;
+          if (!leader && Number.isSafeInteger(data?.cursor)) cursor = data.cursor;
+          if (leader && data?.hello && cursor !== null) channel.postMessage({ cursor });
+          if (leader && data?.focus && !isPageFocusedAndVisible() && !inFlight) syncTimer();
+        };
+        channel.postMessage({ hello: true, focus: isPageFocusedAndVisible() });
+        window.navigator.locks.request(name, { signal: controller.signal }, () => {
+          if (controller.signal.aborted) return;
+          return new Promise((resolve) => {
+            relinquish = resolve;
+            start();
+          });
+        }).catch(() => {
+          if (!controller.signal.aborted) {
+            leave();
+            start();
+          }
+        });
+      } catch {
+        leave();
+        start();
+      }
+    }
+    function requestFocus() {
+      if (!leader) channel?.postMessage({ focus: true });
+    }
+    function restore(event) {
+      if (event.persisted) syncTimer();
+    }
+    window.addEventListener?.("focus", requestFocus);
+    window.addEventListener?.("pagehide", leave);
+    window.addEventListener?.("pageshow", restore);
     syncTimer();
     return function() {
       stopped = true;
       notifyFromSession = null;
       liveToasts.clear();
       unsubscribe();
-      if (typeof window.clearInterval === "function") window.clearInterval(timerId);
+      leave();
+      window.removeEventListener?.("focus", requestFocus);
+      window.removeEventListener?.("pagehide", leave);
+      window.removeEventListener?.("pageshow", restore);
     };
   }
 
@@ -3348,21 +3412,65 @@ var deskPet = (() => {
     publishNone();
   }
 
+  // src/client/original-clock.js
+  function sampleOriginal(box, pose, quality, quiet) {
+    if (!box?.getAnimations || quality === "high") return;
+    const loops = box.getAnimations({ subtree: true }).filter((a) => a.animationName?.startsWith("dsh-") && a.effect?.getTiming().iterations === Infinity);
+    if (!loops.length) return;
+    const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)");
+    if (reduced?.matches) return;
+    const offsets = loops.map((a) => a.currentTime || 0);
+    const targets = new Set(loops.map((a) => a.effect.target));
+    for (const node of targets) node.setAttribute("data-sampled", "");
+    const start = performance.now();
+    let timer, deadline = start;
+    function tick() {
+      const now2 = performance.now();
+      const fps = pose === "idle-calm" ? quality === "eco" ? 8 : 12 : quality === "eco" ? 12 : 20;
+      const delay = 1e3 / (quiet() ? Math.min(8, fps) : fps);
+      if (!box.isConnected) return;
+      if (!document.hidden) {
+        for (let i = 0; i < loops.length; i++) loops[i].currentTime = offsets[i] + now2 - start;
+      }
+      deadline = Math.max(deadline + delay, now2 + delay / 2);
+      timer = setTimeout(tick, deadline - now2);
+    }
+    reduced?.addEventListener?.("change", stop);
+    tick();
+    return stop;
+    function stop() {
+      reduced?.removeEventListener?.("change", stop);
+      clearTimeout(timer);
+      for (const node of targets) node.removeAttribute("data-sampled");
+    }
+  }
+
   // src/client/recorded.js
   var sheets = /* @__PURE__ */ new Map();
-  function acquireSheet(url) {
-    let entry = sheets.get(url);
+  function acquireSheet(url, size = 192, expected = 0, output = size) {
+    const cacheKey = output + "|" + url;
+    let entry = sheets.get(cacheKey);
     if (!entry) {
       const image = new Image();
       entry = { image, refs: 0, bitmap: null };
-      sheets.set(url, entry);
+      sheets.set(cacheKey, entry);
       image.src = url;
       entry.ready = (async () => {
         await image.decode();
         if (!entry.refs) return;
-        if (image.naturalWidth !== 2880 || image.naturalHeight % 192 || image.naturalHeight < 192 || image.naturalHeight > 2304) throw Error("Invalid animation sheet");
-        entry.frames = image.naturalHeight / 192 * 15;
-        const bitmap = window.createImageBitmap ? await window.createImageBitmap(image) : image;
+        if (image.naturalWidth !== 15 * size || image.naturalHeight % size || image.naturalHeight < size || image.naturalHeight > 12 * size || expected && image.naturalHeight !== expected * size / 15) throw Error("Invalid animation sheet");
+        entry.frames = image.naturalHeight / size * 15;
+        let bitmap = image;
+        if (window.createImageBitmap && expected !== 15) {
+          try {
+            bitmap = output < size ? await window.createImageBitmap(image, {
+              resizeWidth: output * 15,
+              resizeHeight: output * entry.frames / 15,
+              resizeQuality: "medium"
+            }) : await window.createImageBitmap(image);
+          } catch {
+          }
+        }
         entry.image = null;
         if (!entry.refs) {
           bitmap.close?.();
@@ -3385,27 +3493,31 @@ var deskPet = (() => {
         if (released) return;
         released = true;
         if (--entry.refs) return;
-        sheets.delete(url);
+        sheets.delete(cacheKey);
         entry.image?.removeAttribute("src");
         entry.bitmap?.close?.();
         entry.bitmap = null;
       }
     };
   }
-  function recordedPlayer(canvas, root, revision, failed) {
-    canvas.width = canvas.height = 192;
+  function recordedPlayer(canvas, root, revision, failed, wake, variants2 = {}, size = 192) {
+    canvas.width = canvas.height = size;
     const ctx = canvas.getContext("2d");
     const previousFrame = document.createElement("canvas");
-    previousFrame.width = previousFrame.height = 192;
+    previousFrame.width = previousFrame.height = size;
     const copy = previousFrame.getContext("2d");
     let clip, lease, timeout, previous, elapsed = 0, lastIndex = -1, fade = 0, transition = 0.12, fading = false;
-    let spare, expiry, prefetch;
-    function acquire(key3) {
+    let spare, expiry, prefetch, lastQuality, lastMain;
+    const failures = /* @__PURE__ */ new Map();
+    let intro, requested, disposed = false;
+    function acquire(key3, kind = "") {
       const name = recordedSheet(key3);
       if (!name) throw Error("Unknown animation");
-      const url = new URL("recorded/" + name, root);
+      const file = kind ? name.replace(".webp", "." + kind + ".webp") : name;
+      const url = new URL("recorded/" + file, root);
       url.searchParams.set("v", revision);
-      return acquireSheet(url.href);
+      const source = kind === "hd" ? 256 : 192;
+      return acquireSheet(url.href, source, kind === "intro" ? 15 : 0, kind === "intro" ? source : Math.min(size, source));
     }
     function evict() {
       clearTimeout(expiry);
@@ -3418,56 +3530,142 @@ var deskPet = (() => {
       spare = { key: key3, lease: entry };
       expiry = setTimeout(evict, 4e3);
     }
-    function select(key3, quality, main) {
-      const hit = spare?.key === key3 ? spare.lease : null;
-      if (hit) spare = null;
-      evict();
-      clearTimeout(timeout);
-      if (main && quality !== "eco" && lease?.bitmap) keep(clip, lease);
-      else lease?.release();
-      clip = key3;
-      const active = lease = hit || acquire(key3);
-      timeout = setTimeout(failed, 15e3);
+    function load(key3, kind) {
+      const active = lease = acquire(key3, kind);
+      function reject() {
+        if (disposed || lease !== active) return;
+        clearTimeout(timeout);
+        active.release();
+        lease = null;
+        if (kind === "hd") return load(key3, "");
+        failures.set(key3, Date.now() + 3e4);
+        intro?.release();
+        intro = null;
+        clip = null;
+        if (key3 === "Idle:0") failed({ type: "sheet" });
+        else wake();
+      }
+      timeout = setTimeout(reject, 5e3);
       active.ready.then(() => {
         if (lease !== active) return;
         clearTimeout(timeout);
-        const next = key3 === "Read:0" ? "Type:0" : key3 === "Type:0" ? "Read:0" : null;
-        if (main && quality === "high" && next && spare?.key !== next) {
-          prefetch = setTimeout(() => {
-            evict();
-            const predicted = acquire(next);
-            keep(next, predicted);
-            predicted.ready.catch(() => {
-              if (spare?.lease === predicted) evict();
-            });
-          }, 650);
+        const started = !!intro?.bitmap && !first && previous === key3;
+        intro?.release();
+        intro = null;
+        if (!started || stalled) wake();
+      }, reject);
+    }
+    let stalled = false, first = false;
+    function select(key3, quality, main) {
+      intro?.release();
+      intro = null;
+      stalled = false;
+      first = true;
+      clearTimeout(prefetch);
+      prefetch = null;
+      const hit = spare?.key === key3 ? spare.lease : null;
+      if (hit) spare = null;
+      clearTimeout(timeout);
+      if (lease?.bitmap || hit || !main || quality === "eco") evict();
+      if (main && quality !== "eco" && lease?.bitmap) keep(clip, lease);
+      else lease?.release();
+      clip = key3;
+      lease = null;
+      if (hit) {
+        lease = hit;
+        if (!hit.bitmap) {
+          const retry = () => {
+            if (lease !== hit) return;
+            clearTimeout(timeout);
+            hit.release();
+            load(key3, "");
+          };
+          timeout = setTimeout(retry, 5e3);
+          hit.ready.then(() => {
+            if (lease !== hit) return;
+            clearTimeout(timeout);
+            wake();
+          }, retry);
         }
-      }, () => {
-        if (lease === active) failed();
-      });
+        return;
+      }
+      const kind = size === 256 && variants2.hd?.includes(key3) ? "hd" : "";
+      if (!variants2.intro?.includes(key3)) return load(key3, kind);
+      const row = intro = acquire(key3, "intro");
+      const begin = () => {
+        if (intro !== row || lease || disposed) return;
+        clearTimeout(timeout);
+        if (row.bitmap) wake();
+        else {
+          row.release();
+          intro = null;
+        }
+        load(key3, kind);
+      };
+      timeout = setTimeout(begin, 250);
+      row.ready.then(begin, begin);
+    }
+    function predict(key3, quality, main) {
+      const next = key3 === "Read:0" ? "Type:0" : key3 === "Type:0" ? "Read:0" : null;
+      if (size === 192 && !prefetch && !(failures.get(next) > Date.now()) && main && quality === "high" && next && spare?.key !== next) {
+        prefetch = setTimeout(() => {
+          evict();
+          const predicted = acquire(next);
+          keep(next, predicted);
+          predicted.ready.catch(() => {
+            if (spare?.lease === predicted) evict();
+          });
+        }, 650);
+      }
     }
     return {
-      frame(key3, dt, { quality, main }) {
+      get degraded() {
+        return requested !== clip;
+      },
+      get currentClip() {
+        return clip;
+      },
+      pause: evict,
+      frame(key3, dt, { quality, main, restart }) {
+        requested = key3;
+        if (failures.get(key3) > Date.now()) key3 = "Idle:0";
+        const policyChanged = quality !== lastQuality || main !== lastMain;
+        if (policyChanged) {
+          clearTimeout(prefetch);
+          prefetch = null;
+          if (!main || quality === "eco") evict();
+        }
         if (clip !== key3) select(key3, quality, main);
-        if (quality === "eco" && (spare || prefetch)) evict();
-        const sheet = lease.bitmap;
+        const sheet = lease?.bitmap || intro?.bitmap;
         if (!sheet) return null;
-        const changed = previous !== key3;
+        const changed = first || previous !== key3 || restart;
+        first = false;
+        if (policyChanged || changed) predict(key3, quality, main);
+        lastQuality = quality;
+        lastMain = main;
         if (previous && changed) {
-          copy.clearRect(0, 0, 192, 192);
+          copy.clearRect(0, 0, size, size);
           copy.drawImage(canvas, 0, 0);
-          transition = Math.min(0.12, lease.frames / 300);
-          fade = Math.max(0, transition - Math.min(dt, 1 / 30));
+          const urgent = ["Grab:0", "Wait:0", "Oops:0", "Land:0", "Fall:0", "Rise:0"].includes(key3);
+          transition = Math.min(urgent ? 0.05 : 0.12, (lease?.frames || 180) / 300);
+          fade = Math.max(0, transition - Math.min(dt || 1 / 60, 1 / 30));
         } else fade = Math.max(0, fade - dt);
-        elapsed = changed ? 0 : (elapsed + dt * 30) % lease.frames;
+        elapsed = changed ? 0 : elapsed + dt * 30;
+        if (!lease?.bitmap && elapsed >= 15) {
+          elapsed = 15;
+          stalled = true;
+          return null;
+        }
+        if (lease?.bitmap) elapsed %= lease.frames;
         const index = Math.floor(elapsed);
         if (!changed && index === lastIndex && !fade && !fading) return;
         previous = key3;
         lastIndex = index;
         fading = fade > 0;
-        ctx.clearRect(0, 0, 192, 192);
+        ctx.clearRect(0, 0, size, size);
         ctx.globalAlpha = 1 - fade / transition;
-        ctx.drawImage(sheet, index % 15 * 192, Math.floor(index / 15) * 192, 192, 192, 0, 0, 192, 192);
+        const tile = (sheet.width || 2880) / 15;
+        ctx.drawImage(sheet, index % 15 * tile, Math.floor(index / 15) * tile, tile, tile, 0, 0, size, size);
         if (fade) {
           ctx.globalCompositeOperation = "lighter";
           ctx.globalAlpha = fade / transition;
@@ -3478,6 +3676,9 @@ var deskPet = (() => {
         return fade > 0;
       },
       dispose() {
+        disposed = true;
+        intro?.release();
+        intro = null;
         evict();
         clearTimeout(timeout);
         lease?.release();
@@ -3512,9 +3713,22 @@ var deskPet = (() => {
     return clips[pose] || clips[basePose[pose]] || clips["idle-calm"];
   }
   var rates = { eco: [10, 24, 5], balanced: [15, 30, 10], high: [30, 60, 15] };
-  function frameRate(quality, pose, recorded, blending) {
+  function frameRate(quality, pose, recorded, blending, steadyMs = 0, quiet = false) {
     const index = blending ? 1 : pose === "sleeping" ? 2 : pose.startsWith("idle-") ? 0 : 1;
+    if (quiet && quality !== "high" && !blending && steadyMs >= 12e3) {
+      if (pose === "idle-calm") return 6;
+      if (["working-calm", "reading", "thinking"].includes(pose)) return 10;
+    }
+    if (quality === "balanced" && !blending && steadyMs >= 12e3) {
+      if (pose === "idle-calm") return 10;
+      if (!recorded && ["working-calm", "reading", "thinking"].includes(pose)) return 20;
+    }
     return Math.min(recorded ? 30 : 60, (rates[quality] || rates.balanced)[index]);
+  }
+  function recordedSize(size, dpr, quality, hd) {
+    if (hd) return 256;
+    if (quality === "high") return 192;
+    return Math.min(192, Math.max(128, Math.ceil(size * dpr / 32) * 32));
   }
   function resolution(size, quality, dpr) {
     const scale = quality === "high" ? 4 : quality === "eco" ? 1 : 2;
@@ -4069,18 +4283,51 @@ var deskPet = (() => {
   }
 
   // src/client/rig-art.js
+  var bundledBytes = /* @__PURE__ */ new Map();
+  function modelBytes(url, signal, shared) {
+    async function read2(signal2) {
+      const response = await fetch(url, { signal: signal2, redirect: "error", mode: "same-origin" });
+      if (!response.ok) throw Error("Model unavailable");
+      return response.arrayBuffer();
+    }
+    if (!shared) return read2(signal);
+    const key3 = url.href;
+    let item = bundledBytes.get(key3);
+    if (!item) {
+      const controller = new AbortController();
+      item = { controller, refs: 0 };
+      bundledBytes.set(key3, item);
+      item.ready = read2(controller.signal).catch((error) => {
+        if (bundledBytes.get(key3) === item) bundledBytes.delete(key3);
+        throw error;
+      });
+    }
+    clearTimeout(item.timer);
+    item.refs++;
+    signal.addEventListener("abort", () => {
+      if (--item.refs) return;
+      item.timer = setTimeout(() => {
+        if (bundledBytes.get(key3) !== item) return;
+        bundledBytes.delete(key3);
+        item.controller.abort();
+      }, 500);
+    }, { once: true });
+    return item.ready;
+  }
   function mountRig(canvas, meta, current, base = routeBase()) {
     const rig = meta.rig;
     const abort = new AbortController();
     const { signal } = abort;
     let player, raf, timer, last = 0, disposed = false, started = false;
-    let nextFrame = 0, lastClip, lastPose, shown = false, deadline;
+    let steadySince = 0, nextFrame = 0, lastClip, lastPose, lastPat, lastReplay, shown = false, deadline;
+    let tilt, offset, grace, expiry, problem;
     let gazeX = 0, gazeY = 0, nextGlance = 0, glanceUntil = 0, look = 0;
     let moodUntil = 0, mood = "";
-    function report(mode) {
-      if (canvas.dataset.mode === mode) return;
+    function report(mode, reason) {
+      if (canvas.dataset.mode === mode && problem === reason) return;
+      problem = reason;
       canvas.dataset.mode = mode;
-      current.current.status?.(mode);
+      current.current.status?.(mode, reason);
     }
     function show(live) {
       if (shown === live && canvas.style.opacity) return;
@@ -4097,6 +4344,7 @@ var deskPet = (() => {
       if (disposed) return;
       disposed = true;
       clearTimeout(deadline);
+      clearTimeout(grace);
       abort.abort();
       stopClock();
       document.removeEventListener("visibilitychange", schedule);
@@ -4104,28 +4352,50 @@ var deskPet = (() => {
       canvas.removeEventListener("webglcontextlost", failed);
       show(false);
       player?.dispose();
+      if (rig.recorded && !canvas.isConnected) canvas.width = canvas.height = 0;
+      if (!rig.recorded && player && !canvas.isConnected) {
+        const gl = canvas.getContext("webgl2") || canvas.getContext("webgl");
+        gl?.getExtension("WEBGL_lose_context")?.loseContext();
+      }
     }
     function failed(event) {
       if (disposed) return;
       event?.preventDefault?.();
-      current.current.failed?.(event?.type === "webglcontextlost" ? "context" : "fallback");
+      current.current.failed?.(event?.type === "webglcontextlost" ? "context" : event?.type === "sheet" ? "sheet" : "fallback");
       canvas.dataset.state = "poster";
       dispose();
+    }
+    function releaseSheet() {
+      if (rig.recorded && player) {
+        player.dispose();
+        player = null;
+        started = false;
+      }
     }
     function schedule() {
       stopClock();
       last = 0;
       nextFrame = 0;
-      if (disposed || document.hidden || reduced?.matches || !current.current.animated) {
+      steadySince = 0;
+      clearTimeout(grace);
+      if (disposed) return;
+      if (document.hidden || reduced?.matches || !current.current.animated) {
+        expiry = 0;
         show(false);
-        if (rig.recorded && player) {
-          player.dispose();
-          player = null;
-          started = false;
-        }
-        if (!disposed) report("static");
+        releaseSheet();
+        report("static");
         return;
       }
+      if (current.current.suspended) {
+        player?.pause?.();
+        if (rig.recorded && player) {
+          expiry || (expiry = performance.now() + 1500);
+          grace = setTimeout(releaseSheet, Math.max(0, expiry - performance.now()));
+        }
+        return;
+      }
+      expiry = 0;
+      if (current.current.frozen && shown) return;
       if (!started) {
         started = true;
         report("loading");
@@ -4141,7 +4411,10 @@ var deskPet = (() => {
       if (disposed) return;
       const pose = current.current.pose;
       const clip = clipFor(rig.clips, pose);
-      const changed = clip !== lastClip || pose !== lastPose;
+      const pat = pose === "petted" ? current.current.reaction : null;
+      const replay = current.current.replay;
+      const restart = lastPose === pose && (!!pat && pat !== lastPat || replay !== lastReplay);
+      const changed = restart || clip !== lastClip || pose !== lastPose;
       if (changed || now2 >= nextFrame - 1) {
         try {
           const { quality, attentive, gaze, autonomous } = current.current;
@@ -4163,12 +4436,27 @@ var deskPet = (() => {
           const ease = 1 - Math.exp(-dt * 7);
           gazeX += ((target?.x ?? (glance ? look : 0)) - gazeX) * ease;
           gazeY += ((target?.y ?? (["reading", "working-calm", "executing"].includes(pose) ? 0.5 : residual)) - gazeY) * ease;
-          const blending = player.frame(clip, dt, { x: gazeX, y: gazeY, pose, quality, main: current.current.main, zone: current.current.reaction?.zone });
-          const fps = frameRate(quality, pose, rig.recorded, blending === true);
+          const blending = player.frame(clip, dt, { x: gazeX, y: gazeY, pose, quality, restart, main: current.current.main, zone: pat?.zone });
+          if (rig.recorded && blending === null) return;
+          lastPat = pat;
+          lastReplay = replay;
+          if (!steadySince || changed || blending || glance || target && (Math.abs(target.x - gazeX) > 0.03 || Math.abs(target.y - gazeY) > 0.03)) steadySince = now2;
+          const fps = frameRate(
+            quality,
+            pose,
+            rig.recorded,
+            blending === true,
+            current.current.main ? now2 - steadySince : 0,
+            !!current.current.lastInput && now2 - current.current.lastInput.current >= 3e4
+          );
           if (rig.recorded) {
-            if (blending !== null && canvas.dataset.clip !== clip) canvas.dataset.clip = clip;
-            const transform = "rotate(" + (gazeX * 2).toFixed(2) + "deg) translateY(" + (gazeY * 0.9).toFixed(2) + "%)";
-            if (canvas.style.transform !== transform) canvas.style.transform = transform;
+            if (canvas.dataset.clip !== player.currentClip) canvas.dataset.clip = player.currentClip;
+            const x = Math.round(gazeX * 200), y = Math.round(gazeY * 90);
+            if (tilt !== x || offset !== y) {
+              tilt = x;
+              offset = y;
+              canvas.style.transform = "rotate(" + x / 100 + "deg) translateY(" + y / 100 + "%)";
+            }
           }
           const interval = 1e3 / fps;
           nextFrame = (changed || now2 - nextFrame >= interval ? now2 : nextFrame) + interval;
@@ -4178,7 +4466,8 @@ var deskPet = (() => {
           if (blending !== null) {
             if (canvas.dataset.state !== "ready") canvas.dataset.state = "ready";
             show(true);
-            report(rig.recorded ? "recorded" : rig.type);
+            if (current.current.frozen) return;
+            report(rig.recorded ? "recorded" : rig.type, player.degraded ? "sheet" : void 0);
           }
         } catch {
           failed();
@@ -4196,10 +4485,10 @@ var deskPet = (() => {
       const root = new URL(base + "/", location.origin);
       if (root.origin !== location.origin) throw Error("Unexpected mount");
       if (meta.id === "deepseek-live2d" && rig.recorded) {
-        player = recordedPlayer(canvas, root, meta.revision, failed);
+        player = recordedPlayer(canvas, root, meta.revision, failed, schedule, rig.sheets, canvas.width);
         return;
       }
-      const runtime = await import(new URL("runtime/" + rig.type + ".mjs", root).href);
+      const module = import(new URL("runtime/" + rig.type + ".mjs", root).href);
       const files = /* @__PURE__ */ new Map();
       const queue = rig.files.slice();
       async function worker() {
@@ -4207,12 +4496,10 @@ var deskPet = (() => {
           const file = queue.shift();
           const url = new URL("model/" + meta.id + "/" + file, root);
           url.searchParams.set("v", meta.revision);
-          const response = await fetch(url, { signal, redirect: "error", mode: "same-origin" });
-          if (!response.ok) throw Error("Model unavailable");
-          files.set(file, await response.arrayBuffer());
+          files.set(file, await modelBytes(url, signal, meta.builtin && meta.id === "deepseek-live2d"));
         }
       }
-      await Promise.all(Array.from({ length: Math.min(4, queue.length) }, worker));
+      const [runtime] = await Promise.all([module, ...Array.from({ length: Math.min(4, queue.length) }, worker)]);
       if (disposed) return;
       player = await runtime.create(canvas, rig, files);
       if (disposed) {
@@ -4256,7 +4543,7 @@ var deskPet = (() => {
   function RigArt(props) {
     const { meta, pose, event = pose, size = 128, quality = "balanced", animated, main, reaction } = props;
     const ref = React.useRef(null), owner = React.useRef(null), current = React.useRef();
-    const shell = React.useRef(null);
+    const shell = React.useRef(null), gesture = React.useRef(null);
     const [fallback, setFallback] = React.useState(null);
     const [retry, setRetry] = React.useState(0);
     const [paused, setPaused] = React.useState(() => !!window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches);
@@ -4264,14 +4551,47 @@ var deskPet = (() => {
     const forced = local && meta.rig.type === "live2d" && props.recordedOnly && !meta.rig.recorded;
     const recorded = !!(forced || meta.rig.recorded || fallback?.mode === "recorded");
     const layers = fallback?.mode === "layers";
-    const pixels = recorded ? 192 : resolution(size, quality, window.devicePixelRatio || 1);
+    const dpr = window.devicePixelRatio || 1;
+    const hd = recorded && main && quality === "high" && size * dpr > 192 && meta.rig.sheets?.hd?.length;
+    const target = recorded ? recordedSize(size, dpr, quality, hd) : resolution(size, quality, dpr);
+    const [stable, setStable] = React.useState(target);
+    React.useEffect(() => {
+      if (recorded || stable === target) return;
+      const timer = setTimeout(() => setStable(target), 160);
+      return () => clearTimeout(timer);
+    }, [target, recorded, stable]);
+    const pixels = recorded ? target : stable;
     const active = animated && !paused;
-    const status2 = (mode) => {
-      if (main) store.put({ rigStatus: { id: meta.id, mode, reason: fallback?.reason || (meta.rig.recorded && mode === "recorded" ? "missing" : null) } });
+    const [dormant, setDormant] = React.useState(false);
+    const warm = main && local && meta.rig.type === "live2d" && !recorded && quality !== "eco";
+    React.useEffect(() => {
+      if (layers || fallback?.mode === "poster") return;
+      let timer;
+      const sync = () => {
+        clearTimeout(timer);
+        if (!document.hidden && !props.suspended) setDormant(false);
+        else timer = setTimeout(() => {
+          if (document.hidden || props.suspended) setDormant(true);
+        }, warm ? 6e4 : 15e3);
+      };
+      document.addEventListener("visibilitychange", sync);
+      sync();
+      return () => {
+        clearTimeout(timer);
+        document.removeEventListener("visibilitychange", sync);
+      };
+    }, [recorded, layers, fallback?.mode, warm, props.suspended]);
+    const retired = dormant || !recorded && !active;
+    const status2 = (mode, reason) => {
+      if (main) store.put({ rigStatus: { id: meta.id, mode, reason: reason || fallback?.reason || (meta.rig.recorded && mode === "recorded" ? "missing" : null) } });
     };
+    const isolated = fallback?.reason === "sheet" && fallback.pose !== pose;
+    React.useEffect(() => {
+      if (isolated) setFallback(null);
+    }, [isolated]);
     current.current = { ...props, status: status2, failed: (reason) => {
       const mode = !local ? "poster" : meta.rig.type === "live2d" && !recorded ? "recorded" : "layers";
-      setFallback({ mode, reason });
+      setFallback({ mode, reason, pose });
     } };
     React.useEffect(() => {
       const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)");
@@ -4281,16 +4601,20 @@ var deskPet = (() => {
       return () => reduced?.removeEventListener?.("change", update);
     }, []);
     React.useEffect(() => {
-      if (fallback?.reason !== "context" || retry || !active) return;
+      if (!["context", "sheet"].includes(fallback?.reason) || retry || !active || props.suspended) return;
       const timer = setTimeout(() => {
         setRetry(1);
         setFallback(null);
-      }, 2e3);
+      }, fallback.reason === "sheet" ? 3e4 : 2e3);
       return () => clearTimeout(timer);
-    }, [fallback, retry, active]);
+    }, [fallback, retry, active, props.suspended]);
     React.useEffect(() => {
       if (layers || fallback?.mode === "poster") {
         status2(active ? fallback.mode : "static");
+        return;
+      }
+      if (retired) {
+        status2("static");
         return;
       }
       const instance = mountRig(ref.current, { ...meta, rig: { ...meta.rig, recorded } }, current);
@@ -4299,8 +4623,8 @@ var deskPet = (() => {
         owner.current = null;
         instance.dispose();
       };
-    }, [meta.id, meta.revision, recorded, pixels, fallback, retry, layers && active]);
-    React.useEffect(() => owner.current?.schedule(), [animated, pose, quality]);
+    }, [meta.id, meta.revision, recorded, pixels, fallback, retry, retired, layers && active]);
+    React.useEffect(() => owner.current?.schedule(), [animated, props.suspended, pose, quality, props.frozen, props.replay, pose === "petted" ? reaction : null]);
     React.useEffect(() => {
       if (!active || !shell.current?.animate || fallback?.mode === "poster" || layers) return;
       const moves = reactionFrames(event, reaction?.zone, reaction?.repeat);
@@ -4310,15 +4634,25 @@ var deskPet = (() => {
         easing: "ease-in-out",
         iterations: event === "celebrating" || event === "idle-critical" || reaction?.repeat && event === "petted" ? 2 : 1
       });
-      return () => animation.cancel();
-    }, [event, active, layers, event === "petted" ? reaction : null]);
+      gesture.current = animation;
+      return () => {
+        animation.cancel();
+        gesture.current = null;
+      };
+    }, [event, active, layers, props.replay, event === "petted" ? reaction : null]);
+    React.useEffect(() => {
+      const motion = gesture.current;
+      if (!motion) return;
+      if (props.frozen || props.suspended) motion.pause();
+      else if (motion.playState === "paused") motion.play();
+    }, [props.frozen, props.suspended, event, props.replay, active, layers]);
     const style = { position: "absolute", inset: 0, width: "100%", height: "100%", pointerEvents: "none" };
     if (layers && active) return h(WhaleArt, { skin: "deepseek", pose, event, size, level: props.level, reactionEffect: props.effect });
     return h(
       "div",
-      { ref: shell, style: { position: "relative", width: "100%", height: "100%", transformOrigin: "50% 88%" }, "data-rig": meta.rig.type },
+      { ref: shell, "data-pet-paused": props.frozen ? "true" : void 0, style: { position: "relative", width: "100%", height: "100%", transformOrigin: "50% 88%" }, "data-rig": meta.rig.type },
       h("img", { src: meta.thumbUrl, alt: "", draggable: false, style }),
-      !layers && fallback?.mode !== "poster" && h("canvas", {
+      !retired && !layers && fallback?.mode !== "poster" && h("canvas", {
         ref,
         key: [meta.id, meta.revision, recorded, pixels, retry].join("/"),
         width: pixels,
@@ -4326,7 +4660,7 @@ var deskPet = (() => {
         style: { ...style, opacity: 0, transformOrigin: "50% 88%" },
         "aria-hidden": true
       }),
-      active && fallback?.mode !== "poster" && props.decorations && h(RigEffects, { event, level: props.level, effect: props.effect })
+      active && !props.suspended && fallback?.mode !== "poster" && props.decorations && h(RigEffects, { event, level: props.level, effect: props.effect })
     );
   }
 
@@ -6067,6 +6401,7 @@ var deskPet = (() => {
     "@keyframes dsh-fall{55%{transform:translateY(7%) rotate(-6deg) scale(.95,1.07)}}",
     "@keyframes dsh-touch{12%{transform:scale(1.08,.88)}23%{transform:scale(.98,1.03)}38%{transform:none}}",
     "}",
+    "[data-pet] [data-sampled]{animation-play-state:paused!important}",
     '[data-pet-paused="true"] *{animation-play-state:paused!important}',
     '[data-pet-animated="false"] *{animation:none!important;transition:none!important}',
     "@keyframes dsh-strip{from{transform:translateX(0)}to{transform:translateX(-100%)}}",
@@ -6522,7 +6857,7 @@ var deskPet = (() => {
       };
     }, []);
     React.useEffect(function() {
-      if (inactive || superseded()) {
+      if (inactive || snapshot.hide || superseded()) {
         hoverRef.current = false;
         setHovered(false);
         return;
@@ -6586,7 +6921,7 @@ var deskPet = (() => {
           frameRef.current = 0;
         }
       };
-    }, [inactive, attentive]);
+    }, [inactive, attentive, snapshot.hide]);
     var dragging = dragRef.current !== null;
     var hidden = !!snapshot.hide || hovered && !!passThrough !== ctrlDown && !dragging;
     var interactive = !hidden && (passThrough ? ctrlDown || dragging : true);
@@ -6728,13 +7063,13 @@ var deskPet = (() => {
     var level = snapshot.level || "calm";
     const flight = physics && flightRef.current ? flightVisual(flightRef.current, skin, landingDepth, size) : null;
     const carrying = dragging && dragRef.current.moved;
-    const state = usePetPose(snapshot, carrying || !!flight, petRef, inactive);
+    const state = usePetPose(snapshot, carrying || !!flight, petRef, inactive || hidden);
     const pose = flight ? flight.pose : state.pose;
     const pastime2 = state.pastime;
     useCompanionTime(skin, !!snapshot.settings.companionStats && !!position && !hidden && !inactive && !superseded());
     const chibi = isChibiCompanion(meta);
     const companion = isAICompanion(meta);
-    const { frame, bundle, pending: pending2 } = useSequence(meta, pose, snapshot, animated && !inactive && !prefersReducedMotion(), pastime2);
+    const { frame, bundle, pending: pending2 } = useSequence(meta, pose, snapshot, animated && !inactive && !hidden && !prefersReducedMotion(), pastime2);
     const visualPose = companion && frame ? frame : pose;
     const overhang = carrying || flight ? landingDepth : perchOverhang(geometry, size, frame || pose);
     usePhysics({
@@ -6760,12 +7095,30 @@ var deskPet = (() => {
     const contact = perched && position && Math.abs(position.y + size - overhang - anchor.top) < 1;
     const boundedHit = companion && !dragging && !flight && interactive;
     const hitBottom = perched && position ? Math.max(overhang, position.y + size - anchor.top) : size / 32;
+    const lastInput = React.useRef(0);
+    React.useEffect(() => {
+      const reset = () => {
+        lastInput.current = performance.now();
+      };
+      reset();
+      if (inactive || hidden || !animated || skin !== "deepseek" || snapshot.settings.rigQuality === "high") return;
+      const events = ["pointermove", "pointerdown", "keydown", "wheel", "focus"];
+      for (const type of events) window.addEventListener(type, reset, { passive: true });
+      return () => {
+        for (const type of events) window.removeEventListener(type, reset);
+      };
+    }, [inactive, hidden, animated, pose, skin, art?.id, snapshot.settings.rigQuality]);
+    React.useEffect(() => {
+      if (!animated || inactive || hidden || dragging || flight || art?.rig || art?.id !== "deepseek" || !art.builtin || !["idle-calm", "working-calm"].includes(visualPose) || prefersReducedMotion()) return;
+      const box = petRef.current?.querySelector?.(".dsh-desk-pet__sprite-box");
+      return sampleOriginal(box, visualPose, snapshot.settings.rigQuality, () => performance.now() - lastInput.current >= 3e4);
+    }, [animated, inactive, hidden, dragging, !!flight, art, visualPose, frame, snapshot.settings.rigQuality, snapshot.settings.motionStyle]);
     const previousPose = React.useRef(null);
     React.useEffect(() => {
       const old = previousPose.current;
       previousPose.current = visualPose;
       const node = petRef.current?.firstElementChild;
-      if (!animated || inactive) {
+      if (!animated || inactive || hidden) {
         for (const animation2 of node?.getAnimations?.() || []) animation2.cancel();
         return;
       }
@@ -6787,17 +7140,17 @@ var deskPet = (() => {
         { scale: "1", transformOrigin: "50% 94%" }
       ], { duration: 235, easing: "ease-out" });
       return () => animation?.cancel();
-    }, [visualPose, dragging, animated, inactive, skin]);
+    }, [visualPose, dragging, animated, inactive, hidden, skin]);
     const warm = React.useRef(null);
     React.useEffect(() => {
-      if (art?.rig || !companion || inactive || !meta.poses || !window.Image) return;
+      if (art?.rig || !companion || inactive || hidden || !meta.poses || !window.Image) return;
       const cache = /* @__PURE__ */ new Map();
       warm.current = cache;
       return () => {
         cache.clear();
         warm.current = null;
       };
-    }, [meta, art, inactive, companion, snapshot.settings.poseOverrides, snapshot.settings.defaultActions]);
+    }, [meta, art, inactive, hidden, companion, snapshot.settings.poseOverrides, snapshot.settings.defaultActions]);
     React.useEffect(() => {
       const cache = warm.current;
       if (!cache || flight || carrying && !physics) return;
@@ -6814,7 +7167,7 @@ var deskPet = (() => {
           img.decode?.().catch(() => cache.delete(src));
         }
       }
-    }, [dragging, carrying, physics, !!flight, snapshot.running, meta, inactive, snapshot.settings.poseOverrides, snapshot.settings.defaultActions]);
+    }, [dragging, carrying, physics, !!flight, snapshot.running, meta, inactive, hidden, snapshot.settings.poseOverrides, snapshot.settings.defaultActions]);
     if (position) {
       var petCenterX = position.x + size / 2;
       var midX = anchor ? anchor.left + anchor.width / 2 : (window.innerWidth || 0) / 2;
@@ -6875,7 +7228,7 @@ var deskPet = (() => {
             opacity: hidden ? 0 : 1
           },
           "data-pet-physics": physics ? "true" : "false",
-          "data-pet-paused": inactive ? "true" : "false",
+          "data-pet-paused": inactive || hidden ? "true" : "false",
           onContextMenu: (event) => {
             if (!snapshot.settings.quickMenu || !interactive) return;
             event.preventDefault();
@@ -6913,7 +7266,7 @@ var deskPet = (() => {
               }
             },
             art?.rig ? h(RigArt, {
-              key: art.id + ":" + art.revision + ":" + snapshot.settings.recordedOnly,
+              key: art.id + ":" + art.revision + ":" + snapshot.settings.recordedOnly + ":" + snapshot.rigRetry,
               recordedOnly: snapshot.settings.recordedOnly,
               meta: art,
               pose: frame || pose,
@@ -6922,13 +7275,15 @@ var deskPet = (() => {
               level,
               quality: snapshot.settings.rigQuality,
               main: true,
+              lastInput,
               gaze,
               attentive,
               autonomous: behavior(snapshot.settings, "autonomous"),
               decorations: snapshot.settings.decorations,
               effect: snapshot.settings.effectOverrides[skin]?.[pose] ?? bundle?.effect,
               reaction: snapshot.reaction,
-              animated: animated && !inactive && !hidden
+              animated: animated && !snapshot.hide,
+              suspended: inactive || hidden
             }) : h(WhaleArt, { reactionEffect: bundle?.effect, event: pose, pose: frame || pose, literal: !!frame, level, size, skin: art?.id || skin })
           ) : h(PetArt, { level, size, pose: frame || pose })
         ),
@@ -8458,6 +8813,24 @@ var deskPet = (() => {
     const [frame, setFrame] = React.useState(null);
     const [paused, setPaused] = React.useState(false);
     const [opened, setOpened] = React.useState(false);
+    const stage = React.useRef(null);
+    const [offscreen, setOffscreen] = React.useState(false);
+    React.useEffect(() => {
+      if (!opened || !stage.current) return;
+      let outside = false;
+      const sync = () => setOffscreen(outside || !!document.hidden);
+      const observer = window.IntersectionObserver && new window.IntersectionObserver(([entry]) => {
+        outside = !entry.isIntersecting;
+        sync();
+      });
+      observer?.observe(stage.current);
+      document.addEventListener("visibilitychange", sync);
+      sync();
+      return () => {
+        observer?.disconnect();
+        document.removeEventListener("visibilitychange", sync);
+      };
+    }, [opened]);
     const [pose, setPose] = React.useState("idle-calm");
     const skin = skins.find((item) => item.id === current);
     const [step, setStep] = React.useState(-1);
@@ -8511,7 +8884,7 @@ var deskPet = (() => {
     const scene = tourEvents.indexOf(sample?.event);
     const remaining = React.useRef(null);
     React.useEffect(() => {
-      if (!sample?.ms || !opened || paused || !window.setTimeout) return;
+      if (!sample?.ms || !opened || paused || offscreen || !window.setTimeout) return;
       const ms = remaining.current?.sample === sample ? remaining.current.ms : sample.ms;
       const started = Date.now();
       const timer = window.setTimeout(() => setStep(step + 1), ms);
@@ -8519,7 +8892,7 @@ var deskPet = (() => {
         window.clearTimeout(timer);
         remaining.current = { sample, ms: Math.max(1, ms - (Date.now() - started)) };
       };
-    }, [step, sample, opened, paused]);
+    }, [step, sample, opened, paused, offscreen]);
     function jumpTo(index) {
       const start = timeline.findIndex((item) => item.event === tourEvents[index]);
       if (start >= 0) setStep(start);
@@ -8569,7 +8942,7 @@ var deskPet = (() => {
       if (art.rig && size === 128) return h(
         "div",
         { key: skin.id, style: { position: "relative", width: size, height: size } },
-        h(RigArt, { key: art.id + ":" + art.revision + ":" + settings.recordedOnly, recordedOnly: settings.recordedOnly, meta: art, size, level, pose: literal || key3, event: key3, decorations: settings.decorations, quality: settings.rigQuality, effect: settings.effectOverrides[skin.id]?.[key3] ?? playing?.bundle?.effect, animated: animated && !paused })
+        h(RigArt, { key: art.id + ":" + art.revision + ":" + settings.recordedOnly, recordedOnly: settings.recordedOnly, meta: art, size, level, pose: literal || key3, event: key3, decorations: settings.decorations, quality: settings.rigQuality, effect: settings.effectOverrides[skin.id]?.[key3] ?? playing?.bundle?.effect, animated, suspended: offscreen, frozen: paused, replay: run })
       );
       return h(
         "div",
@@ -8583,7 +8956,7 @@ var deskPet = (() => {
           "data-pet-skin-kind": skin.kind,
           "data-pet-animated": String(size === 128 && animated),
           "data-flight-preview": animated && size === 128 ? key3 : void 0,
-          "data-pet-paused": paused ? "true" : "false",
+          "data-pet-paused": paused || offscreen ? "true" : "false",
           "data-pet": level,
           style: { ...motionStyle(skin), width: size, height: size, position: "relative", flexShrink: 0 }
         },
@@ -8711,7 +9084,7 @@ var deskPet = (() => {
       opened && h(
         "div",
         { style: { display: "flex", flexWrap: "wrap", gap: 14, justifyContent: "center", alignItems: "center", padding: "0 0 14px" } },
-        picture(pose, 128),
+        h("div", { ref: stage, "data-pet-paused": offscreen ? "true" : void 0 }, picture(pose, 128)),
         h(
           "div",
           { style: { display: "grid", gap: 8, flex: "1 1 234px", minWidth: 0 } },
@@ -9384,7 +9757,13 @@ var deskPet = (() => {
             art.rig && rigStatus?.id === art.id && h(
               "span",
               { className: "dp-note", role: "status" },
-              [t("rig." + rigStatus.mode), rigStatus.reason && t("rig." + rigStatus.reason)].filter(Boolean).join(" · ")
+              [t("rig." + rigStatus.mode), rigStatus.reason && t("rig." + rigStatus.reason)].filter(Boolean).join(" · "),
+              rigStatus.mode === "recorded" && !art.rig.sheets?.hd?.length && h("div", null, t("rig.recordedSize")),
+              ["sheet", "context", "fallback"].includes(rigStatus.reason) && h("button", {
+                type: "button",
+                "data-action": "rig-retry",
+                onClick: () => store.put({ rigRetry: (store.get().rigRetry || 0) + 1 })
+              }, t("rig.retry"))
             ),
             !family && skin.description && h("span", { className: "dp-note" }, skinText(skin.description)),
             h(
@@ -10101,7 +10480,7 @@ var deskPet = (() => {
     "rig.balanced": "Balanced",
     "rig.high": "High",
     "rig.shared": "Changing appearance keeps chats, personality and stats.",
-    "rig.info": "{n} base clips · 19 states with reactions",
+    "rig.info": "{n} distinct animations · 19 states",
     "rig.loading": "Loading",
     "rig.live2d": "Live2D · real time",
     "rig.recorded": "Live2D · recorded",
@@ -10110,6 +10489,9 @@ var deskPet = (() => {
     "rig.poster": "Static preview",
     "rig.fallback": "Model unavailable · using fallback",
     "rig.context": "WebGL interrupted · using fallback",
+    "rig.sheet": "Animation unavailable · temporary fallback",
+    "rig.retry": "Retry playback",
+    "rig.recordedSize": "Recorded frames are 192 px. Quality changes frame rate and caching.",
     "rig.layers": "Original animation",
     "rig.missing": "Local runtime unavailable",
     "hub.same": "No changes to general preferences.",
@@ -10808,7 +11190,7 @@ var deskPet = (() => {
     "rig.balanced": "均衡",
     "rig.high": "高画质",
     "rig.shared": "切换外观会保留聊天、人格和陪伴统计。",
-    "rig.info": "{n} 组基础动作 · 组合反馈覆盖 19 种状态",
+    "rig.info": "{n} 组独立动作 · 覆盖 19 种状态",
     "rig.loading": "正在加载",
     "rig.live2d": "Live2D · 实时",
     "rig.recorded": "Live2D · 预渲染",
@@ -10817,6 +11199,9 @@ var deskPet = (() => {
     "rig.poster": "静态预览",
     "rig.fallback": "模型播放失败，已降级",
     "rig.context": "WebGL 中断，已降级",
+    "rig.sheet": "当前动作暂不可用，已临时切换",
+    "rig.retry": "重试播放",
+    "rig.recordedSize": "预录帧为 192 像素，画质档位调整帧率和缓存。",
     "rig.layers": "原始动画",
     "rig.missing": "本地未配备实时运行库",
     "hub.same": "可恢复的常规设置与本机相同。",
