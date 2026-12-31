@@ -1,3 +1,4 @@
+import {place,placement} from './desktop.js'
 import {Stats} from './stats.js'
 import {SettingsSearch} from './settings-search.js'
 import { PetChat, deletePet, resetPet } from './pet-chat.js'
@@ -111,8 +112,13 @@ function SkinPicker(props) {
   var snapshot = useSkins()
   var tab = props.tab
   const inSkins = tab[0] !== 'preferences'
-  const lastSection = React.useRef('installed')
   var notice = React.useState('')
+  const [creation,setCreation]=React.useState(null)
+  const feedbackNode=React.useRef(null)
+  React.useEffect(()=>{
+    if(notice[0])feedbackNode.current?.scrollIntoView?.({block:'nearest'})
+  },[notice[0]])
+  const lastSection = React.useRef('installed')
   var refresh = React.useState(0)
   var installed = snapshot.list || BUILTIN_SKINS
   var catalog = snapshot.catalog || []
@@ -168,10 +174,15 @@ function SkinPicker(props) {
     setRoll(false)
   }
 
+  function openMaker(advanced){
+    show('import',false)
+    setCreation({advanced})
+  }
   function show(section, force) {
-    if(section==='installed' && !force)setSearch('')
+    if(section!=='import')setCreation(null)
     if (!force && section === tab[0]) return
-    if (section === 'preferences') lastSection.current = tab[0]
+    if(section==='installed' && !force)setSearch('')
+    if (section === 'preferences' && tab[0]!=='preferences') lastSection.current = tab[0]
     setSheet('')
     setRoll(false)
     setSheetError(false)
@@ -186,7 +197,7 @@ function SkinPicker(props) {
   function run(promise, okKey, selectInstalled) {
     notice[1]('')
     promise.then(function (result) {
-      if (selectInstalled) {setSearch('');tab[1]('installed')}
+      if (selectInstalled) {setCreation(null);setSearch('');tab[1]('installed')}
       notice[1](okKey==='skin.imported' && result ? {imported:result} : t(okKey))
     }).catch(function (error) {
       var message = String(error.message || error)
@@ -212,11 +223,11 @@ function SkinPicker(props) {
     const result=notice[0]
     if(!result)return null
     const id=result.imported
-    if(!id)return h('div',{className:'dp-feedback',role:'status'},result)
+    if(!id)return h('div',{ref:feedbackNode,className:'dp-feedback',role:'status'},result)
     const item=byId.get(id)
-    if(!item)return null
+    if(!item)return h('div',{role:'status',ref:feedbackNode,className:'dp-feedback'},t('ui.refreshImport',{id}))
     const name=skinText(item.name)||id
-    return h('div',{className:'dp-feedback dp-head',role:'status'},
+    return h('div',{ref:feedbackNode,className:'dp-feedback dp-head',role:'status'},
       h('span',null,t(props.current===id?'skin.enabled':'skin.justImported',{name})),
       props.current!==id && action(t('skin.activate'),'activate-import',()=>{
         setRemoving(null)
@@ -271,7 +282,9 @@ function SkinPicker(props) {
     if(many && sort==='active')shown.sort((a,b)=>Number(b.id===props.current)-Number(a.id===props.current))
     const local = skin?.builtin === false && !skin.fromStore && !skin.needsRepair
     return h('div', { style: STACK },
-      !notice[0] && h('span',{className:'dp-note'},t('skin.activeHelp')),
+      h('div',{className:'dp-head dp-start'},
+        h('span',{className:'dp-note'},t('skin.activeHelp')),
+        action('+ '+t('maker.title'),'start-making',()=>openMaker(false))),
       many && h('div',{className:'dp-search'},
         h('input',{type:'search',value:search,'aria-label':t('hub.search'),placeholder:t('hub.search'),onChange:e=>{setSearch(e.target.value);setRemoving(null)}}),
         selector(t('skin.order'),['default','active','name'],sort,setSort,key=>t('hub.'+key),'local-order'),
@@ -296,7 +309,7 @@ function SkinPicker(props) {
             },
           },
             preview(skin, appearance(skin,settings,installed).thumbUrl),
-            h('span', { style: nameStyle }, name),
+            h('span', { style: nameStyle }, name.length>12 && name.includes('(') ? [name.slice(0,name.indexOf('(')),h('wbr',{key:'break'}),name.slice(name.indexOf('('))] : name),
             h('span', { className: 'dp-status' }, t(status) + version)),
           removable && h('button', {
             type: 'button', className: 'dp-trash', 'data-action': 'remove-skin', 'data-skin': skin.id,
@@ -395,7 +408,12 @@ function SkinPicker(props) {
       h('div',{className:'dp-listing-actions'},
         h('button',{type:'button','data-action':'view-sheet','aria-expanded':expanded,
           onClick:()=>{setSheetError(false);setRoll(false);setSheet(expanded?'':id)}},t(expanded?'preview.close':'preview.all')),
-        status ? h('span',{className:'dp-note'},t(status)) :
+        existing?.fromStore && !existing.needsRepair && !updating && !item.incompatible && existing.id!==props.current &&
+          action(t('skin.activate'),'activate-store',()=>{
+            writeSettings({skin:normalizeSkin(id)})
+            show('installed',false)
+          },id),
+        status ? h('span',{className:'dp-note'},t(status==='skin.current' && props.current===id?'skin.active':status)) :
           action(t(downloadLabel),'download-skin',()=>run(downloadSkin(id,!existing),'skin.downloaded',!existing),id)),
       h('details',{className:'dp-store-info',name:'dp-catalog'},
         h('summary',null,t(updating?'hub.changes':'skin.more')),
@@ -426,9 +444,7 @@ function SkinPicker(props) {
       filter === 'updates' ? 'skin.noUpdates' : filter === 'favorites' ? 'skin.noFavorites' :
       filter === 'available' ? 'skin.allInstalled' : 'skin.empty'
     return h('div', { style: STACK },
-      h('div',{className:'dp-head'},
-        h('span',{className:'dp-note',role:'status'},snapshot.offline?t('skin.cached'):t('skin.updates')+' · '+updates.length),
-        action(t('skin.refreshAll'),'refresh-all',()=>show('store',true))),
+      updates.length>0 && h('button',{type:'button','data-action':'store-updates',disabled:busy,onClick:()=>resetStore('updates')},t('skin.updates')+' · '+updates.length),
       snapshot.job && h('div',{className:'dp-head'},
         h('progress',{value:snapshot.progress?.done,max:snapshot.progress?.total||1}),
         snapshot.progress && snapshot.progress.done+' / '+snapshot.progress.total,
@@ -486,7 +502,7 @@ function SkinPicker(props) {
     return h('div', { style: STACK },
       h('details',{className:'dp-maker',name:'dp-import',open:true},h('summary',null,t('import.existing')),
       h('div',{style:{...STACK,marginTop:12}},
-      h('div', { style: ROW }, picker('image'), h('span', { style: SECONDARY }, t('skin.single'))),
+      h('div', { className:'dp-single' }, picker('image'), h('span', { style: SECONDARY }, t('skin.single'))),
       h('div', { style: PRIMARY }, t('skin.pack')),
       h('div', { style: SECONDARY }, t('skin.importHint')),
       h('div', { style: Object.assign({}, ROW, { flexWrap: 'wrap' }) }, picker('folder'), picker('zip'),
@@ -498,13 +514,13 @@ function SkinPicker(props) {
           h('strong', null, t('skin.optional')), guide(EXTRA_POSES),
           h('code', { style: { overflowWrap: 'anywhere' } }, '"reading": { "body": "reading.png" }'))),
       h('span', { style: SECONDARY }, t('skin.limits')))),
-      h(SkinMaker, { t, catalog, installed, busy, install: zip => run(importSkin([zip], 'zip'), 'skin.imported', true) }),
+      h(SkinMaker, { t, creation, catalog, installed, busy, install: zip => run(importSkin([zip], 'zip'), 'skin.imported', true) }),
       snapshot.busy ? h('span', { style: SECONDARY }, t('skin.importing')) : null
     )
   }
 
   return h('div', { style: STACK },
-    h(SettingsSearch,{t,show,busy:!!snapshot.busy}),
+    h(SettingsSearch,{t,show,openMaker,busy:!!snapshot.busy}),
     h('div', { className:'dp-tabs',role:'group','aria-label':t('skin.label') },
       h('button',{type:'button','aria-pressed':inSkins,'data-action':'tab-skins',disabled:!!snapshot.busy,
         onClick:()=>{ if (!inSkins) show(lastSection.current,false) }},glyph('skin'),t('skin.center')),
@@ -532,7 +548,7 @@ function SkinPicker(props) {
 
 export function makeSettingsSection(t, subscribeLocale) {
   return function PetSettings() {
-    var snapshot = useSnapshot(['settings','notifyOffline','notifyError','pauseUntil','speechScope','speechTest','unsaved','hide'])
+    var snapshot = useSnapshot(['settings','notifyOffline','notifyError','pauseUntil','speechScope','speechTest','unsaved','hide','desktopId','desktopPending','desktopError'])
     const tab = React.useState('installed')
     function testSpeech(lang) {
       const { settings:{skin}, speechScope } = store.get()
@@ -608,7 +624,7 @@ export function makeSettingsSection(t, subscribeLocale) {
       access.hint && t(access.hint)].filter(Boolean)
     const summaries={
       display:size+' px',
-      placement:t(settings.snapToSurface?'prefs.snap':'prefs.free')+(settings.passThrough?' · '+t('passThrough.label'):''),
+      placement:t('place.'+placement(snapshot))+(settings.passThrough?' · '+t('passThrough.label'):''),
       behavior:snapshot.pauseUntil?t('hub.paused')+' '+new Date(snapshot.pauseUntil).toLocaleTimeString():t(settings.basicMode?'basicMode.label':settings.focusMode?'focusMode.label':settings.chatter?'prefs.bubblesOn':'prefs.bubblesOff'),
       motion:t(settings.basicMode?'prefs.still':'motion.'+(settings.animations?settings.motionStyle:'still')),
       notifications:t(!settings.notifyOnComplete?'prefs.notifyOff':access.hint?access.label:settings.notifyWhenFocused?'prefs.notifyAll':'prefs.notifyAway')
@@ -638,7 +654,9 @@ export function makeSettingsSection(t, subscribeLocale) {
       snapshot.unsaved && h('div', { className: 'dp-head dp-unsaved', role: 'alert' },
         h('span', null, t('v.temporary')),
         button('retry-settings', 'prefs.retry', () => writeSettings({}))),
-      snapshot.hide && button('show-pet','v.show',()=>store.put({hide:null})),
+      snapshot.hide && h('div',{className:'dp-feedback dp-head',role:'status'},
+        h('span',null,snapshot.hide.until?t('ui.hiddenUntil',{time:new Date(snapshot.hide.until).toLocaleTimeString()}):t('v.session')),
+        button('show-pet','v.show',()=>store.put({hide:null}))),
       h(SkinPicker, { t, tab, tools, toggle, current: normalizeSkin(settings.skin) }),
       tab[0] === 'preferences' && h('div', { className: 'dp-settings-body' },
         h('div',{className:'dp-note dp-scope'},t('prefs.scope')),
@@ -678,13 +696,18 @@ export function makeSettingsSection(t, subscribeLocale) {
                 calmMax: full - 1, full, fullMax: anxious - 1, anxious, anxiousMax: critical - 1, critical,
               })),
               button('reset-thresholds', 'thresholds.reset', () => {setEdit(null);writeSettings({ thresholds: DEFAULT_THRESHOLDS })})))),
-        group('placement', button('reset-position', 'position.reset', () => {
+        group('placement', !snapshot.desktopId && button('reset-position', 'position.reset', () => {
           writeSettings({ x: null, y: null })
           store.put({ resetPosition: (store.get().resetPosition || 0) + 1 })
         }),
-          toggle('snapToSurface'),
-          settings.snapToSurface && behavior(settings, 'animations') && toggle('physicsMotion'),
-          toggle('passThrough'),toggle('quickMenu')),
+          h('label',{className:'dp-item dp-motion'},
+            h('span',null,h('span',{className:'dp-caption'},t('place.title')),
+              h('span',{className:'dp-note'},t(snapshot.desktopPending?'place.opening':'place.'+placement(snapshot)+'Hint'))),
+            h('select',{'data-setting':'placement',value:placement(snapshot),disabled:!!snapshot.desktopPending,
+              onChange:e=>place(e.target.value)},['composer','free','desktop'].map(k=>h('option',{key:k,value:k},t('place.'+k))))),
+          snapshot.desktopError && h('div',{className:'dp-item dp-warning',role:'alert'},t(snapshot.desktopError)),
+          !snapshot.desktopId && settings.snapToSurface && behavior(settings, 'animations') && toggle('physicsMotion'),
+          !snapshot.desktopId && toggle('passThrough'),!snapshot.desktopId && toggle('quickMenu')),
         group('behavior', behavior(settings,'chatter') && button('test-bubble-here','chatter.test',()=>testSpeech()),
           snapshot.pauseUntil && h('div',{className:'dp-head dp-item'},t('hub.paused')+' · '+new Date(snapshot.pauseUntil).toLocaleTimeString(),
             button('end-pause','hub.resume',()=>store.put({pauseUntil:null}))),

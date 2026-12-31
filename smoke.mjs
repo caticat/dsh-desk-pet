@@ -393,7 +393,7 @@ check('injects four slots including the session photo dock', applied.slots.lengt
 check('shell.overlay occupant', applied.registrations.some((r) => r.slot === 'shell.overlay' && r.id === 'pet'))
 check('session probe occupant', applied.registrations.some((r) => r.slot === 'conversation.composer.dock' && r.id === 'pet.session-probe'))
 check('settings occupant', applied.registrations.some((r) => r.slot === 'settings.section' && r.id === 'pet'))
-check('registrations, diagnostics and notify poller are owned effects', applied.effects.length === 7, applied.effects.join(' | '))
+check('registrations, diagnostics and notify poller are owned effects', applied.effects.length === 8 && applied.effects.includes('pet: desktop'), applied.effects.join(' | '))
 check('sessions and locale are optional injections',
   applied.injections.some((deps) => deps[0] === 'sessions') &&
   applied.injections.some((deps) => deps[0] === 'locale'),
@@ -1349,7 +1349,7 @@ function throwTo(setup, toX, toY, opts) {
   const initial = point()
   chooseTab(panel, 'preferences')
   const setting = key => findAll(panel.render({}), n => n.props?.['data-setting'] === key)[0]
-  const toggle = (key,checked) => setting(key).props.onChange({target:{checked}})
+  const toggle = (key,checked) => key==='snapToSurface'?setting('placement').props.onChange({target:{value:checked?'composer':'free'}}):setting(key).props.onChange({target:{checked}})
   const reset = () => findAll(panel.render({}), n => n.props?.['data-action'] === 'reset-position')[0].props.onClick()
   throwTo(setup, 350, 544)
   env.runFrames()
@@ -1559,12 +1559,12 @@ const resetPosition = findAll(settingsTree, (n) => n.props && n.props['data-acti
 check('size slider is present and bounded up to 256', !!slider && slider.props.min === 32 && slider.props.max === 256,
   slider && JSON.stringify(slider.props))
 check('three custom threshold inputs are present', thresholdInputs.length === 3, String(thresholdInputs.length))
-check('all sixteen global preferences are labelled keyboard switches', toggles.length === 16 &&
+check('all fifteen global switches are labelled', toggles.length === 15 &&
   toggles.every(n => n.props.role === 'switch' && n.props['aria-label'] && !n.props.disabled))
 check('six preference groups include animation and diagnostics',
   findAll(settingsTree, n => n.props?.className === 'dp-group').length === 6)
 const settingToggle = name => toggles.find(n => n.props['data-setting'] === name)
-for (const key of ['passThrough', 'snapToSurface', 'notifyOnComplete', 'notifyWhenFocused', 'autonomous', 'nap', 'pointerReaction', 'decorations', 'basicMode', 'chatter', 'physicsMotion']) {
+for (const key of ['passThrough', 'notifyOnComplete', 'notifyWhenFocused', 'autonomous', 'nap', 'pointerReaction', 'decorations', 'basicMode', 'chatter', 'physicsMotion']) {
   check(key + ' default', settingToggle(key)?.props.checked === (!['basicMode', 'chatter','notifyWhenFocused'].includes(key)))
 }
 const motionSelect = () => findAll(Settings.render({}),n=>n.props?.['data-setting']==='motionStyle')[0]
@@ -2055,6 +2055,8 @@ console.log('optional skin download')
   action('tab-import').props.onClick()
   check('import hides settings', !action('reset-position'))
   check('maker supports all action bindings',findAll(render(), n=>n.props?.['data-bind']).length === 19)
+  check('maker offers quick creation with name, image and install',
+    !!action('quick-name') && !!action('quick-image') && !!action('quick-install') && !!action('create-mode'))
   check('maker offers all poses with separate export and install controls',
     findAll(render(), n => n.props?.['data-make']).length === 19 && !!action('maker-export') && !!action('maker-install'))
   check('local import offers folder and ZIP pickers', !!action('import-folder') && !!action('import-zip'))
@@ -2238,7 +2240,7 @@ for (const mode of ['abort', 'timeout', 'empty']) {
   const panel = prepare(app.registrations.find(r=>r.slot==='settings.section').component)
   chooseTab(panel,'import')
   const render = () => expand(panel.render({}))
-  const locked = () => findAll(render(), n=>n.props?.['data-action']==='maker-export')[0].props.disabled
+  const locked = () => findAll(render(), n=>n.props?.['data-action']==='clear-draft')[0].props.disabled
   check('maker waits for storage · '+mode, locked())
   const settle = () => new Promise(resolve => setTimeout(resolve,0))
   await settle()

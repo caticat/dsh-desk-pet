@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<title>DSH Companion</title>
+<style>
+*{box-sizing:border-box}
+html,body{margin:0;width:1200px;height:630px;overflow:hidden}
+body{font-family:"Microsoft YaHei","Segoe UI",sans-serif;color:#17264d;background:radial-gradient(ellipse at 88% 9%,#d8eaff,transparent 51%),linear-gradient(135deg,#f6f8ff,#e7edff)}
+.eyebrow{position:absolute;left:64px;top:43px;font:700 19px "Segoe UI",sans-serif;letter-spacing:3px;color:#395cbe}
+h1{position:absolute;left:60px;top:87px;margin:0;font-size:83px;line-height:1.2;letter-spacing:5px}
+.sub{position:absolute;left:65px;top:202px;font-size:27px;line-height:1.55;color:#435784}
+.tags{position:absolute;left:65px;top:303px;display:flex;gap:10px}
+.tag{padding:8px 15px;border:1px solid #c5d4f5;border-radius:24px;background:#fff9;font-size:18px;color:#3858a4}
+.halo{position:absolute;left:768px;top:22px;width:350px;height:350px;border-radius:50%;background:linear-gradient(145deg,#d0ddff,#e1f3ff);border:1px solid #c2d5ff;box-shadow:0 0 0 17px #d7e4ff66}
+.art{position:relative;flex:none;width:145px;height:145px}
+.art img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
+.halo .art{width:350px;height:350px}
+.spark{position:absolute;color:#6585e7;font-size:32px}
+.panel{position:absolute;left:64px;top:391px;width:1072px;height:205px;border:1px solid #fff;border-radius:24px;background:#ffffffd9;box-shadow:0 10px 28px #4163a21c;display:flex;align-items:center;justify-content:space-around}
+.card{display:flex;align-items:center;gap:10px}
+.card .art{width:110px;height:110px}
+.caption{font-size:21px;font-weight:700;white-space:nowrap}
+.caption small{display:block;font:600 16px "Segoe UI",sans-serif;color:#536eb5;margin-top:5px}
+.foot{position:absolute;left:66px;top:365px;color:#536eb5;font-size:15px;letter-spacing:2px}
+</style>
+<div class="eyebrow">DSH / COMPANION</div>
+<h1>伙伴</h1>
+<div class="sub">陪你工作，也陪你聊天<br>随任务状态变化的桌面伙伴</div>
+<div class="tags"><span class="tag">独立对话</span><span class="tag">自定义人设</span><span class="tag">本地创建</span></div>
+<div class="halo"></div>
+<span class="spark" style="left:746px;top:70px">✦</span>
+<span class="spark" style="left:1118px;top:46px">✧</span>
+<div class="foot">CONTEXT / 上下文状态</div>
+<div class="panel"></div>
+<script>
+function art(pose){
+  const el=document.createElement('div')
+  el.className='art'
+  for(const layer of ['body','ahoge']){
+    const img=new Image()
+    img.src='../assets/skins/deepseek/idle-'+pose+'/'+layer+'.png'
+    el.append(img)
+  }
+  return el
+}
+document.querySelector('.halo').append(art('calm'))
+for(const [pose,name,range] of [['calm','悠闲','0–14%'],['full','饱饱','15–59%'],['anxious','焦虑','60–84%'],['critical','过载','85–100%']]){
+  const card=document.createElement('div')
+  card.className='card'
+  const label=document.createElement('div')
+  label.className='caption'
+  label.textContent=name
+  const small=document.createElement('small')
+  small.textContent=range
+  label.append(small)
+  card.append(art(pose),label)
+  document.querySelector('.panel').append(card)
+}
+</script>
+</html>

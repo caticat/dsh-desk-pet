@@ -1,3 +1,4 @@
+import {desktopRequest,stopDesktop} from './desktop.js'
 import {isRig,withPoster,rigPlan,validateRig} from './model-files.js'
 import { petCatalog, validateChoice, currentModel, selectPetModel } from './pet-models.js'
 import { randomUUID } from 'node:crypto'
@@ -934,6 +935,7 @@ export async function handleDeskPetRequest(req, res, ctx) {
     : ''
   const method = (req.method || 'GET').toUpperCase()
 
+  if(rest==='desktop' && method==='POST')return desktopRequest(req,(status,data)=>sendJson(res,status,data))
   if(method==='GET' && ['runtime/glb.mjs','runtime/live2d.mjs','runtime/live2dcubismcore.min.js'].includes(rest)){
     const file=path.join(PLUGIN_ROOT,rest)
     if(!fs.existsSync(file))return sendJson(res,404,{error:'Optional runtime not installed'})
@@ -1263,6 +1265,7 @@ export function apply(ctx) {
       },
     })
   if (typeof ctx.effect === 'function') {
+    ctx.effect(()=>()=>stopDesktop(),'dsh-desk-pet: desktop window')
     ctx.effect(register, 'dsh-desk-pet: skin & notify route')
   } else {
     register()

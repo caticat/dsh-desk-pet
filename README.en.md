@@ -1,4 +1,20 @@
-# Companion for DSH 2.18.0
+# Companion for DSH 2.19.0
+
+![DSH Companion features and states](assets/market-cover.png)
+
+## Companion location
+
+Under **Position and controls**, choose **Above composer**, **Anywhere in DSH** (saved coordinates) or **Windows desktop**. Desktop mode starts one transparent always-on-top window per local host for this session. Drag to move, right-click or press Escape to return. Requires loopback access, WPF and local script execution in PowerShell (7 preferred). No policy changes. The window uses original pose artwork or a poster with gentle motion, without real-time rigs, speech bubbles, click-through or chat. Missing artwork returns to DSH. Host exit closes it. Lost connections expire after about 125 seconds.
+
+## Create a companion
+
+Use **+ Create a companion** under Installed, or search settings for **Quick create** or **Advanced editor** and press Enter. In the store, use **Use this companion** to switch to an up-to-date download. In the companion’s context menu, Escape returns from photos or settings to the quick menu. Press Escape again to close it.
+
+Open **Companion Center → Import → Create a companion**. In **Quick create**, enter a name, choose or drop a square transparent PNG, WebP or GIF, preview it and install. An ID is generated automatically and other poses reuse the image. Select **Use this companion** in the installation notice to switch to the new companion.
+
+Drop multiple images to review pose assignments before importing. Manage drafts shows thumbnails and save times for five slots. See the [authoring guide](SKINS.md).
+
+Use **Advanced editor** for separate names, personality, poses, animation and phrases. Both modes share the current draft. Drafts are stored in the current browser. Export a ZIP before closing if storage is unavailable. Installation never overwrites an existing ID.
 
 New installations start with DeepSeek in Live2D. Change Appearance in Settings or the companion’s context menu to switch between Live2D, Original and 3D without changing chats, personality or stats. All three appearances use the main DeepSeek profile. Old model-specific chats are left untouched and are no longer listed separately.
 
@@ -72,7 +88,7 @@ Open **Settings → Companion** and choose the **Settings** tab for display, beh
 - Upgrading from a standalone image service restores local snapshots. Old service records remain untouched. AI modes use DSH chat or DSH Image Gen and may incur charges even when canceled. No automatic retries.
 - **Completion notifications** include the companion name and conversation title. Dedicated chats use their own companion. Other chats use the active one. Avatar display depends on the OS.
 - **Mouse-through** is off by default. Hold Ctrl over the companion to temporarily click through it. When enabled, it hides the companion when the pointer is over it. Hold Ctrl while clicking or dragging. Move away before releasing Ctrl. Turn mouse-through off for direct interaction.
-- **Rest on the composer** follows the input card. Disable it to keep a custom position. The default size is 128 px, adjustable from 32 to 256 px.
+- **Above composer** follows the input card. Choose **Anywhere in DSH** to keep a custom position. The default size is 128 px, adjustable from 32 to 256 px.
 - **Context thresholds** default to 15%, 60% and 85%. Press Enter or leave a field to apply a valid value. An invalid entry reverts without changing adjacent thresholds. The working pose changes at 60%.
 - **Completion notifications** are independent of speech. A system notification may include the conversation title and reply summary. Use the test button to check system permissions.
 
@@ -102,7 +118,7 @@ Removing a companion keeps personal settings and DSH history by default. Optiona
 
 **Idle personality** lets each companion follow its companion or use Playful, Focused or Quiet behavior. Your saved phrases take priority.
 
-Flick up to throw the companion, hold still and release to drop it, or catch it in mid-air. Impact speed controls the rebound. Disable **Throw and landing effects** under **Position and controls** to settle immediately. Turn off **Rest on the composer** to leave the companion where you release it. Basic mode and reduced motion also skip the throw.
+Flick up to throw the companion, hold still and release to drop it, or catch it in mid-air. Impact speed controls the rebound. Disable **Throw and landing effects** under **Position and controls** to settle immediately. Choose **Anywhere in DSH** to leave the companion where you release it. Basic mode and reduced motion also skip the throw.
 
 Right-click the companion to switch, resize, start temporary focus, hide for 10 or 30 minutes, hide until the session changes or open the plugin panel. Hold Ctrl if mouse-through is enabled. Restore the companion early from DSH settings.
 

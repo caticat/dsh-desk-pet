@@ -1,3 +1,4 @@
+import {releaseDesktop} from './desktop.js'
 import { MomentDock } from './moment-dock.js'
 import { services } from './runtime.js'
 import { rectOf, lastAnchorTrace } from './anchor.js'
@@ -29,6 +30,7 @@ export default {
       run()
     }
 
+    own('pet: desktop',()=>releaseDesktop)
     own('pet: update reminders',()=>{
       const check=()=>{if(store.get().settings.updateAlerts && !document.hidden && !skinState.busy && !skinState.refreshing) loadSkins('?refresh=1')}
       if(!window.setInterval)return

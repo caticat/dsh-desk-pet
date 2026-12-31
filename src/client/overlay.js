@@ -1,3 +1,4 @@
+import {useDesktop} from './desktop.js'
 import {sampleOriginal} from './original-clock.js'
 import {RigArt} from './rig-art.js'
 import { isAICompanion, isChibiCompanion } from '../../actions.js'
@@ -396,7 +397,7 @@ export function PetLayer() {
   // While mouse-through is on and nothing reveals it, the pet fades out
   // completely rather than shrinking: a small shrinking blob read as a
   // glitch. It stays click-through either way.
-  var hidden = !!snapshot.hide || hovered && (!!passThrough !== ctrlDown) && !dragging
+  var hidden = !!snapshot.desktopId || !!snapshot.hide || hovered && (!!passThrough !== ctrlDown) && !dragging
   var interactive = !hidden && (passThrough ? ctrlDown || dragging : true)
 
   function onPointerDown(event) {
@@ -567,6 +568,7 @@ export function PetLayer() {
   const carrying = dragging && dragRef.current.moved
   const state = usePetPose(snapshot, carrying || !!flight, petRef,inactive || hidden)
   const pose = flight ? flight.pose : state.pose
+  useDesktop(snapshot,skin,pose,size,animated && !prefersReducedMotion(),meta?.revision)
   const pastime = state.pastime
   useCompanionTime(skin,!!snapshot.settings.companionStats && !!position && !hidden && !inactive && !superseded())
   const chibi = isChibiCompanion(meta)
@@ -773,7 +775,7 @@ export function PetLayer() {
               art?.rig ? h(RigArt,{key:art.id+':'+art.revision+':'+snapshot.settings.recordedOnly+':'+snapshot.rigRetry,recordedOnly:snapshot.settings.recordedOnly,meta:art,pose:frame||pose,event:pose,size,level,
                 quality:snapshot.settings.rigQuality,main:true,lastInput,gaze,attentive,autonomous:behavior(snapshot.settings,'autonomous'),
                 decorations:snapshot.settings.decorations,effect:snapshot.settings.effectOverrides[skin]?.[pose] ?? bundle?.effect,
-                reaction:snapshot.reaction,animated:animated && !snapshot.hide,suspended:inactive || hidden}) :
+                reaction:snapshot.reaction,animated:animated && !snapshot.hide && !snapshot.desktopId,suspended:inactive || hidden}) :
               h(WhaleArt, { reactionEffect:bundle?.effect,event:pose, pose: frame || pose, literal:!!frame, level: level, size: size, skin: art?.id || skin })
             )
           : h(PetArt, { level: level, size: size, pose: frame || pose })

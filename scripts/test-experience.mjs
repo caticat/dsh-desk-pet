@@ -391,6 +391,15 @@ window.AbortController=AbortController
 window.setTimeout=(fn,ms)=>{assert.equal(ms,15000);expire=fn}
 window.clearTimeout=()=>{}
 window.fetch=(_,options)=>{signal=options.signal;return new Promise(()=>{})}
+const gallery=await import('../src/client/skins.js')
+const lastList=gallery.skinState.list
+const hangingRefresh=gallery.loadSkins('?refresh=1')
+assert.equal(gallery.skinState.refreshing,true)
+expire()
+await hangingRefresh
+assert.equal(gallery.skinState.refreshing,false)
+assert.equal(gallery.skinState.list,lastList)
+assert.ok(signal.aborted)
 const stalled=hostRequest('/test',{})
 expire()
 await assert.rejects(stalled,/chat.timeout/)

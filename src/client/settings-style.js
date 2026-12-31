@@ -1,5 +1,27 @@
 // All controls are scoped to this plugin. The host supplies the foreground and surfaces.
 export const settingsCSS = `
+.dpet-settings .dp-drafts{display:grid;grid-template-columns:repeat(auto-fit,minmax(106px,1fr));gap:6px;margin-block:10px}
+.dpet-settings .dp-drafts button{display:grid;justify-items:center;white-space:normal;overflow-wrap:anywhere;min-width:0;height:auto;gap:3px}
+.dpet-settings .dp-drafts button[aria-current]{background:var(--tint);opacity:1}
+.dpet-settings .dp-batch{border:1px dashed var(--accent);border-radius:10px;padding:10px;margin-block:10px}
+.dpet-settings .dp-batch p{margin:5px 0 0}
+.dpet-settings .dp-quick-preview{justify-self:center}
+.dpet-settings [data-action=quick-install]:enabled{background:var(--blue);color:white}
+.dpet-settings .dp-start .dp-note{flex:1 1 160px}
+.dpet-settings .dp-start [data-action=start-making]{color:var(--accent);border-color:var(--accent);font-weight:600}
+.dpet-settings .dp-single{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.dpet-settings .dp-single>span:last-child{flex:1 1 145px}
+.dpet-settings .dp-create .dp-modes{display:grid;grid-template-columns:1fr 1fr;background:var(--soft);padding:4px;border-radius:10px;gap:4px}
+.dpet-settings .dp-create .dp-modes button{border-color:transparent}
+.dpet-settings .dp-create .dp-modes [aria-pressed=true]{background:var(--surface);color:var(--accent);border-color:var(--rule);font-weight:600}
+.dpet-settings .dp-quick .dp-note{margin:0}
+.dpet-settings .dp-quick [data-action=quick-image]{width:100%;border:1px dashed var(--accent);color:var(--accent);min-height:42px}
+.dpet-settings [hidden]{display:none!important}
+.dpet-settings .dp-quick{display:grid;gap:12px;padding:14px;border:1px solid var(--dsw-alias-border-l1);border-radius:12px}
+.dpet-settings .dp-quick label{display:grid;gap:6px}
+.dpet-settings .dp-quick[data-dragging=true]{border-color:#6487ed;background:var(--dsw-alias-bg-layer-2)}
+.dpet-settings .dp-quick input[type=text]{padding:8px;border:1px solid var(--dsw-alias-border-l1);border-radius:8px;background:var(--dsw-alias-bg-layer-2);color:inherit}
+.dpet-settings .dp-quick-preview{width:144px;height:144px;object-fit:contain;border-radius:10px;background:var(--dsw-alias-bg-layer-2)}
 .dpet-settings {
   --ink:var(--dsw-alias-label-primary,inherit);
   --muted:var(--dsw-alias-label-secondary,GrayText);
@@ -215,6 +237,22 @@ export const settingsCSS = `
 .dpet-settings .dp-sheet img {width:100%;border-radius:9px}
 .dpet-settings .dp-filters {font-size:13px;color:var(--muted)}
 .dpet-settings summary {cursor:pointer}
+.dpet-settings .dp-drafts{display:grid;grid-template-columns:repeat(auto-fit,minmax(106px,1fr));gap:6px;margin-block:10px}
+.dpet-settings .dp-drafts button{display:grid;justify-items:center;white-space:normal;overflow-wrap:anywhere;min-width:0;height:auto;gap:3px}
+.dpet-settings .dp-drafts button[aria-current]{background:var(--tint);opacity:1}
+.dpet-settings .dp-batch{border:1px dashed var(--accent);border-radius:10px;padding:10px;margin-block:10px}
+.dpet-settings .dp-batch p{margin:5px 0 0}
+.dpet-settings .dp-quick-preview{justify-self:center}
+.dpet-settings [data-action=quick-install]:enabled{background:var(--blue);color:white}
+.dpet-settings .dp-start .dp-note{flex:1 1 160px}
+.dpet-settings .dp-start [data-action=start-making]{color:var(--accent);border-color:var(--accent);font-weight:600}
+.dpet-settings .dp-single{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.dpet-settings .dp-single>span:last-child{flex:1 1 145px}
+.dpet-settings .dp-create .dp-modes{display:grid;grid-template-columns:1fr 1fr;background:var(--soft);padding:4px;border-radius:10px;gap:4px}
+.dpet-settings .dp-create .dp-modes button{border-color:transparent}
+.dpet-settings .dp-create .dp-modes [aria-pressed=true]{background:var(--surface);color:var(--accent);border-color:var(--rule);font-weight:600}
+.dpet-settings .dp-quick .dp-note{margin:0}
+.dpet-settings .dp-quick [data-action=quick-image]{width:100%;border:1px dashed var(--accent);color:var(--accent);min-height:42px}
 .dpet-settings [hidden] {display:none!important}
 .dpet-settings textarea {font:inherit;resize:vertical;max-width:100%;min-width:0}
 .dpet-settings input[type=file] {max-width:100%;font:inherit}

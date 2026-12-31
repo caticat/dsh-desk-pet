@@ -3,7 +3,7 @@ import {React,h} from './runtime.js'
 // Only index translated controls. Private prompts and chat content stay out of search.
 const groups={
   display:'size thresholds',
-  placement:'snapToSurface physicsMotion passThrough quickMenu position.reset',
+  placement:'place.title place.desktop place.free place.composer snapToSurface physicsMotion passThrough quickMenu position.reset',
   behavior:'basicMode focusMode chatter autonomous pointerReaction nap dayCycle',
   motion:'animations decorations routines',
   notifications:'notify notify.whenFocused',
@@ -16,11 +16,12 @@ const destinations=[
   ['installed','.dp-current details.dp-lines:not(.dp-models,.dp-persona)','lines.title'],
   ['store','.dp-search','skin.store updateAlerts.label'],
   ['import','.dp-maker','skin.import'],
-  ['import','.dp-create','maker.title'],
+  ['import','.dp-create','maker.title create.quick'],
+  ['import','.dp-create','create.advanced create.batch'],
   ['mine',null,'skin.mine']
 ]
 
-export function SettingsSearch({t,show,busy}){
+export function SettingsSearch({t,show,openMaker,busy}){
   const [text,setText]=React.useState('')
   const root=React.useRef(null)
   const pending=React.useRef(null)
@@ -46,13 +47,14 @@ export function SettingsSearch({t,show,busy}){
     for(const [tab,selector,keys] of index){
       const labels=keys.split(' ').map(key=>t(key))
       const found=labels.filter(label=>label.toLowerCase().includes(query))
-      if(found.length)matches.push({tab,selector,title:[...new Set([labels[0],...found])].join(' · ')})
+      if(found.length)matches.push({tab,selector,advanced:keys.startsWith('create.advanced'),title:[...new Set([labels[0],...found])].join(' · ')})
     }
   }
   function go(row){
     if(!row || busy)return
     pending.current=[row.tab,row.selector]
-    show(row.tab,false)
+    if(row.selector==='.dp-create')openMaker(row.advanced)
+    else show(row.tab,false)
     setText('')
   }
   return h('div',{ref:root},

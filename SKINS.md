@@ -2,11 +2,17 @@
 
 ## 在本机制作 / Create locally
 
-1. 打开「本地导入 → 制作伙伴」，填写唯一 ID、中英文名称和性格。添加「悠闲」图片后，其余未指定动作显示半透明的回退预览。点击格子添加对应图片。
-2. 先导出 ZIP，再选择「安装到本机」。制作器在当前浏览器的 IndexedDB 保存一份草稿，包含原图和台词。存储不可用时请先导出。已存在的 ID 不会被覆盖。安装后在「已安装」中选择伙伴。
-3. 「动作预览 → 全部姿态对比」检查脸型、眼睛位置、衣服颜色、身体比例与脚底基线。含横排动画条的伙伴可拖动帧滑块检查边缘和接缝。默认动作使用模板不会改变原图片。
+默认使用「快速创建」填写名称并上传一张正方形图片。ID 自动生成，其他姿态复用图片。切换「高级制作」可修改 ID、双语名称、性格、姿态和台词。两个模式共用草稿，安装后可在提示中启用。
 
-Open **Import → Create a companion**. Enter a unique ID, names and personality. Add a Calm image and fill in other poses as desired. Faded previews show fallback artwork. The browser keeps one draft in IndexedDB. Export a ZIP as a backup. **Install locally** uses the same validation as regular ZIP imports and never overwrites another ID. Select the companion under **Installed**. Use **Compare all poses** and the frame slider to check for visual jumps.
+Start with **Quick create** for a name and one square image. The ID is generated and other poses reuse the image. Switch to **Advanced editor** to edit the ID, bilingual names, personality, poses and phrases. Both modes share the draft. Enable the companion from the installation notice.
+
+**批量导入**　在高级制作中选择多张同尺寸图片，或直接拖入快速创建区。按姿态键或当前语言的姿态名命名，如 `idle-calm.png`、`thinking.png`、`查阅.png`。先核对映射再确认。替换会移除该姿态原有图层。若要把多张图合成一个动作，请在单个姿态格中多选。
+
+**管理草稿**　浏览器支持 IndexedDB 时可保存 5 份草稿。展开管理区查看缩略图和保存时间。存储不可用时请在退出前导出 ZIP。已安装的 ID 仍可导出备份，生成新 ID 会创建另一位伙伴。
+
+**Batch import** accepts one matching-size image per pose. Use pose keys or localized labels as filenames. Review the mappings before confirming. Replacing a pose removes its previous layers. To animate one pose, select several frames inside its individual tile.
+
+**Manage drafts** shows up to five local drafts with thumbnails and save times. Export a ZIP if browser storage is unavailable. An installed ID can still be exported. Generate a new ID to install a separate companion.
 
 ## 伙伴公开提示词 / Public companion prompt
 

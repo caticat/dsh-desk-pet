@@ -8,7 +8,7 @@ import {inspectMotion} from './sequence.js'
 import {personality} from './personality.js'
 import { poseKeys } from '../../actions.js'
 import { React,h,services } from './runtime.js'
-import { store,writeSettings,readSettings,clampSize,useSnapshot } from './state.js'
+import { store,writeSettings,readSettings,clampSize,SIZE_MIN,SIZE_MAX,useSnapshot } from './state.js'
 import { appearance, profileList, variants, useSkins,skinMeta,manageSkin,importSkin,loadSkins } from './skins.js'
 
 const button=(title,onClick,props={})=>h('button',{type:'button',onClick,...props},title)
@@ -284,11 +284,17 @@ export function Quick({point,close}) {
   },[panel,showingPhoto])
   const ref=React.useRef(null)
   React.useEffect(()=>{
-    function dismiss(e){if(e.key==='Escape' || e.type==='pointerdown' && !ref.current?.contains(e.target))close()}
+    function dismiss(e){
+      if(e.type==='pointerdown'){if(!ref.current?.contains(e.target))close();return}
+      if(e.key!=='Escape' || e.isComposing || e.defaultPrevented)return
+      if(panel)setPanel(false)
+      else close()
+    }
     window.addEventListener('pointerdown',dismiss,true)
     window.addEventListener('keydown',dismiss)
     return ()=>{window.removeEventListener('pointerdown',dismiss,true);window.removeEventListener('keydown',dismiss)}
-  },[])
+  },[panel,close])
+  React.useEffect(()=>{if(ref.current)ref.current.scrollTop=0},[panel])
   const width=Math.min(showingPhoto?380:panel?570:235,window.innerWidth-20)
   const top=Math.max(8,Math.min(point.y,window.innerHeight-(panel?650:405)))
   function hide(minutes){store.put({hide:minutes?{until:Date.now()+60000*minutes}:{session:sessionId}});close()}
@@ -297,7 +303,7 @@ export function Quick({point,close}) {
     left:Math.max(8,Math.min(point.x,window.innerWidth-width-10)),width,maxHeight:'calc(100vh - '+(top+8)+'px)',overflow:'auto',
     borderRadius:14,boxShadow:'0 8px 32px #0003',padding:14,gap:9,background:'var(--dsw-alias-bg-layer-1,Canvas)',
     color:'var(--dsw-alias-label-primary,CanvasText)',fontSize:13}},
-    h('div',{className:'dp-head'},showingPhoto?button('‹ '+t('skin.label'),()=>setPanel(false)):h('strong',null,t('skin.label')),button('×',close,{'aria-label':t('v.close')})),
+    h('div',{className:'dp-head'},panel?button('‹ '+t('ui.back'),()=>setPanel(false),{'data-action':'quick-back'}):h('strong',null,t('skin.label')),button('×',close,{'aria-label':t('v.close')})),
     showingPhoto ? h(Moment,{key:settings.skin,id:settings.skin,t,fallback:panel.fallback}) : panel===true ? h(services.Panel) : h('div',{className:'dp-detail'},
       h('select',{value:settings.skin,'aria-label':t('skin.label'),onChange:e=>writeSettings({skin:e.target.value})},
         profileList(list||[]).map(item=>h('option',{key:item.id,value:item.id},item.builtin && variants.includes(item.id)?'DeepSeek':typeof item.name?.[services.language()]==='string'?item.name[services.language()]:item.id))),
@@ -307,12 +313,12 @@ export function Quick({point,close}) {
       h(PetChat,{key:settings.skin,skin:settings.skin,t,close}),
       button(asking?t('photo.sending'):t(mode==='local'?'photo.ask':'photo.paidAsk'),
         askPhoto,{'data-action':'moment',disabled:asking,title:t(mode==='auto'?'photo.chatHint':mode==='custom'?'photo.cost':'photo.local')}),
-      h('div',{className:'dp-head'},button('−',()=>writeSettings({size:clampSize(settings.size-8)})),settings.size+' px',
-        button('+',()=>writeSettings({size:clampSize(settings.size+8)}))),
+      h('div',{className:'dp-head'},button('−',()=>writeSettings({size:clampSize(settings.size-8)}),{'aria-label':t('ui.smaller'),disabled:settings.size<=SIZE_MIN}),settings.size+' px',
+        button('+',()=>writeSettings({size:clampSize(settings.size+8)}),{'aria-label':t('ui.larger'),disabled:settings.size>=SIZE_MAX})),
       settings.basicMode || settings.focusMode ?
-        button(t(settings.basicMode?'basicMode.label':'focusMode.label')+' · '+t('v.resume'),()=>{store.put({pauseUntil:null});writeSettings({basicMode:false,focusMode:false})}) :
+        button(settings.basicMode?t('ui.leaveBasic'):t('focusMode.label')+' · '+t('v.resume'),()=>{if(!settings.basicMode)store.put({pauseUntil:null});writeSettings(settings.basicMode?{basicMode:false}:{focusMode:false})}) :
         button(t(pauseUntil?'hub.resume':'hub.pause'),()=>store.put({pauseUntil:pauseUntil?null:Date.now()+600000,speechTest:null}),{'data-action':'pause-ten'}),
       button(t('v.hide10'),()=>hide(10)),button(t('v.hide30'),()=>hide(30)),
       sessionId && button(t('v.session'),()=>hide(0)),
-      button(t('v.openPanel'),()=>setPanel(true))))
+      button(t('v.openPanel'),()=>setPanel(true),{'data-action':'quick-settings'})))
 }

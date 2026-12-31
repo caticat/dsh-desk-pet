@@ -34,6 +34,17 @@ function bounds(img) {
 const slots=['current','2','3','4','5']
 // Keep only unsaved work in this window, including failed writes after unmount.
 const unsaved=new Map()
+function DraftThumb({file}){
+  const [src,setSrc]=React.useState('')
+  React.useEffect(()=>{
+    if(!file)return
+    const url=URL.createObjectURL(file)
+    setSrc(url)
+    return ()=>URL.revokeObjectURL(url)
+  },[file])
+  return file && src ? h('img',{alt:'',src,width:44,height:44}):null
+}
+
 export function SkinMaker(props) {
   const [slot,setSlot]=React.useState(()=>{
     try{
@@ -51,8 +62,11 @@ export function SkinMaker(props) {
   }})
 }
 
-function Editor({ t, busy, install, catalog=[], installed=[],slot,switchSlot,keepOpen }) {
+function Editor({ t, creation, busy, install, catalog=[], installed=[],slot,switchSlot,keepOpen }) {
   const [expanded,setExpanded]=React.useState(!!keepOpen)
+  const [advanced,setAdvanced]=React.useState(false)
+  const [batch,setBatch]=React.useState(null)
+  const [draggingImage,setDraggingImage]=React.useState(false)
   const [source,setSource]=React.useState('')
   const [copying,setCopying]=React.useState(false)
   const [fps,setFps]=React.useState(8)
@@ -60,6 +74,16 @@ function Editor({ t, busy, install, catalog=[], installed=[],slot,switchSlot,kee
   const available = storageAvailable()
   const [storage,setStorage] = React.useState('loading')
   const ready = storage !== 'loading'
+  const maker=React.useRef(null)
+  const requested=React.useRef(keepOpen?creation:null)
+  React.useEffect(()=>{
+    if(!ready || !creation || creation===requested.current || !maker.current)return
+    requested.current=creation
+    maker.current.open=true
+    setAdvanced(creation.advanced)
+    setBatch(null)
+    maker.current.querySelector('summary')?.scrollIntoView({block:'nearest'})
+  },[ready,creation])
   const baseline = React.useRef(null)
   const [savedAt,setSavedAt]=React.useState(0)
   const [retry,setRetry]=React.useState(0)
@@ -94,7 +118,8 @@ function Editor({ t, busy, install, catalog=[], installed=[],slot,switchSlot,kee
     Promise.all(slots.filter(key=>key!==slot).map(async key=>{
       const saved=unsaved.get(key)||await draftStore(undefined,key)
       const label=saved?.meta?.label || saved?.meta?.zh || saved?.meta?.en || saved?.meta?.id
-      return [key,saved?{label}:null]
+      const cover=saved?.art?.['idle-calm']
+      return [key,saved?{label,savedAt:saved.savedAt,file:cover?.still||cover?.file}:null]
     })).then(entries=>{if(active)setDirectory(Object.fromEntries(entries))}).catch(()=>{})
     return ()=>{active=false}
   },[expanded,available,storage,slot])
@@ -112,6 +137,7 @@ function Editor({ t, busy, install, catalog=[], installed=[],slot,switchSlot,kee
         const restored=Object.fromEntries(Object.entries(data.art).map(([key,item])=>[key,view(item)]))
         baseline.current={meta:data.meta,draft:data.draft,art:restored}
         setSavedAt(saved?.savedAt||0)
+        setAdvanced(data.advanced ?? (Object.keys(data.art).some(key=>key!=='idle-calm') || !!(data.meta.persona || data.meta.sequences || data.meta.reactions || data.meta.motion || !data.meta.id)))
         setMeta(data.meta)
         setDraft(data.draft)
         setArt(restored)
@@ -130,7 +156,7 @@ function Editor({ t, busy, install, catalog=[], installed=[],slot,switchSlot,kee
   },[])
   function snapshot(){
     const items=Object.fromEntries(Object.entries(art).map(([key,item])=>[key,{...item,url:undefined}]))
-    return {meta,draft,art:items,savedAt:Date.now()}
+    return {advanced,meta,draft,art:items,savedAt:Date.now()}
   }
   async function duplicate(){
     setWorking(true)
@@ -142,6 +168,8 @@ function Editor({ t, busy, install, catalog=[], installed=[],slot,switchSlot,kee
     }catch(e){setError(e.message==='hub.occupied'?'hub.occupied':'draft.error')}
     finally{setWorking(false)}
   }
+  const empty = !Object.keys(art).length && !meta.label && !meta.id && !meta.en && !meta.zh &&
+      !Object.keys(draft).length && !meta.persona && !meta.bindings && !meta.sequences && !meta.effects && !meta.reactions && !meta.pastimes && meta.personality==='playful'
   React.useEffect(()=>{
     // Only a successful read followed by an edit may replace the existing draft.
     if (storage === 'loading') return
@@ -149,8 +177,6 @@ function Editor({ t, busy, install, catalog=[], installed=[],slot,switchSlot,kee
     if (initial && initial.meta === meta && initial.art === art && initial.draft === draft) return
     baseline.current = null
     const data=snapshot()
-    const empty = !Object.keys(art).length && !meta.label && !meta.id && !meta.en && !meta.zh &&
-      !Object.keys(draft).length && !meta.persona && !meta.bindings && !meta.sequences && !meta.effects && !meta.reactions && !meta.pastimes && meta.personality==='playful'
     if(empty)unsaved.delete(slot)
     else unsaved.set(slot,data)
     if(storage!=='ready')return
@@ -168,6 +194,7 @@ function Editor({ t, busy, install, catalog=[], installed=[],slot,switchSlot,kee
     setMeta({id:'',zh:'',en:'',personality:'playful'})
     setDraft({})
     setArt({})
+    setBatch(null)
     setReset(false)
     setError('')
   }
@@ -178,11 +205,14 @@ function Editor({ t, busy, install, catalog=[], installed=[],slot,switchSlot,kee
       Math.abs(b.bottom-base.bottom)>13 || Math.abs(b.height-base.height)>base.height*.2))
   })
   const locked = busy || working || !ready
+  const {allSequences,broken,inactive}=inspectMotion(meta,art,idleDefaults(meta.personality))
+  const incomplete=locked || !meta.id || invalidId || !art['idle-calm'] || !!batch || broken.length>0
   function replaced(prev,key){
     if(!prev.motion?.whaleCorners?.includes(key))return prev
     return {...prev,motion:{...prev.motion,whaleCorners:prev.motion.whaleCorners.filter(k=>k!==key)}}
   }
   function remove(key) {
+    setBatch(null)
     const copy = { ...art }
     URL.revokeObjectURL(copy[key].url)
     urls.current.delete(copy[key].url)
@@ -195,7 +225,6 @@ function Editor({ t, busy, install, catalog=[], installed=[],slot,switchSlot,kee
     setArt(copy)
     setError('')
   }
-  const {allSequences,broken,inactive}=inspectMotion(meta,art,idleDefaults(meta.personality))
   function repair(){
     const sequences={}
     for(const [event,seq] of Object.entries(meta.sequences||{})){
@@ -224,14 +253,67 @@ function Editor({ t, busy, install, catalog=[], installed=[],slot,switchSlot,kee
     try{
       const data=await fromInstalled(skin,bounds)
       clearDraft()
+      setAdvanced(true)
       setMeta(data.meta)
       setDraft(data.draft)
       setArt(Object.fromEntries(Object.entries(data.art).map(([key,item])=>[key,view(item)])))
       setCopying(false)
     }catch{setError('maker.error')}finally{setWorking(false)}
   }
+  const nameKey=services.language?.()==='en'?'en':'zh'
+  const otherKey=nameKey==='zh'?'en':'zh'
+  const newId=()=> 'pet-'+Math.random().toString(36).slice(2,12)
+  function review(files){
+    if(locked || !files.length)return
+    setError('')
+    setBatch(null)
+    if(files.reduce((sum,file)=>sum+file.size,0)>32*1048576)return setError('skin.limits')
+    if(files.length>poseKeys.length)return setError('create.match')
+    const rows=files.map(file=>{
+      const stem=file.name.replace(/\.(png|webp|gif)$/i,'').toLowerCase()
+      return {file,key:poseKeys.find(k=>stem===k || stem===t('pose.'+k).toLowerCase())}
+    })
+    if(rows.some(row=>!row.key)||new Set(rows.map(row=>row.key)).size!==rows.length)return setError('create.unmatched')
+    setBatch(rows)
+  }
+  function drop(e){
+    e.preventDefault()
+    setDraggingImage(false)
+    const files=Array.from(e.dataTransfer.files||[])
+    if(locked || !files.length)return
+    if(!advanced && files.length===1)return choose('idle-calm',files)
+    setAdvanced(true)
+    review(files)
+  }
+  async function applyBatch(){
+    if(!batch || locked)return
+    setWorking(true)
+    try{
+      const next={...art}
+      let updated={...meta,bindings:{...meta.bindings}}
+      for(const {file,key} of batch){
+        const item=await framesFrom([file],bounds)
+        if(item.clip)item.clip.fps=fps
+        next[key]=item
+        updated=replaced(updated,key)
+        updated.bindings[key]=''
+        if(key==='idle-calm')updated.preview=undefined
+      }
+      if(new Set(Object.values(next).map(item=>item.size)).size!==1)throw Error('maker.canvas')
+      for(const {key} of batch){
+        next[key]=view(next[key])
+        if(art[key]){URL.revokeObjectURL(art[key].url);urls.current.delete(art[key].url)}
+      }
+      setArt(next)
+      setMeta(updated)
+      setBatch(null)
+      setError('')
+    }catch(e){setError(e.message==='skin.limits'?e.message:'maker.canvas')}
+    finally{setWorking(false)}
+  }
   async function choose(key, files) {
     if (!files.length || locked) return
+    setBatch(null)
     setWorking(true)
     try {
       const item=await framesFrom(files,bounds)
@@ -248,7 +330,7 @@ function Editor({ t, busy, install, catalog=[], installed=[],slot,switchSlot,kee
     finally{setWorking(false)}
   }
   async function build(save) {
-    if(taken)return setError('maker.taken')
+    if(taken && save!==true)return setError('maker.taken')
     setWorking(true)
     setError('')
     try {
@@ -283,7 +365,7 @@ function Editor({ t, busy, install, catalog=[], installed=[],slot,switchSlot,kee
   }
   const fast=[...new Set(allSequences.filter(([key,seq])=>timing(key,seq,meta.motion,idleActivities.includes(key)?idleDuration(meta.personality):null).compressed).map(([key])=>key))]
   const labels=keys=>keys.map(key=>t('pose.'+key)).join(' · ')
-  return h('details', { name:'dp-import',className: 'dp-maker dp-create',open:keepOpen||undefined,onToggle:e=>{setExpanded(e.currentTarget.open);if(!e.currentTarget.open)cancelConfirm()} },
+  return h('details', { ref:maker,name:'dp-import',className: 'dp-maker dp-create',open:keepOpen||undefined,onToggle:e=>{setExpanded(e.currentTarget.open);if(!e.currentTarget.open)cancelConfirm()} },
     h('summary', null, t('maker.title')+' · '+t('hub.slot')+' '+(slot==='current'?1:slot)+(meta.label?' · '+meta.label:'')),
     h('div',{className:'dp-actions dp-community'},
       available && h('select',{'aria-label':t('hub.slot'),'data-action':'draft-slot',value:slot,disabled:locked || status==='draft.saving',onChange:e=>status==='draft.error'?setDiscard(e.target.value):switchSlot(e.target.value)},
@@ -301,6 +383,14 @@ function Editor({ t, busy, install, catalog=[], installed=[],slot,switchSlot,kee
         h('button',{type:'button',onClick:()=>setDiscard('')},t('sub.cancel')))),
     available && h('details',{className:'dp-community'},
       h('summary',null,t('hub.organize')+(savedAt?' · '+new Date(savedAt).toLocaleString():'')),
+      h('div',{className:'dp-drafts'},slots.map((key,i)=>{
+        const current=key===slot
+        const info=current?{file:art['idle-calm']?.still||art['idle-calm']?.file,savedAt,label:meta.label||meta.zh||meta.en||meta.id}:directory[key]
+        return h('button',{key,type:'button',disabled:current || locked || status==='draft.saving','aria-current':current?'true':undefined,
+          'data-slot':key,onClick:()=>status==='draft.error'?setDiscard(key):switchSlot(key)},
+          h(DraftThumb,{file:info?.file}),h('span',null,(i+1)+' · '+(info?.label||t(info?'hub.used':'hub.free'))),
+          info?.savedAt?h('small',null,new Date(info.savedAt).toLocaleString()):null)
+      })),
       h('label',null,t('hub.label'),h('input',{type:'text',maxLength:32,disabled:locked,'data-action':'draft-name',value:meta.label||'',onChange:e=>setMeta({...meta,label:e.target.value})})),
       h('div',{className:'dp-actions'},
         h('select',{value:destination,disabled:locked,'aria-label':t('hub.dest'),'data-action':'draft-target',onChange:e=>{setDestination(e.target.value);setError('')}},
@@ -308,12 +398,43 @@ function Editor({ t, busy, install, catalog=[], installed=[],slot,switchSlot,kee
         h('button',{type:'button','data-action':'draft-copy',onClick:duplicate,disabled:locked||!destination||!!directory[destination]||status==='draft.saving'},t('hub.duplicate'))),
       error==='hub.occupied' && h('span',{role:'alert'},t(error))),
     copying && h('p',{role:'alert',className:'dp-warning'},t('hub.overwrite')),
-    h('p', { className: 'dp-note' }, t('maker.hint')),
+    h('div',{className:'dp-actions dp-modes',role:'group','data-action':'create-mode','aria-label':t('create.mode')},
+      [false,true].map(mode=>h('button',{key:String(mode),type:'button','aria-pressed':advanced===mode,
+        disabled:locked,onClick:()=>{if(mode===advanced)return;setError('');setAdvanced(mode);setBatch(null);setDraggingImage(false);cancelConfirm()}},t(mode?'create.advanced':'create.quick')))),
+    h('p', { className: 'dp-note' }, t(advanced?'maker.hint':'create.hint')),
     h('div',{className:'dp-head'},
       h('span',{className:'dp-note',role:'status'},status && t(status)),
-      h('button',{type:'button',disabled:locked,'data-action':'clear-draft',onClick:()=>reset ? clearDraft() : (setCopying(false),setReset(true))},
+      h('button',{type:'button',hidden:empty && !savedAt && !reset,disabled:locked,'data-action':'clear-draft',onClick:()=>reset ? clearDraft() : (setCopying(false),setReset(true))},
         t(reset?'draft.sure':'draft.clear')),
       reset && h('button',{type:'button',onClick:()=>setReset(false)},t('sub.cancel'))),
+    !advanced && h('div',{className:'dp-quick','data-dragging':draggingImage,
+      onDragOver:e=>{e.preventDefault();if(!locked)setDraggingImage(true)},
+      onDragLeave:e=>{if(!e.currentTarget.contains(e.relatedTarget))setDraggingImage(false)},
+      onDrop:drop},
+      h('label',null,t('create.name'),h('input',{type:'text',maxLength:48,disabled:locked,
+        value:meta[nameKey],placeholder:meta[otherKey], 'data-action':'quick-name',
+        onChange:e=>{
+          const name=e.target.value
+          setMeta(prev=>({...prev,[nameKey]:name,id:prev.id || (name.trim()?newId():'')}))
+        }})),
+      (taken || invalidId || (!meta.id && (meta.zh.trim()||meta.en.trim()))) && h('div',{role:'alert',className:'dp-warning'},
+        t(taken?'maker.taken':invalidId?'v.idFormat':'hub.needId'),
+        h('button',{type:'button',disabled:locked,'data-action':'quick-id',onClick:()=>setMeta({...meta,id:newId()})},t('create.id'))),
+      h('div',{className:'dp-head'},
+        h('button',{type:'button',disabled:locked,'data-action':'quick-image',
+          onClick:e=>e.currentTarget.nextElementSibling.click()},
+          t(art['idle-calm']?'create.replace':'create.image')),
+        h('input',{type:'file',hidden:true,accept:'.png,.webp,.gif',onChange:e=>{
+          choose('idle-calm',Array.from(e.target.files||[]).slice(0,1));e.target.value=''
+        }})),
+      art['idle-calm'] && h('img',{src:art['idle-calm'].url,alt:t('create.preview'),className:'dp-quick-preview'}),
+      h('p',{className:'dp-note'},t(Object.keys(art).some(key=>key!=='idle-calm')?'create.keep':'create.fallback')),
+      h('small',{className:'dp-note'},t('create.drop')),
+      broken.length>0 && h('p',{role:'alert'},t('maker.missingFrame')+' · '+t('create.advanced')),
+      h('button',{type:'button',disabled:incomplete || !(meta.zh.trim() || meta.en.trim()) || taken,
+        'data-action':'quick-install',onClick:()=>build(false)},t('maker.install')),
+      h('button',{type:'button',disabled:incomplete,'data-action':'quick-export',onClick:()=>build(true)},t('maker.export'))),
+    h('div',{hidden:!advanced},
     h('h4',null,t('hub.basic')),
     (taken || invalidId) && h('span',{role:'alert',className:'dp-note dp-invalid'},t(taken?'maker.taken':'v.idFormat')),
     h('div', { className: 'dp-maker-meta' },
@@ -324,6 +445,14 @@ function Editor({ t, busy, install, catalog=[], installed=[],slot,switchSlot,kee
         onChange: e => setMeta({ ...meta, personality: e.target.value }) },
         ['playful','focused','quiet'].map(value => h('option', { key: value, value }, t('profile.' + value)))))),
     h('h4',null,t('hub.assets')),
+    h('div',{className:'dp-batch',onDragOver:e=>e.preventDefault(),onDrop:drop},
+      h('button',{type:'button',disabled:locked,'data-action':'batch-pick',onClick:e=>e.currentTarget.nextElementSibling.click()},t('create.batch')),
+      h('input',{type:'file',multiple:true,hidden:true,accept:'.png,.webp,.gif',onChange:e=>{review(Array.from(e.target.files));e.target.value=''}}),
+      h('p',{className:'dp-note'},t('create.match')),
+      batch && h('div',null,batch.map(({key,file})=>h('div',{key},file.name+' → '+t('pose.'+key)+(art[key]?' · '+t('create.replace'):''))),
+        h('button',{type:'button',disabled:locked,'data-action':'batch-apply',onClick:applyBatch},t('v.confirm')),
+        h('button',{type:'button',disabled:locked,onClick:()=>{setBatch(null);setError('')}},t('sub.cancel'))),
+      error && h('div',{className:'dp-warning'},t(error))),
     h('p',{className:'dp-note'},t('hub.frames')),
     h('label',{className:'dp-head'},t('hub.rate')+' · '+fps+' fps',
       h('input',{type:'range',min:1,max:24,value:fps,onChange:e=>setFps(Number(e.target.value))})),
@@ -384,28 +513,29 @@ function Editor({ t, busy, install, catalog=[], installed=[],slot,switchSlot,kee
           shown?h(WhaleArt,{draft:{poses:stills,motion:{effects:meta.effects,whaleCorners:meta.motion?.whaleCorners}},
             pose:shown,event:effectEvent,size:104,level:actions[effectEvent].level}):
             h(WorkingFx,{effect,pose:effectEvent,level:actions[effectEvent].level})))),
-    ready && h(ReactionEditor,{meta,setMeta,art,t,locked,expanded}),
-    ready && h(Timeline,{meta,setMeta,art,t,locked,expanded}),
+    ready && h(ReactionEditor,{meta,setMeta,art,t,locked,expanded:expanded && advanced}),
+    ready && h(Timeline,{meta,setMeta,art,t,locked,expanded:expanded && advanced}),
     h('h4',null,t('hub.voice')),
     h('details',{name:'dp-making',className:'dp-lines'},h('summary',null,t('role.public')),
       h('p',{className:'dp-note'},t('role.author')),
       h('textarea',{className:'dp-prompt','data-action':'maker-persona','aria-label':t('role.public'),rows:5,
         disabled:locked,value:meta.persona||'',onChange:e=>setMeta({...meta,persona:e.target.value})})),
     ready && h('fieldset',{disabled:locked,style:{border:0,minWidth:0,padding:0,margin:0}},h(LineEditor,{skin:{id:'',motion:{personality:meta.personality,reactions:meta.reactions}},name:meta.zh || meta.en || meta.id || t('maker.title'),draft,onEdit:setDraft,t})),
-    h('h4',null,t('hub.finish')),
-    h('div',{className:'dp-note',role:'status','data-action':'maker-review'},
+    ),
+    h('h4',{hidden:!advanced},t('hub.finish')),
+    h('div',{className:'dp-note',hidden:!advanced,role:'status','data-action':'maker-review'},
       t('hub.coverage')+' '+Object.keys(art).length+' / '+poseKeys.length+' · '+t('hub.reuse')+' '+(art['idle-calm']?poseKeys.length-Object.keys(art).length:0),
       !meta.id && h('p',null,t('hub.needId')),
       broken.length>0 && h('p',{className:'dp-warning'},t('maker.missingFrame')+' '+labels(broken.map(([key])=>key))),
       inactive.length>0 && h('p',{className:'dp-warning'},t('hub.inactiveIdle')+' '+labels(inactive)),
       fast.length>0 && h('p',null,t('hub.fit')+' '+labels(fast))),
-    !art['idle-calm'] && h('p',{className:'dp-note'},t('maker.need')),
-    h('div', { className: 'dp-actions' },
-      h('button',{type:'button',disabled:locked || taken || invalidId,'data-action':'maker-submit',onClick:()=>build('submit')},t('sub.open')),
+    advanced && !art['idle-calm'] && h('p',{className:'dp-note'},t('maker.need')),
+    h('div', { className: 'dp-actions',hidden:!advanced },
+      h('button',{type:'button',disabled:incomplete || taken,'data-action':'maker-submit',onClick:()=>build('submit')},t('sub.open')),
       h('span', null, t('maker.count',{count:Object.keys(art).length})),
-      h('button', { type: 'button', disabled:locked || taken || invalidId,'data-action':'maker-export', onClick: () => build(true) }, t('maker.export')),
-      h('button', { type: 'button', disabled:locked || taken || invalidId,'data-action':'maker-install', onClick: () => build(false) }, t('maker.install'))),
-    submission && h(Submission,{skin:{id:meta.id,persona:meta.persona,name:{zh:meta.zh,en:meta.en},speech:normalizeSpeech(draft)},
+      h('button', { type: 'button', disabled:incomplete,'data-action':'maker-export', onClick: () => build(true) }, t('maker.export')),
+      h('button', { type: 'button', disabled:incomplete || taken,'data-action':'maker-install', onClick: () => build(false) }, t('maker.install'))),
+    advanced && submission && h(Submission,{skin:{id:meta.id,persona:meta.persona,name:{zh:meta.zh,en:meta.en},speech:normalizeSpeech(draft)},
       pack:submission,preview:art['idle-calm']?.url,t,catalog}),
     error && h('span', { role: 'alert', className: 'dp-note' }, t(error)))
 }

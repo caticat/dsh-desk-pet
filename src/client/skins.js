@@ -1,3 +1,4 @@
+import {hostRequest} from './deadline.js'
 import { isChibiCompanion, isStoreCompanion, standingRoles, bundledNames, byCompanionOrder, publicPersona, resolvePose, normalizeSpeech, required as BASE_POSES, normalizeMotion } from '../../actions.js'
 import { React } from './runtime.js'
 import { DEFAULT_SKIN, normalizeSkin, store, writeSettings } from './state.js'
@@ -179,8 +180,7 @@ export function loadSkins(query) {
   var request = ++skinRequest
   if (typeof window.fetch !== 'function') return Promise.resolve()
   putSkins({ refreshing: !!query })
-  return window
-    .fetch(routeBase() + '/skins' + (query || ''), { headers: { accept: 'application/json' } })
+  return hostRequest(routeBase() + '/skins' + (query || ''), { headers: { accept: 'application/json' } })
     .then(function (resp) {
       if (!resp.ok) throw new Error('HTTP ' + resp.status)
       return resp.json()
@@ -235,7 +235,7 @@ export function loadSkins(query) {
 // A successful mutation is final. A failed GET must never replay a write.
 async function reconcileSkin(entry) {
   const item=normalizeSkinEntry(entry)
-  if(item && item.poses) {
+  if(item && (item.poses || item.rig)) {
     const old=skinMeta(item.id)
     const list=skinState.list.filter(s=>s.id!==item.id)
     if(old)item.backupVersion=entry.backupVersion || (old.version!==item.version?old.version:old.backupVersion)
@@ -251,11 +251,14 @@ export function downloadSkin(id, activate) {
   const key=window.crypto?.randomUUID?.() || (window.crypto?.getRandomValues && Array.from(window.crypto.getRandomValues(new Uint32Array(4)),v=>v.toString(16).padStart(8,'0')).join(''))
   const url=routeBase()+'/skins/progress?key='+key
   let timer
+  let polling=false
   if (key) timer=window.setInterval(async()=>{
+    if(polling)return
+    polling=true
     try {
-      const result=await (await window.fetch(url,{cache:'no-store'})).json()
+      const result=await (await hostRequest(url,{cache:'no-store'})).json()
       if (skinState.job===url && result.total) putSkins({progress:result})
-    } catch { /* The download request reports the final result. */ }
+    } catch { /* The download request reports the final result. */ } finally {polling=false}
   },600)
   putSkins({ busy: id, job:key?url:null, progress:null, retry:null })
   return window
