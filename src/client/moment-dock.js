@@ -1,3 +1,4 @@
+import {StageButton} from './stage.js'
 import {React,h,services} from './runtime.js'
 
 // One local card per session. Never add synthetic model messages or use
@@ -37,7 +38,7 @@ export async function publishMoment(id,card){
 }
 
 export function MomentDock({sessionId}){
-  return sessionId?h(Card,{key:sessionId,id:sessionId}):null
+  return sessionId?h(React.Fragment,null,h(StageButton,{id:sessionId}),h(Card,{key:sessionId,id:sessionId})):null
 }
 
 function Card({id}){

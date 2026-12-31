@@ -1,10 +1,11 @@
-import { poseKeys, petEffects, normalizeMotion, speechEvents } from '../../actions.js'
+import {voiceProfile} from './voice-profile.js'
+import { normalizeModeLabels, poseKeys, petEffects, normalizeMotion, speechEvents } from '../../actions.js'
 import { React } from './runtime.js'
 
 var STORAGE_KEY = 'dsh-desk-pet.settings'
 
 export var SIZE_MIN = 32
-export var SIZE_MAX = 256
+export var SIZE_MAX = 512
 // Skins are data-driven: the built-in whale and slime plus any skin the
 // Host route reports from `~/.dsh/desk-pet-skins`. Only the shape of an id
 // is constrained here so an unknown id never breaks rendering.
@@ -74,6 +75,7 @@ export function readSettings(backup) {
     ...behaviorDefaults,
     schema:2, motionStyle:"gentle", decorations:true, physicsMotion:true, focusMode:false, routines:true, dayCycle:false, quickMenu:true, companionStats:false, updateAlerts:false,
     passThrough: false,
+    modeLabels: {}, voices: {},
     lines: {},
     personalities: {},
     defaultActions: {},
@@ -98,6 +100,13 @@ export function readSettings(backup) {
     if (!raw) return next
     var parsed = JSON.parse(raw)
     if (!parsed || typeof parsed !== 'object') return next
+    for(const [id,profile] of Object.entries(parsed.voices||{})){
+      if(/^[a-z0-9][a-z0-9_-]{0,47}$/.test(id))next.voices[id]=voiceProfile(profile)
+    }
+    for(const [id,raw] of Object.entries(parsed.modeLabels||{})){
+      const labels=normalizeModeLabels(raw)
+      if(SKIN_ID_RE.test(id)&&Object.keys(labels).length)next.modeLabels[id]=labels
+    }
     const look=parsed.appearances?.deepseek
     if(['deepseek','deepseek-live2d','deepseek-3d'].includes(look))next.appearances.deepseek=look
     next.recordedOnly=parsed.recordedOnly===true
@@ -213,6 +222,8 @@ export var store = (function () {
       return state
     },
     put: function (patch) {
+      if(state.stage && (patch.sessionId!==undefined && patch.sessionId!==state.stage.id ||
+          patch.settings && patch.settings.skin!==state.stage.skin || patch.desktopId || patch.hide))patch={...patch,stage:null}
       var next = null
       for (var key in patch) {
         var equal = key === 'anchor'
@@ -247,6 +258,17 @@ export var store = (function () {
   }
 })()
 
+// A stale window saving unrelated preferences must not roll back voice bindings.
+export function savedVoices(){
+  const saved=JSON.parse(window.localStorage.getItem(STORAGE_KEY)||'{}')
+  const voices=saved.voices??{}
+  if(!voices||Array.isArray(voices)||typeof voices!=='object')throw Error('voices')
+  for(const [id,profile] of Object.entries(voices)){
+    if(!/^[a-z0-9][a-z0-9_-]{0,47}$/.test(id)||!profile||typeof profile!=='object')throw Error('voices')
+  }
+  return voices
+}
+
 export function writeSettings(patch) {
   var current = store.get()
   var settings = Object.assign({}, current.settings, patch)
@@ -256,6 +278,10 @@ export function writeSettings(patch) {
     settings.thresholds = normalizeThresholds(patch.thresholds)
   }
   try {
+    if(!patch.voices && !current.unsaved){
+      const saved=savedVoices()
+      if(JSON.stringify(saved)!==JSON.stringify(settings.voices))settings.voices=saved
+    }
     window.localStorage.setItem(STORAGE_KEY, JSON.stringify(Object.assign({}, settings, { surfaceMigration: true })))
   } catch (error) {
     persisted=false

@@ -10,6 +10,8 @@ const groups={
   tools:'hub.stats'
 }
 const destinations=[
+  ['installed','.dp-mode-labels','mode.title mode.enter mode.exit stage.open'],
+  ['preferences','[data-action="voice-setup"]','stage.voice stage.language stage.voiceName stage.rate stage.volume stage.cloud stage.read mic.title mic.local mic.language mic.hold mic.barge'],
   ['installed','.dp-persona','role.title role.prompt role.address'],
   ['installed','.dp-models','model.title photo.mode photo.context'],
   ['installed','[data-action="preview-toggle"]','preview.open profile.title fx.title'],

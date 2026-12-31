@@ -8,13 +8,13 @@ import {readLimited} from './skin-files.js'
 // One local, opt-in window. No command, file path or URL comes from the client.
 let owner
 const loopback=new Set(['127.0.0.1','::1','::ffff:127.0.0.1'])
-export function localDesktop(req){
+export function localDesktop(req,kind='desktop'){
   try{
     const origin=new URL(req.headers.origin)
     return process.platform==='win32' && loopback.has(req.socket.remoteAddress) &&
       ['localhost','127.0.0.1','[::1]'].includes(origin.hostname) &&
       origin.host===req.headers.host && ['http:','https:'].includes(origin.protocol) &&
-      req.headers['x-dsh-desk-pet']==='desktop' && req.headers['sec-fetch-site']==='same-origin'
+      req.headers['x-dsh-desk-pet']===kind && req.headers['sec-fetch-site']==='same-origin'
   }catch{return false}
 }
 export function stopDesktop(){

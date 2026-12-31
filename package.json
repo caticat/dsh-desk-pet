@@ -1,6 +1,6 @@
 {
   "name": "dsh-desk-pet",
-  "version": "2.19.0",
+  "version": "2.20.0-beta.8",
   "description": "Companion for DeepSeek Harness with individual chats, personas, animations and phrases. DeepSeek defaults to Live2D with optional layered and Blender GLB appearances.",
   "type": "module",
   "author": "caticat",
@@ -22,6 +22,8 @@
   "files": [
     "index.js",
     "desktop.js",
+    "voice-library.js",
+    "voice-unpack.js",
     "runtime/desktop.ps1",
     "pet-models.js",
     "photo-prompt.js",
@@ -35,6 +37,9 @@
     "COMMUNITY.md",
     "scripts/test-community.mjs",
     "SKINS.md",
+    "docs/development-handoff.md",
+    "docs/companion-window.md",
+    "docs/model-support.md",
     "actions.js",
     "client.js",
     "cordis.patch.yml",
@@ -80,6 +85,9 @@
     "node": ">=20"
   },
   "scripts": {
+    "check:handoff": "npm run check && npm run check:source && npm run verify && node scripts/test-deepseek-pose.mjs",
+    "test:ui": "node scripts/test-stage.mjs && node scripts/test-appearance.mjs --voice && node scripts/test-appearance.mjs --scale --recorded",
+    "test:voice": "node scripts/test-voice-library.mjs && node scripts/test-stage.mjs --audio",
     "bench:recorded": "node scripts/test-appearance.mjs --recorded --bench",
     "verify": "node scripts/check-bundle.mjs && node scripts/check-skins.mjs && node scripts/test-motion-quality.mjs && node smoke.mjs && node scripts/test-store.mjs && node scripts/test-community.mjs && node scripts/inspect-skin.mjs assets/my-pet.zip",
     "inspect:skin": "node scripts/inspect-skin.mjs",
@@ -99,11 +107,15 @@
     "context-meter"
   ],
   "dependencies": {
+    "seek-bzip": "2.0.0",
     "semver": "7.7.3",
     "yauzl": "3.4.0"
   },
   "devDependencies": {
     "esbuild": "0.25.12",
+    "playwright-core": "1.66.1",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
     "three": "0.180.0"
   }
 }

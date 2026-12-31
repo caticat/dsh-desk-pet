@@ -33,7 +33,7 @@ export function recordedSize(size,dpr,quality,hd){
 }
 export function resolution(size,quality,dpr){
   const scale=quality==='high'?4:quality==='eco'?1:2
-  return Math.max(128,Math.min(512,Math.ceil(size*Math.max(scale,Math.min(2,dpr))/32)*32))
+  return Math.max(128,Math.min(size>256 && quality!=='eco'?1024:512,Math.ceil(size*Math.max(scale,Math.min(2,dpr))/32)*32))
 }
 
 export function reactionFrames(pose,zone,repeat){

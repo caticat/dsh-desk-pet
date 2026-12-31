@@ -8,6 +8,7 @@ import {inspectMotion} from './sequence.js'
 import {personality} from './personality.js'
 import { poseKeys } from '../../actions.js'
 import { React,h,services } from './runtime.js'
+import {saveVoicePatch} from './voice-links.js'
 import { store,writeSettings,readSettings,clampSize,SIZE_MIN,SIZE_MAX,useSnapshot } from './state.js'
 import { appearance, profileList, variants, useSkins,skinMeta,manageSkin,importSkin,loadSkins } from './skins.js'
 
@@ -47,8 +48,10 @@ export function Manager({skin,t,busy,run,catalog=[]}) {
 }
 
 // Single-companion files never carry global settings, links or other roles.
-const fields=['appearances','personalities','poseOverrides','movement','defaultActions','effectOverrides','lines']
+const fields=['modeLabels','voices','appearances','personalities','poseOverrides','movement','defaultActions','effectOverrides','lines']
 const sections=[
+  ['stage.voice',['voices']],
+  ['mode.title',['modeLabels']],
   ['rig.look',['appearances']],
   ['profile.title',['personalities']],
   ['hub.drawing',['poseOverrides']],
@@ -128,8 +131,18 @@ export function Maintenance({t,skinText,openInstalled}) {
   function applyBackup(){
     const selected=restore.single?restore.sections.filter(s=>choices.includes(s.title)).flatMap(s=>s.changed):null
     if(selected && !selected.length && !include)return
-    const finish=failed=>{
-      const ok=writeSettings(restore.single?companionPatch(restore,restore.skin,store.get().settings,selected):{...restore,skin:target,companionStats:store.get().settings.companionStats})
+    const finish=async failed=>{
+      setWorking(true)
+      const patch=voices=>restore.single?companionPatch(restore,restore.skin,{...store.get().settings,voices},selected):{...restore,skin:target,companionStats:store.get().settings.companionStats}
+      let ok
+      try{
+        const current=store.get().settings.voices
+        const next=patch(current)
+        if(!next.voices || JSON.stringify(current)===JSON.stringify(next.voices)){
+          delete next.voices
+          ok=writeSettings(next)
+        }else ok=await saveVoicePatch(patch)
+      }catch{setMsg('hub.backupFailed');setWorking(false);return}
       setRestore(null)
       setMsg(failed.length?{failed}:ok?'v.done':'')
       setWorking(false)

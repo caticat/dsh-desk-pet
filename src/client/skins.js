@@ -1,5 +1,5 @@
 import {hostRequest} from './deadline.js'
-import { isChibiCompanion, isStoreCompanion, standingRoles, bundledNames, byCompanionOrder, publicPersona, resolvePose, normalizeSpeech, required as BASE_POSES, normalizeMotion } from '../../actions.js'
+import { normalizeModeLabels, isChibiCompanion, isStoreCompanion, standingRoles, bundledNames, byCompanionOrder, publicPersona, resolvePose, normalizeSpeech, required as BASE_POSES, normalizeMotion } from '../../actions.js'
 import { React } from './runtime.js'
 import { DEFAULT_SKIN, normalizeSkin, store, writeSettings } from './state.js'
 
@@ -164,6 +164,8 @@ function normalizeSkinEntry(entry) {
     // Older Hosts returned builtin=false for bundled skins. Only user copies are removable.
     fromStore: !!entry.fromStore, needsRepair: !!entry.needsRepair,
     version: entry.version, revision:entry.revision, backupVersion:entry.backupVersion,minPluginVersion:entry.minPluginVersion,
+    modeLabels:normalizeModeLabels(entry.modeLabels),
+    recommendedVoice:entry.recommendedVoice==='xiao-ya-int8'?entry.recommendedVoice:undefined,
     persona: publicPersona(entry.persona),
     motion: normalizeMotion(entry.motion), speech: normalizeSpeech(entry.speech),
     builtin: entry.source !== 'user',

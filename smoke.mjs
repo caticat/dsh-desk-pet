@@ -393,7 +393,7 @@ check('injects four slots including the session photo dock', applied.slots.lengt
 check('shell.overlay occupant', applied.registrations.some((r) => r.slot === 'shell.overlay' && r.id === 'pet'))
 check('session probe occupant', applied.registrations.some((r) => r.slot === 'conversation.composer.dock' && r.id === 'pet.session-probe'))
 check('settings occupant', applied.registrations.some((r) => r.slot === 'settings.section' && r.id === 'pet'))
-check('registrations, diagnostics and notify poller are owned effects', applied.effects.length === 8 && applied.effects.includes('pet: desktop'), applied.effects.join(' | '))
+check('registrations, diagnostics and notify poller are owned effects', applied.effects.length === 9 && applied.effects.includes('pet: voice references') && applied.effects.includes('pet: desktop'), applied.effects.join(' | '))
 check('sessions and locale are optional injections',
   applied.injections.some((deps) => deps[0] === 'sessions') &&
   applied.injections.some((deps) => deps[0] === 'locale'),
@@ -1556,7 +1556,7 @@ const toggles = findAll(settingsTree, (n) => n.props && n.props.type === 'checkb
 const resetThresholds = findAll(settingsTree, (n) => n.props && n.props['data-action'] === 'reset-thresholds')[0]
 const resetPosition = findAll(settingsTree, (n) => n.props && n.props['data-action'] === 'reset-position')[0]
 
-check('size slider is present and bounded up to 256', !!slider && slider.props.min === 32 && slider.props.max === 256,
+check('size slider is present and bounded up to 512', !!slider && slider.props.min === 32 && slider.props.max === 512,
   slider && JSON.stringify(slider.props))
 check('three custom threshold inputs are present', thresholdInputs.length === 3, String(thresholdInputs.length))
 check('all fifteen global switches are labelled', toggles.length === 15 &&
@@ -1617,10 +1617,10 @@ const petAfterToggle = petOf(Pet.render({}))
 check('turning mouse-through off makes the pet clickable', styleOf(petAfterToggle).pointerEvents === 'auto',
   styleOf(petAfterToggle).pointerEvents)
 
-// Size changes apply live and clamp up to 256.
+// Size changes apply live and clamp up to 512.
 slider.props.onChange({ target: { value: '999' } })
 const clamped = JSON.parse(env.storage.get('dsh-desk-pet.settings') || '{}')
-check('size clamps to the maximum (256)', clamped.size === 256, JSON.stringify(clamped))
+check('size clamps to the maximum (512)', clamped.size === 512, JSON.stringify(clamped))
 
 {
   // Regression: Cordis ReflectService throws when `apply(ctx)` reads a service
@@ -1915,10 +1915,10 @@ console.log('optional skin download')
   await slowRead
   check('late backup reads cannot replace the last selected file',!!action('missing-backup-companion'))
   check('missing backup companion is disclosed before restoring',!!action('missing-backup-companion'))
-  check('restore requires confirmation',!!action('restore-settings') && local.window.__DSH_DESK_PET__.settings().size!==256)
+  check('restore requires confirmation',!!action('restore-settings') && local.window.__DSH_DESK_PET__.settings().size!==512)
   action('restore-settings').props.onClick()
   const restored=local.window.__DSH_DESK_PET__.settings()
-  check('restore migrates, clamps and drops unknown fields',restored.skin==='whale' && restored.size===256 && restored.thresholds.anxious===31 && !restored.extra)
+  check('restore migrates, clamps and drops unknown fields',restored.skin==='whale' && restored.size===512 && restored.thresholds.anxious===31 && !restored.extra)
   await restore({skin:'whale',size:128,poseOverrides:{whale:{error:'reading',thinking:'unknown',waiting:'executing'}},lines:{'whale:en:error':'First\nSecond'}},2)
   action('restore-settings').props.onClick()
   const savedPet=JSON.parse(local.storage.get('dsh-desk-pet.settings'))

@@ -1,6 +1,22 @@
-# Companion for DSH 2.19.0
+# Companion for DSH 2.20.0-beta.8
 
 ![DSH Companion features and states](assets/market-cover.png)
+
+## Development preview · Immersive chat
+
+Open the current companion’s dedicated chat and choose **Clock out** beside the input. Use split or expanded view. **Clock in** or Escape returns to DSH without interrupting tasks. Customize the labels under **Mode buttons** in the companion’s details. Each UI language has separate labels. Blank fields use the skin’s labels or the built-in defaults. Switching sessions or companions closes the view. It shows the latest 40 text messages. Use the host conversation for tools and approvals. Unsent drafts stay in this window per conversation.
+
+Choose **Set up voice → Microphone & input**. These settings apply to every companion on this device. Browser recognition uses the default mic and may send audio to a provider. Its language can be configured separately. For local Mandarin on Windows x64, download Zipformer and the CPU engine from GitHub (39 MB), select the microphone and sensitivity, test a phrase and save. The test can read back the transcript without sending a chat message. Local recognition uses a temporary WAV on the host, removes it after processing and never falls back to online recognition. Switch all local profiles back to browser input and save before removing the 42 MB package.
+
+Dictation previews text. Finish to keep the draft or cancel to discard it. Optional push-to-send submits text on release. Voice chat requires confirmation and automatically sends each phrase. Model charges may apply. Local playback can begin at sentence boundaries before generation finishes. Online playback waits for the final reply. Skip playback during generation or interrupt once the reply is complete. Experimental spoken interruption on local Mandarin listens during playback of completed turns. Wear headphones to reduce the chance of accidentally submitting echoes or background voices. Leaving the window or ending voice chat stops capture without retracting messages.
+
+Open **Set up voice** from the selected companion’s details, Preferences or Immersive chat. The header identifies the companion and saved voice. A recommendation appears only if that companion declares one. Shared model management is separate. Pick a playback language (no translation), preview an on-device voice, adjust speed and volume, then save for this companion. If none match, use the installation guide or copy the generated request to a DSH work chat. Refresh after installation or restart DSH.
+
+Online voices depend on browser availability. Confirm before sending text to a provider for preview, playback or a voice chat session. Fees may apply. The plugin never switches to an online voice automatically.
+
+**Optional recommended voice.** On local Windows x64, DeepSeek recommends Xiao Ya (Mandarin, non-commercial use only). Select Download, confirm the 32 MB GitHub download, preview and save. The plugin verifies the sherpa-onnx engine and Piper INT8 model before use. Playback runs on demand. Text appears briefly in local process arguments. Select speech recognition separately. All companions share one 37 MB copy in `~/.dsh/desk-pet-voices/xiao-ya-int8/`. Removing a skin keeps the voice. Switch each linked companion to another voice and save before removal. Retained settings for uninstalled companions can be unlinked individually. Other local profiles must release their own references. Recommendations alone do not count.
+
+The rebuilt real-time DeepSeek adapter adds subtle head movement and estimates mouth movement from speech boundaries or a rhythmic fallback. Recorded frames remain 192 px and may look soft when enlarged.
 
 ## Companion location
 
@@ -88,7 +104,7 @@ Open **Settings → Companion** and choose the **Settings** tab for display, beh
 - Upgrading from a standalone image service restores local snapshots. Old service records remain untouched. AI modes use DSH chat or DSH Image Gen and may incur charges even when canceled. No automatic retries.
 - **Completion notifications** include the companion name and conversation title. Dedicated chats use their own companion. Other chats use the active one. Avatar display depends on the OS.
 - **Mouse-through** is off by default. Hold Ctrl over the companion to temporarily click through it. When enabled, it hides the companion when the pointer is over it. Hold Ctrl while clicking or dragging. Move away before releasing Ctrl. Turn mouse-through off for direct interaction.
-- **Above composer** follows the input card. Choose **Anywhere in DSH** to keep a custom position. The default size is 128 px, adjustable from 32 to 256 px.
+- **Above composer** follows the input card. Choose **Anywhere in DSH** to keep a custom position. The default size is 128 px, adjustable from 32 to 512 px.
 - **Context thresholds** default to 15%, 60% and 85%. Press Enter or leave a field to apply a valid value. An invalid entry reverts without changing adjacent thresholds. The working pose changes at 60%.
 - **Completion notifications** are independent of speech. A system notification may include the conversation title and reply summary. Use the test button to check system permissions.
 

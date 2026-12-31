@@ -7,7 +7,7 @@ import path from 'node:path'
 import semver from 'semver'
 import { parseImport, readLimited, skinPlan, validateArtwork, MAX_SKIN_BYTES, MAX_ASSET_BYTES } from './skin-files.js'
 import { zip } from './skin-pack.js'
-import { bundledNames, publicPersona, normalizeMotion, normalizeSpeech, poseKeys } from './actions.js'
+import { normalizeModeLabels, bundledNames, publicPersona, normalizeMotion, normalizeSpeech, poseKeys } from './actions.js'
 
 const repo = 'caticat/dsh-desk-pet-skins'
 const api = 'repos/' + repo
@@ -19,6 +19,9 @@ function requireValue(ok, key = 'invalid') {
 
 export function metadata(m) {
   const result = {}
+  const labels=normalizeModeLabels(m.modeLabels)
+  if(Object.keys(labels).length)result.modeLabels=labels
+  if(m.recommendedVoice==='xiao-ya-int8')result.recommendedVoice=m.recommendedVoice
   if (user.test(m.github) && typeof m.github === 'string') result.github = m.github
   for (const key of ['author','license']) if (safe(m[key],key === 'license' ? 120 : 48)) result[key] = m[key]
   result.category = ['animal','character','fantasy','other'].includes(m.category) ? m.category : 'other'
@@ -94,6 +97,7 @@ export async function prepareSubmission(input, source) {
     minPluginVersion: minimum,
     renderer:'layers', preview:paths.get(raw.preview) || poses['idle-calm'].body,
     overhang: Number.isFinite(raw.overhang) ? raw.overhang : 0,
+    modeLabels:metadata(raw).modeLabels, recommendedVoice:metadata(raw).recommendedVoice,
     persona:publicPersona(raw.persona),
     motion, speech:normalizeSpeech(input.speech ?? raw.speech), poses }
   entries.unshift([id + '/manifest.json',Buffer.from(JSON.stringify(manifest,null,2)+'\n')])

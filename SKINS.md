@@ -79,6 +79,27 @@ node scripts/inspect-skin.mjs ./my-pet
 
 The inspector does not install anything. File and dimension checks cannot verify character identity. Review all poses visually, keep the originals and verify artwork permissions before distribution.
 
+## 模式按钮 / Mode buttons
+
+皮肤可在 `manifest.json` 顶层提供按钮文案。两个方向和两种语言都可单独省略。每项最多 16 个字符，建议中文 2–6 字。文案只控制显示，不改变按钮行为。
+
+```json
+{
+  "modeLabels": {
+    "zh": { "enter": "去散步", "exit": "回工位" },
+    "en": { "enter": "Take a break", "exit": "Back to work" }
+  }
+}
+```
+
+`enter` opens immersive chat. `exit` returns to DSH. Personal overrides take priority, followed by the skin and finally the built-in labels for the current UI language.
+
+## 推荐音色 / Recommended voice
+
+在 `manifest.json` 顶层添加可选字段 `"recommendedVoice": "xiao-ya-int8"`。当前仅识别此 ID，对应普通话小雅（非商业使用，Windows x64）。未知 ID 会忽略。请勿在皮肤中附带模型、下载地址、安装脚本、密钥或个人录音。插件自行维护安装包来源、版本、校验值和共享目录。用户在「设置声音」确认后才下载并自行决定是否保存。
+
+An optional top-level `recommendedVoice` selects a suggestion from the plugin catalog. Only `xiao-ya-int8` is currently supported. Never include binaries, credentials or install commands in a skin. Installation and activation require user action.
+
 ## Optional bilingual speech · 可选双语台词
 
 ```json

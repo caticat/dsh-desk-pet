@@ -935,6 +935,10 @@ export async function handleDeskPetRequest(req, res, ctx) {
     : ''
   const method = (req.method || 'GET').toUpperCase()
 
+  if(rest==='voice' && method==='POST'){
+    const {voiceRequest}=await import('./voice-library.js')
+    return voiceRequest(req,res,(status,data)=>sendJson(res,status,data))
+  }
   if(rest==='desktop' && method==='POST')return desktopRequest(req,(status,data)=>sendJson(res,status,data))
   if(method==='GET' && ['runtime/glb.mjs','runtime/live2d.mjs','runtime/live2dcubismcore.min.js'].includes(rest)){
     const file=path.join(PLUGIN_ROOT,rest)

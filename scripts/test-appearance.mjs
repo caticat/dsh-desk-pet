@@ -1,10 +1,11 @@
 ﻿import {build} from 'esbuild'
-import {chromium} from '../.preview/qa-tools/node_modules/playwright-core/index.mjs'
+import {chromium} from 'playwright-core'
 import fs from 'node:fs'
 import assert from 'node:assert/strict'
 import {poseKeys} from '../actions.js'
 // Optional local Edge check using the same isolated QA dependencies as the renderer studies.
 // Every request is fulfilled from the checkout, including injected failures.
+fs.mkdirSync('.preview',{recursive:true})
 const real=!process.argv.includes('--recorded') && fs.existsSync('runtime/live2d.mjs') && fs.existsSync('runtime/live2dcubismcore.min.js')
 const code=(await build({stdin:{contents:`
 import React from 'react'
@@ -28,17 +29,17 @@ window.store=store
 function App(){
  const {settings,pose='idle-calm',frozen,replay,suspended,rigRetry}=useSnapshot()
  const art=appearance(skinMeta(settings.skin),settings)
- return h(React.Fragment,null,h('div',{id:'test',style:{width:192,height:192,position:'relative'}},
- art?.rig && h(RigArt,{meta:art,key:art.id+':'+settings.recordedOnly+':'+rigRetry,recordedOnly:settings.recordedOnly,pose,frozen,replay,suspended,main:true,size:192,animated:settings.animations,quality:settings.rigQuality,attentive:true,gaze:{current:{x:1,y:0}},decorations:true})),h(Settings))
+ return h(React.Fragment,null,h('div',{id:'test',style:{width:settings.size,height:settings.size,position:'relative'}},
+ art?.rig && h(RigArt,{meta:art,key:art.id+':'+settings.recordedOnly+':'+rigRetry,recordedOnly:settings.recordedOnly,pose,frozen,replay,suspended,main:true,size:settings.size,animated:settings.animations,quality:settings.rigQuality,attentive:true,gaze:{current:{x:1,y:0}},decorations:true})),h(Settings))
 }
-loadSkins().then(()=>createRoot(document.body).render(h(App)))
+loadSkins().then(()=>{store.put({settings:{...store.get().settings,size:192}});createRoot(document.body).render(h(App))})
 `,resolveDir:process.cwd()},plugins:[{name:'host-react',setup(api){
   api.onLoad({filter:/[\\/]runtime\.js$/},args=>({contents:fs.readFileSync(args.path,'utf8').replace("dshRequire('react')","require('react')")}))
-}}],bundle:true,nodePaths:['.preview/review-050/node_modules'],define:{__PLUGIN_VERSION__:JSON.stringify(JSON.parse(fs.readFileSync('package.json')).version),'process.env.NODE_ENV':'"production"'},write:false})).outputFiles[0].text
+}}],bundle:true,define:{__PLUGIN_VERSION__:JSON.stringify(JSON.parse(fs.readFileSync('package.json')).version),'process.env.NODE_ENV':'"production"'},write:false})).outputFiles[0].text
 let browser
 try{
 browser=await chromium.launch({channel:'msedge',headless:true,args:['--enable-unsafe-swiftshader','--use-angle=swiftshader','--enable-webgl']})
-const context=await browser.newContext({locale:'zh-CN'})
+const context=await browser.newContext({locale:'zh-CN',deviceScaleFactor:process.argv.includes('--scale')?1.5:1})
 const p=await context.newPage()
 p.setDefaultTimeout(9000)
 const errors=[]
@@ -48,6 +49,7 @@ let modelRequests=0, polls=[]
 await p.context().route('**/*',r=>{
  const u=new URL(r.request().url()).pathname
  if(u.includes('/model/deepseek-live2d/')&&!u.endsWith('preview.png'))modelRequests++
+ if(u.endsWith('/voice'))return r.fulfill({json:{installed:false}})
  if(u.endsWith('/notify')){
    polls.push(r.request().url())
    return r.fulfill({json:{seq:5,ready:true,events:[]}})
@@ -56,6 +58,7 @@ await p.context().route('**/*',r=>{
  if(u==='/loader.js')return r.fulfill({contentType:'text/javascript',body:code})
  if(u.endsWith('/skins'))return r.fulfill({json:{skins:['deepseek','deepseek-live2d','deepseek-3d','whale','whale-hoodie'].map(id=>{
  const s=JSON.parse(fs.readFileSync('assets/skins/'+id+'/manifest.json'))
+ if(process.argv.includes('--voice')&&id==='whale-hoodie')s.modeLabels={zh:{enter:'去散步'}}
  const base='/dsh-desk-pet/model/'+id+'/'
  for(const pose of Object.values(s.poses||{}))for(const key in pose)pose[key]=base+pose[key]
  return {...s,sheets:{intro:Object.values(s.model?.clips||{}).filter(k=>fs.existsSync('assets/recorded/'+k.split(':')[0]+'.intro.webp'))},recorded:id==='deepseek-live2d' && !real,source:'bundled',preview:base+(s.preview||'idle-calm/body.png'),revision:'1',model:s.model?{scale:1,offset:0,...s.model}:null}
@@ -64,7 +67,94 @@ await p.context().route('**/*',r=>{
  if(/^(assets\/skins|assets\/recorded|runtime)\//.test(file)&&fs.existsSync(file))return r.fulfill({path:file,...(file.endsWith('.mjs')?{contentType:'text/javascript'}:{})})
  return r.fulfill({json:{}})
 })
-if(process.argv.includes('--bench')){
+if(process.argv.includes('--voice')){
+ await p.goto('http://localhost/')
+ const open=p.locator('[data-action=voice-setup]')
+ const dialog=p.locator('.dp-voice')
+ const language=dialog.locator('[data-field=language]')
+ const recommendation=dialog.locator('[data-role=recommended]')
+ const owner=()=>dialog.getAttribute('data-owner')
+ await p.locator('[data-action=tab-preferences]').click()
+ await open.click()
+ await recommendation.locator('button').waitFor()
+ await p.screenshot({path:'.preview/voice-settings.png'})
+ await dialog.screenshot({path:'.preview/voice-detail.png'})
+ await language.selectOption('ja-JP')
+ await p.keyboard.press('Escape')
+ await dialog.waitFor({state:'detached'})
+ await p.locator('[data-action=tab-skins]').click()
+ const mode=p.locator('.dp-mode-labels summary')
+ await mode.click()
+ await p.locator('[data-mode-label=enter]').fill('一起休息')
+ await p.locator('[data-mode-label=exit]').fill('继续工作')
+ await p.locator('[data-action=save-mode]').click()
+ await mode.getByText('一起休息 / 继续工作').waitFor()
+ await p.reload()
+ await mode.getByText('一起休息 / 继续工作').waitFor()
+ await p.locator('button.dp-card[data-skin=whale-hoodie]').click()
+ await mode.getByText('去散步 / 上班').waitFor()
+ await p.locator('button.dp-card[data-skin=whale]').click()
+ await mode.getByText('下班 / 上班').waitFor()
+ await open.click()
+ assert.equal(await owner(),'whale')
+ assert.equal(await recommendation.count(),0)
+ assert.equal(await language.inputValue(),'')
+ await dialog.getByText('离线模型',{exact:true}).click()
+ assert.equal(await recommendation.count(),0)
+ await dialog.locator('[data-role=shared]').waitFor()
+ assert.ok(await dialog.getByText('保存',{exact:true}).isDisabled())
+ await dialog.getByText('系统音色',{exact:true}).click()
+ await language.selectOption('en-US')
+ await dialog.getByText('保存',{exact:true}).click()
+ await dialog.waitFor({state:'detached'})
+ await p.locator('button.dp-card[data-skin=deepseek]').click()
+ await mode.getByText('一起休息 / 继续工作').waitFor()
+ await mode.click()
+ await p.locator('[data-action=reset-mode]').click()
+ await mode.getByText('下班 / 上班').waitFor()
+ await open.click()
+ assert.equal(await owner(),'deepseek')
+ await recommendation.waitFor()
+ assert.equal(await language.inputValue(),'')
+ await p.evaluate(()=>document.documentElement.style.colorScheme='dark')
+ await dialog.screenshot({path:'.preview/voice-dark.png'})
+ await p.keyboard.press('Escape')
+ await p.locator('button.dp-card[data-skin=whale]').click()
+ await open.click()
+ assert.equal(await language.inputValue(),'en-US')
+ assert.equal(await recommendation.count(),0)
+ await p.evaluate(()=>store.put({settings:{...store.get().settings,skin:'deepseek'}}))
+ await dialog.waitFor({state:'detached'})
+ assert.deepEqual(errors,[])
+ console.log('Voice setup opens and closes from preferences')
+}else if(process.argv.includes('--scale')){
+await p.addInitScript(()=>{
+const orig=HTMLCanvasElement.prototype.getContext
+HTMLCanvasElement.prototype.getContext=function(t,o){return orig.call(this,t,t==='webgl2'?{...o,preserveDrawingBuffer:true}:o)}
+})
+await p.goto('http://localhost/')
+const mode=real?'live2d':'recorded'
+await p.waitForFunction(m=>window.store?.get().rigStatus?.mode===m,mode)
+for(const [size,rigQuality,pose] of [[512,'high','idle-calm'],[128,'balanced','idle-calm'],[256,'high','thinking'],[64,'eco','reading'],[192,'balanced','working-calm'],[32,'eco','idle-calm'],[256,'balanced','idle-calm'],[128,'balanced','idle-calm']]){
+ await p.evaluate(({size,rigQuality,pose})=>store.put({settings:{...store.get().settings,size,rigQuality},pose}),{size,rigQuality,pose})
+ await p.waitForTimeout(650)
+ await p.waitForFunction(m=>store.get().rigStatus.mode===m&&document.querySelector('#test canvas')?.style.opacity==='1',mode)
+ const [pixels,width,l,t,r,d]=await p.evaluate(()=>{
+ const c=document.querySelector('#test canvas'),b=document.createElement('canvas')
+ b.width=b.height=128
+ const ctx=b.getContext('2d')
+ ctx.drawImage(c,0,0,128,128)
+ const data=ctx.getImageData(0,0,128,128).data
+ let l=128,r=-1,t=128,d=-1
+ for(let i=0;i<16384;i++)if(data[i*4+3]>48){l=Math.min(l,i%128);r=Math.max(r,i%128);t=Math.min(t,i>>7);d=Math.max(d,i>>7)}
+ return [c.width,c.getBoundingClientRect().width,l,t,r,d]
+ })
+ assert.ok(width>=size*.94 && width<=size*1.07)
+ assert.ok(l>0 && t>0 && r<127 && d<127 && r-l>90 && d-t>85,JSON.stringify({size,pixels,l,t,r,d}))
+ console.log(mode,size,pose,pixels,[l,t,r,d])
+}
+assert.deepEqual(errors,[])
+}else if(process.argv.includes('--bench')){
  assert.ok(!real,'Run with --recorded')
  const clips=JSON.parse(fs.readFileSync('assets/skins/deepseek-live2d/manifest.json')).model.clips
  const results={cold:[],warm:[],resume:[]}

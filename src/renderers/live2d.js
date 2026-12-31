@@ -60,12 +60,20 @@ export async function create(canvas,rig,files){
     }
     const bounds=actor.characterPosition()
     const height=canvas.height
-    actor.scale=Math.min(2,height*.82/Math.max(bounds.characterHeight,1))*rig.scale
+    // Never enlarge a partially initialized or empty pose to fill the canvas.
+    const fraction=bounds.characterHeight/height
+    if(!Number.isFinite(fraction) || fraction<.08 || fraction>1.01 ||
+      !Number.isFinite(bounds.lastNonTransparentY))throw Error('Invalid Live2D framing')
+    actor.scale=Math.min(2,.82/fraction)*rig.scale
     actor.y=height*(.94+rig.offset)-height/2-(bounds.lastNonTransparentY-height/2)*actor.scale
   }catch(error){release();throw error}
+  const framing={width:canvas.width,height:canvas.height,scale:actor.scale,y:actor.y}
   let current,failed=false
   return {
     frame(clip,dt,input){
+      if(canvas.width!==framing.width || canvas.height!==framing.height)throw Error('Canvas resized')
+      actor.scale=framing.scale
+      actor.y=framing.y
       Object.assign(expression,input)
       if(failed)throw Error('Motion failed')
       if(input?.restart || current!==clip || actor.motionManager.isFinished()){

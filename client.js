@@ -13,9 +13,9 @@ var deskPet = (() => {
   };
   var __copyProps = (to, from, except, desc) => {
     if (from && typeof from === "object" || typeof from === "function") {
-      for (let key3 of __getOwnPropNames(from))
-        if (!__hasOwnProp.call(to, key3) && key3 !== except)
-          __defProp(to, key3, { get: () => from[key3], enumerable: !(desc = __getOwnPropDesc(from, key3)) || desc.enumerable });
+      for (let key5 of __getOwnPropNames(from))
+        if (!__hasOwnProp.call(to, key5) && key5 !== except)
+          __defProp(to, key5, { get: () => from[key5], enumerable: !(desc = __getOwnPropDesc(from, key5)) || desc.enumerable });
     }
     return to;
   };
@@ -31,6 +31,31 @@ var deskPet = (() => {
   var React = dshRequire("react");
   var h = React.createElement;
   var services = { sessions: null, workspace: null, petNode: null };
+
+  // src/client/voice-profile.js
+  var languages = {
+    "zh-CN": ["普通话", "你好，很高兴见到你。"],
+    "zh-TW": ["國語", "你好，很高興見到你。"],
+    "zh-HK": ["廣東話", "你好，好開心識到你。"],
+    "en-US": ["English (US)", "Hello, nice to meet you."],
+    "en-GB": ["English (UK)", "Hello, nice to meet you."],
+    "ja-JP": ["日本語", "こんにちは。お会いできてうれしいです。"],
+    "ko-KR": ["한국어", "안녕하세요. 만나서 반가워요."],
+    "fr-FR": ["Français", "Bonjour, ravi de vous rencontrer."],
+    "de-DE": ["Deutsch", "Hallo, schön dich kennenzulernen."],
+    "es-ES": ["Español", "Hola, mucho gusto."]
+  };
+  function voiceProfile(value) {
+    const number = (n, min, max) => Number.isFinite(n) ? Math.max(min, Math.min(max, n)) : 1;
+    return {
+      language: typeof value?.language === "string" && Object.hasOwn(languages, value.language) ? value.language : "",
+      ...value?.model === "xiao-ya-int8" && value.language === "zh-CN" && !value.remote ? { model: value.model } : {},
+      remote: value?.remote === true,
+      choice: typeof value?.choice === "string" ? value.choice.slice(0, 512) : "",
+      rate: number(value?.rate, 0.6, 1.6),
+      volume: number(value?.volume, 0.1, 1)
+    };
+  }
 
   // actions.js
   var actions = {
@@ -95,9 +120,9 @@ var deskPet = (() => {
   }
   var petEffects = ["none", "stars", "heart", "sweat", "steam", "surprise"];
   var poseKeys = Object.keys(actions);
-  var required = poseKeys.filter((key3) => !actions[key3].fallback);
-  var optionalPoses = poseKeys.filter((key3) => actions[key3].fallback);
-  var outcomes = Object.fromEntries(poseKeys.filter((key3) => actions[key3].outcome).map((key3) => [actions[key3].outcome, key3]));
+  var required = poseKeys.filter((key5) => !actions[key5].fallback);
+  var optionalPoses = poseKeys.filter((key5) => actions[key5].fallback);
+  var outcomes = Object.fromEntries(poseKeys.filter((key5) => actions[key5].outcome).map((key5) => [actions[key5].outcome, key5]));
   var idleActivities = ["peek", "stretch", "idle-full", "reading", "working-calm"];
   var reactionEvents = ["petted", "celebrating", "waiting", "error", "idle-full", "reading", "working-calm"];
   function normalizeReactions(raw) {
@@ -113,7 +138,7 @@ var deskPet = (() => {
         };
         for (const phase of ["start", "loop", "end"]) {
           const list = entry[phase];
-          if (Array.isArray(list)) item[phase] = list.slice(0, 24).filter((key3) => poseKeys.includes(key3));
+          if (Array.isArray(list)) item[phase] = list.slice(0, 24).filter((key5) => poseKeys.includes(key5));
         }
         if (!item.loop.length) continue;
         if (petEffects.includes(entry.effect)) item.effect = entry.effect;
@@ -145,35 +170,35 @@ var deskPet = (() => {
       motion.sleepAfterMs = raw.sleepAfterMs;
     }
     const bindings = {};
-    for (const key3 of poseKeys) {
-      const target = raw?.bindings?.[key3];
-      if (target !== key3 && poseKeys.includes(target)) bindings[key3] = target;
+    for (const key5 of poseKeys) {
+      const target = raw?.bindings?.[key5];
+      if (target !== key5 && poseKeys.includes(target)) bindings[key5] = target;
     }
     if (Object.keys(bindings).length) motion.bindings = bindings;
     const sequences = {};
-    for (const key3 of poseKeys) {
-      const source = raw?.sequences?.[key3];
+    for (const key5 of poseKeys) {
+      const source = raw?.sequences?.[key5];
       if (!source || typeof source !== "object") continue;
       const seq = { fps: Number.isInteger(source.fps) && source.fps >= 1 && source.fps <= 12 ? source.fps : 4 };
       for (const phase of ["start", "loop", "end", "variants", "repeat"]) {
         const list = source[phase];
         if (Array.isArray(list)) seq[phase] = list.filter((k) => poseKeys.includes(k)).slice(0, 24);
       }
-      if (Object.values(seq).some((list) => list.length)) sequences[key3] = seq;
+      if (Object.values(seq).some((list) => list.length)) sequences[key5] = seq;
     }
     if (Object.keys(sequences).length) motion.sequences = sequences;
     if (Number.isFinite(raw?.seat) && raw.seat >= 50 && raw.seat <= 100) motion.seat = raw.seat;
     if (Number.isFinite(raw?.sway) && raw.sway >= 0 && raw.sway <= 2) motion.sway = raw.sway;
     if (Number.isFinite(raw?.tempo) && raw.tempo >= 0.75 && raw.tempo <= 1.25) motion.tempo = raw.tempo;
     const durations = {};
-    for (const key3 of poseKeys) {
-      const ms = raw?.durations?.[key3];
-      if (actions[key3].duration && Number.isInteger(ms) && ms >= 500 && ms <= 1e4) durations[key3] = ms;
+    for (const key5 of poseKeys) {
+      const ms = raw?.durations?.[key5];
+      if (actions[key5].duration && Number.isInteger(ms) && ms >= 500 && ms <= 1e4) durations[key5] = ms;
     }
     if (Object.keys(durations).length) motion.durations = durations;
     if (["playful", "focused", "quiet"].includes(raw?.personality)) motion.personality = raw.personality;
     if (Array.isArray(raw?.pastimes)) {
-      const choices = raw.pastimes.filter((key3) => idleActivities.includes(key3));
+      const choices = raw.pastimes.filter((key5) => idleActivities.includes(key5));
       if (choices.length) motion.pastimes = [...new Set(choices)];
     }
     const strips = {};
@@ -191,11 +216,11 @@ var deskPet = (() => {
       if (keys.length) motion.whaleCorners = keys;
     }
     const decorations = {};
-    for (const key3 of poseKeys) {
-      const layers = raw?.decorations?.[key3];
+    for (const key5 of poseKeys) {
+      const layers = raw?.decorations?.[key5];
       if (!Array.isArray(layers)) continue;
       const allowed = ["fxL", "fxR"].filter((layer) => layers.includes(layer));
-      if (allowed.length) decorations[key3] = allowed;
+      if (allowed.length) decorations[key5] = allowed;
     }
     if (Object.keys(decorations).length) motion.decorations = decorations;
     return motion;
@@ -214,22 +239,35 @@ var deskPet = (() => {
     return typeof value === "string" && value.trim() ? value : void 0;
   }
   var speechEvents = ["hello", "petted", "waiting", "celebrating", "error", "idle-full", "reading", "working-calm", "peek", "stretch"];
+  function normalizeModeLabels(raw) {
+    const result = {};
+    for (const lang of ["zh", "en"]) {
+      const values = {};
+      for (const key5 of ["enter", "exit"]) {
+        const value = raw?.[lang]?.[key5];
+        if (typeof value !== "string" || !value.trim() || value.length > 16 || /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(value)) continue;
+        values[key5] = value.trim();
+      }
+      if (Object.keys(values).length) result[lang] = values;
+    }
+    return result;
+  }
   function normalizeSpeech(raw) {
     const speech = {};
     for (const lang of ["zh", "en"]) {
       const entries = {};
-      for (const key3 of speechEvents) {
-        const value = raw?.[lang]?.[key3];
+      for (const key5 of speechEvents) {
+        const value = raw?.[lang]?.[key5];
         const lines = [...new Set((Array.isArray(value) ? value : [value]).filter((line) => typeof line === "string" && line.trim() && line.length <= 32 && !/[\p{Cc}\p{Cs}\p{Zl}\p{Zp}]/u.test(line)).map((line) => line.trim()))].slice(0, 5);
-        if (lines.length) entries[key3] = Array.isArray(value) ? lines : lines[0];
+        if (lines.length) entries[key5] = Array.isArray(value) ? lines : lines[0];
       }
       if (Object.keys(entries).length) speech[lang] = entries;
     }
     return speech;
   }
-  function resolvePose(meta, key3, defaults = false) {
-    const target = !defaults && meta?.motion?.bindings?.[key3];
-    return [target, key3, actions[key3]?.fallback, "idle-calm"].find((k) => k && meta?.poses?.[k]?.body);
+  function resolvePose(meta, key5, defaults = false) {
+    const target = !defaults && meta?.motion?.bindings?.[key5];
+    return [target, key5, actions[key5]?.fallback, "idle-calm"].find((k) => k && meta?.poses?.[k]?.body);
   }
   function chooseLine(value, last, random = Math.random) {
     if (!Array.isArray(value)) return value;
@@ -244,7 +282,7 @@ var deskPet = (() => {
   // src/client/state.js
   var STORAGE_KEY = "dsh-desk-pet.settings";
   var SIZE_MIN = 32;
-  var SIZE_MAX = 256;
+  var SIZE_MAX = 512;
   var SKIN_ID_RE = /^[a-z0-9][a-z0-9_-]{0,47}$/;
   var DEFAULT_SKIN = "whale";
   var DEFAULT_THRESHOLDS = { full: 15, anxious: 60, critical: 85 };
@@ -287,11 +325,11 @@ var deskPet = (() => {
     const pose = settings.poseOverrides[skin.id]?.[event];
     return pose && (skin.kind === "slime" || skin.poses?.[pose]?.body) ? pose : null;
   }
-  function pausedByFocus(settings, key3) {
-    return (settings.focusMode || !!store.get().pauseUntil) && ["autonomous", "chatter", "pointerReaction"].includes(key3);
+  function pausedByFocus(settings, key5) {
+    return (settings.focusMode || !!store.get().pauseUntil) && ["autonomous", "chatter", "pointerReaction"].includes(key5);
   }
-  function behavior(settings, key3) {
-    return !settings.basicMode && !pausedByFocus(settings, key3) && settings[key3];
+  function behavior(settings, key5) {
+    return !settings.basicMode && !pausedByFocus(settings, key5) && settings[key5];
   }
   function readSettings(backup) {
     var next = {
@@ -307,6 +345,8 @@ var deskPet = (() => {
       companionStats: false,
       updateAlerts: false,
       passThrough: false,
+      modeLabels: {},
+      voices: {},
       lines: {},
       personalities: {},
       defaultActions: {},
@@ -333,13 +373,20 @@ var deskPet = (() => {
       if (!raw) return next;
       var parsed = JSON.parse(raw);
       if (!parsed || typeof parsed !== "object") return next;
+      for (const [id, profile] of Object.entries(parsed.voices || {})) {
+        if (/^[a-z0-9][a-z0-9_-]{0,47}$/.test(id)) next.voices[id] = voiceProfile(profile);
+      }
+      for (const [id, raw2] of Object.entries(parsed.modeLabels || {})) {
+        const labels = normalizeModeLabels(raw2);
+        if (SKIN_ID_RE.test(id) && Object.keys(labels).length) next.modeLabels[id] = labels;
+      }
       const look = parsed.appearances?.deepseek;
       if (["deepseek", "deepseek-live2d", "deepseek-3d"].includes(look)) next.appearances.deepseek = look;
       next.recordedOnly = parsed.recordedOnly === true;
       if (["eco", "balanced", "high"].includes(parsed.rigQuality)) next.rigQuality = parsed.rigQuality;
       if (!backup && parsed.companionStats === true) next.companionStats = true;
       if (parsed.motionStyle === "lively") next.motionStyle = "lively";
-      for (const key3 of ["decorations", "physicsMotion", "focusMode", "routines", "dayCycle", "quickMenu", "updateAlerts"]) if (typeof parsed[key3] === "boolean") next[key3] = parsed[key3];
+      for (const key5 of ["decorations", "physicsMotion", "focusMode", "routines", "dayCycle", "quickMenu", "updateAlerts"]) if (typeof parsed[key5] === "boolean") next[key5] = parsed[key5];
       if (Array.isArray(parsed.favorites)) next.favorites = parsed.favorites.filter((id) => typeof id === "string" && SKIN_ID_RE.test(id));
       if (typeof parsed.contributor === "string" && /^[a-z0-9-]{1,39}$/i.test(parsed.contributor)) next.contributor = parsed.contributor;
       for (const [id, value] of Object.entries(parsed.defaultActions || {})) {
@@ -347,8 +394,8 @@ var deskPet = (() => {
       }
       for (const [id, map] of Object.entries(parsed.effectOverrides || {})) {
         if (!SKIN_ID_RE.test(id)) continue;
-        const keys = poseKeys.filter((key3) => petEffects.includes(map?.[key3]));
-        if (keys.length) next.effectOverrides[id] = Object.fromEntries(keys.map((key3) => [key3, map[key3]]));
+        const keys = poseKeys.filter((key5) => petEffects.includes(map?.[key5]));
+        if (keys.length) next.effectOverrides[id] = Object.fromEntries(keys.map((key5) => [key5, map[key5]]));
       }
       for (const [id, value] of Object.entries(parsed.movement || {})) {
         if (!SKIN_ID_RE.test(id)) continue;
@@ -357,22 +404,22 @@ var deskPet = (() => {
       }
       for (const [id, map] of Object.entries(parsed.poseOverrides || {})) {
         if (!SKIN_ID_RE.test(id)) continue;
-        const valid = poseKeys.filter((key3) => poseKeys.includes(map?.[key3]));
-        if (valid.length) next.poseOverrides[id] = Object.fromEntries(valid.map((key3) => [key3, map[key3]]));
+        const valid2 = poseKeys.filter((key5) => poseKeys.includes(map?.[key5]));
+        if (valid2.length) next.poseOverrides[id] = Object.fromEntries(valid2.map((key5) => [key5, map[key5]]));
       }
       for (const [id, value] of Object.entries(parsed.personalities || {})) {
         if (SKIN_ID_RE.test(id) && ["playful", "focused", "quiet"].includes(value)) next.personalities[id] = value;
       }
       if (parsed.lines && typeof parsed.lines === "object") {
-        for (const [key3, text] of Object.entries(parsed.lines)) {
-          if (/^[a-z0-9][a-z0-9_-]{0,47}:(en|zh):[a-z-]+$/.test(key3) && speechEvents.includes(key3.split(":")[2]) && typeof text === "string" && text.trim()) {
-            next.lines[key3] = limitLines(text);
+        for (const [key5, text] of Object.entries(parsed.lines)) {
+          if (/^[a-z0-9][a-z0-9_-]{0,47}:(en|zh):[a-z-]+$/.test(key5) && speechEvents.includes(key5.split(":")[2]) && typeof text === "string" && text.trim()) {
+            next.lines[key5] = limitLines(text);
           }
         }
       }
       if (parsed.autonomous === false) next.pointerReaction = false;
-      for (const key3 of Object.keys(behaviorDefaults)) {
-        if (typeof parsed[key3] === "boolean") next[key3] = parsed[key3];
+      for (const key5 of Object.keys(behaviorDefaults)) {
+        if (typeof parsed[key5] === "boolean") next[key5] = parsed[key5];
       }
       if (typeof parsed.passThrough === "boolean") next.passThrough = parsed.passThrough;
       if (typeof parsed.snapToSurface === "boolean") next.snapToSurface = parsed.snapToSurface;
@@ -429,12 +476,13 @@ var deskPet = (() => {
         return state;
       },
       put: function(patch) {
+        if (state.stage && (patch.sessionId !== void 0 && patch.sessionId !== state.stage.id || patch.settings && patch.settings.skin !== state.stage.skin || patch.desktopId || patch.hide)) patch = { ...patch, stage: null };
         var next = null;
-        for (var key3 in patch) {
-          var equal = key3 === "anchor" ? sameAnchor(state.anchor, patch.anchor) : state[key3] === patch[key3];
+        for (var key5 in patch) {
+          var equal = key5 === "anchor" ? sameAnchor(state.anchor, patch.anchor) : state[key5] === patch[key5];
           if (!equal) {
             next = next || Object.assign({}, state);
-            next[key3] = patch[key3];
+            next[key5] = patch[key5];
           }
         }
         if (!next) return;
@@ -459,6 +507,15 @@ var deskPet = (() => {
       }
     };
   })();
+  function savedVoices() {
+    const saved = JSON.parse(window.localStorage.getItem(STORAGE_KEY) || "{}");
+    const voices2 = saved.voices ?? {};
+    if (!voices2 || Array.isArray(voices2) || typeof voices2 !== "object") throw Error("voices");
+    for (const [id, profile] of Object.entries(voices2)) {
+      if (!/^[a-z0-9][a-z0-9_-]{0,47}$/.test(id) || !profile || typeof profile !== "object") throw Error("voices");
+    }
+    return voices2;
+  }
   function writeSettings(patch) {
     var current = store.get();
     var settings = Object.assign({}, current.settings, patch);
@@ -468,6 +525,10 @@ var deskPet = (() => {
       settings.thresholds = normalizeThresholds(patch.thresholds);
     }
     try {
+      if (!patch.voices && !current.unsaved) {
+        const saved = savedVoices();
+        if (JSON.stringify(saved) !== JSON.stringify(settings.voices)) settings.voices = saved;
+      }
       window.localStorage.setItem(STORAGE_KEY, JSON.stringify(Object.assign({}, settings, { surfaceMigration: true })));
     } catch (error) {
       persisted = false;
@@ -487,7 +548,7 @@ var deskPet = (() => {
       let previous = pair[0];
       const update = () => {
         const next = store.get();
-        if (keys && !keys.some((key3) => previous[key3] !== next[key3])) return;
+        if (keys && !keys.some((key5) => previous[key5] !== next[key5])) return;
         previous = next;
         setSnapshot(next);
       };
@@ -672,6 +733,8 @@ var deskPet = (() => {
       revision: entry.revision,
       backupVersion: entry.backupVersion,
       minPluginVersion: entry.minPluginVersion,
+      modeLabels: normalizeModeLabels(entry.modeLabels),
+      recommendedVoice: entry.recommendedVoice === "xiao-ya-int8" ? entry.recommendedVoice : void 0,
       persona: publicPersona(entry.persona),
       motion: normalizeMotion(entry.motion),
       speech: normalizeSpeech(entry.speech),
@@ -749,11 +812,11 @@ var deskPet = (() => {
   function downloadSkin(id, activate) {
     var previous = store.get().settings.skin;
     if (typeof window.fetch !== "function") return Promise.reject(new Error("unsupported"));
-    const key3 = window.crypto?.randomUUID?.() || window.crypto?.getRandomValues && Array.from(window.crypto.getRandomValues(new Uint32Array(4)), (v) => v.toString(16).padStart(8, "0")).join("");
-    const url = routeBase() + "/skins/progress?key=" + key3;
+    const key5 = window.crypto?.randomUUID?.() || window.crypto?.getRandomValues && Array.from(window.crypto.getRandomValues(new Uint32Array(4)), (v) => v.toString(16).padStart(8, "0")).join("");
+    const url = routeBase() + "/skins/progress?key=" + key5;
     let timer;
     let polling = false;
-    if (key3) timer = window.setInterval(async () => {
+    if (key5) timer = window.setInterval(async () => {
       if (polling) return;
       polling = true;
       try {
@@ -764,11 +827,11 @@ var deskPet = (() => {
         polling = false;
       }
     }, 600);
-    putSkins({ busy: id, job: key3 ? url : null, progress: null, retry: null });
+    putSkins({ busy: id, job: key5 ? url : null, progress: null, retry: null });
     return window.fetch(routeBase() + "/skins/download", {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ id, key: key3 })
+      body: JSON.stringify({ id, key: key5 })
     }).then(function(resp) {
       return resp.json().then(function(data) {
         if (!resp.ok) throw new Error(data && data.error || "HTTP " + resp.status);
@@ -831,8 +894,8 @@ var deskPet = (() => {
         var title = image.name.replace(/\.[^.]+$/, "");
         var filename = "pet." + image.name.split(".").pop().toLowerCase();
         var single = { id: "pet-" + Date.now().toString(36), name: { zh: title, en: title }, poses: {} };
-        required.forEach(function(key3) {
-          single.poses[key3] = { body: filename };
+        required.forEach(function(key5) {
+          single.poses[key5] = { body: filename };
         });
         body = new FormData();
         body.append("manifest.json", new Blob([JSON.stringify(single)], { type: "application/json" }), "manifest.json");
@@ -848,18 +911,18 @@ var deskPet = (() => {
         } catch (error) {
           throw new Error("Invalid manifest.json");
         }
-        var paths = /* @__PURE__ */ new Set(["manifest.json", data.preview]);
-        if (["glb", "live2d"].includes(data.renderer)) for (const f of data.model.files) paths.add(f);
+        var paths2 = /* @__PURE__ */ new Set(["manifest.json", data.preview]);
+        if (["glb", "live2d"].includes(data.renderer)) for (const f of data.model.files) paths2.add(f);
         Object.values(data.poses || {}).forEach(function(pose) {
-          if (typeof pose === "string") paths.add(pose);
+          if (typeof pose === "string") paths2.add(pose);
           else Object.values(pose || {}).forEach(function(file) {
-            paths.add(file);
+            paths2.add(file);
           });
         });
         body = new FormData();
         files.forEach(function(file) {
           var rel = file.webkitRelativePath.split("/").slice(1).join("/");
-          if (!paths.has(rel) || rel !== "manifest.json" && !/\.(png|webp|gif|glb|moc3|json)$/i.test(rel)) return;
+          if (!paths2.has(rel) || rel !== "manifest.json" && !/\.(png|webp|gif|glb|moc3|json)$/i.test(rel)) return;
           limit -= file.size;
           if (limit < 0) throw new Error("Skin exceeds 32 MiB");
           body.append(rel, file);
@@ -958,10 +1021,10 @@ var deskPet = (() => {
     const meta = skinMeta(skin);
     const layers = layersOf(skin, pose) || { body: meta?.thumbUrl };
     if (!layers.body) throw Error();
-    for (const [key3] of spriteLayers) {
-      if (!layers[key3] || key3 === "blink") continue;
+    for (const [key5] of spriteLayers) {
+      if (!layers[key5] || key5 === "blink") continue;
       const image = new Image();
-      image.src = layers[key3];
+      image.src = layers[key5];
       await image.decode();
       const tile = Math.min(image.naturalWidth, image.naturalHeight);
       ctx.drawImage(image, 0, 0, tile, tile, 0, 0, 256, 256);
@@ -1023,103 +1086,4208 @@ var deskPet = (() => {
     store.put({ desktopPending: false, desktopId: null });
   }
 
-  // src/client/moment-dock.js
-  var updates = /* @__PURE__ */ new Set();
-  var temporary = /* @__PURE__ */ new Map();
-  function access(id, value) {
-    return new Promise((resolve, reject) => {
-      const request = window.indexedDB.open("dsh-desk-pet.moments", 1);
-      request.onupgradeneeded = () => request.result.createObjectStore("cards");
-      request.onerror = () => reject(request.error);
-      request.onsuccess = () => {
-        const db = request.result;
+  // src/client/model-voice.js
+  var modelId = "xiao-ya-int8";
+  function voiceHeaders(type) {
+    return { "content-type": type, "x-dsh-desk-pet": window.location.origin === "dsh-app://app" ? "voice-app" : "voice" };
+  }
+  async function voiceApi(op, params = {}, signal) {
+    const response = await window.fetch(routeBase() + "/voice", {
+      method: "POST",
+      signal: signal || AbortSignal.timeout(op === "install" ? 42e4 : 1e4),
+      headers: voiceHeaders("application/json"),
+      redirect: "error",
+      mode: "same-origin",
+      body: JSON.stringify({ op, model: modelId, ...params })
+    });
+    if (response.status === 409) throw Error((await response.json()).inUse ? "inUse" : "busy");
+    if (!response.ok) throw Error("failed");
+    if (op === "render") return response.blob();
+    const data = await response.json();
+    if (typeof data.installed !== "boolean") throw Error();
+    return data;
+  }
+  function offlineUtterance(text) {
+    const controller = new AbortController();
+    const audio = new Audio();
+    let url;
+    function release() {
+      controller.abort();
+      audio.onended = audio.onerror = null;
+      audio.pause();
+      if (url) URL.revokeObjectURL(url);
+      url = null;
+    }
+    const utter = {
+      cancel: release,
+      async speak() {
         try {
-          const tx = db.transaction("cards", value === void 0 ? "readonly" : "readwrite");
-          const cards = tx.objectStore("cards");
-          const op = value === void 0 ? cards.get(id) : value === null ? cards.delete(id) : cards.put(value, id);
-          tx.oncomplete = () => resolve(op.result);
-          tx.onabort = () => reject(tx.error);
-        } catch (error) {
-          reject(error);
-        } finally {
-          db.close();
+          const blob = await voiceApi("render", { text, rate: utter.rate }, controller.signal);
+          if (controller.signal.aborted) return;
+          url = URL.createObjectURL(blob);
+          audio.src = url;
+          audio.volume = utter.volume;
+          audio.onended = () => {
+            release();
+            utter.onend();
+          };
+          audio.onerror = () => {
+            release();
+            utter.onerror();
+          };
+          await audio.play();
+          if (!controller.signal.aborted) utter.onstart();
+        } catch {
+          if (!controller.signal.aborted) {
+            release();
+            utter.onerror();
+          }
         }
-      };
+      }
+    };
+    return utter;
+  }
+
+  // src/client/voice-links.js
+  function voiceUsers(voices2) {
+    return Object.keys(voices2).filter((id) => voices2[id]?.model === modelId);
+  }
+  var key = "dsh-desk-pet.voice-owner";
+  function owner() {
+    let value = window.localStorage.getItem(key);
+    if (!value) {
+      value = window.crypto.randomUUID();
+      window.localStorage.setItem(key, value);
+    }
+    return value;
+  }
+  function serialized(task) {
+    const locks = window.navigator?.locks;
+    if (!locks) return Promise.reject(Error("unverified"));
+    return locks.request(key, task);
+  }
+  function sync(users, requireInstalled = false) {
+    return voiceApi("sync", { owner: owner(), users, requireInstalled });
+  }
+  function voiceStatus(remove = false) {
+    return serialized(async () => {
+      if (store.get().unsaved) throw Error("unverified");
+      const users = [.../* @__PURE__ */ new Set([...voiceUsers(savedVoices()), ...voiceUsers(store.get().settings.voices)])];
+      if (remove && users.length) throw Error("inUse");
+      const { other } = await sync(users);
+      if (remove) {
+        if (other || voiceUsers(savedVoices()).length) throw Error("inUse");
+        return voiceApi("remove", { owner: owner() });
+      }
+      return { ...await voiceApi("status"), other, users };
     });
   }
-  async function publishMoment(id, card) {
-    let saved = true;
-    try {
-      await access(id, card);
-      temporary.delete(id);
-    } catch {
-      saved = false;
-      temporary.set(id, card);
+  async function saveVoicePatch(makePatch, requireInstalled = false) {
+    if (!window.navigator?.locks) {
+      const previous = savedVoices();
+      const patch = makePatch(previous);
+      if (!voiceUsers(previous).length && !voiceUsers(patch.voices).length) return writeSettings(patch);
+      throw Error("unverified");
     }
-    for (const update of updates) update(id, card);
-    return saved;
+    return serialized(async () => {
+      const previous = savedVoices();
+      const patch = makePatch(previous);
+      const before = voiceUsers(previous);
+      const after = voiceUsers(patch.voices);
+      const additions = after.some((id) => !before.includes(id));
+      if (additions || requireInstalled) await sync([.../* @__PURE__ */ new Set([...before, ...after])], requireInstalled);
+      const ok = writeSettings(patch);
+      if (ok && before.some((id) => !after.includes(id))) await sync(after);
+      return ok;
+    });
   }
-  function MomentDock({ sessionId }) {
-    return sessionId ? h(Card, { key: sessionId, id: sessionId }) : null;
+
+  // src/client/voice-input.js
+  var model = "zipformer-zh-int8";
+  var key2 = "dsh-desk-pet.input.v1";
+  function inputSettings(strict = false) {
+    let raw;
+    try {
+      raw = JSON.parse(window.localStorage.getItem(key2));
+    } catch (e) {
+      if (strict) throw e;
+    }
+    return {
+      local: raw?.local === true,
+      language: Object.hasOwn(languages, raw?.language) ? raw.language : "",
+      device: typeof raw?.device === "string" ? raw.device : "",
+      sensitivity: [1, 2, 3].includes(raw?.sensitivity) ? raw.sensitivity : 2,
+      hold: raw?.hold === true,
+      barge: raw?.barge === true
+    };
   }
-  function Card({ id }) {
-    const [photo, setPhoto] = React.useState(null);
-    const [large, expand] = React.useState(false);
-    const [error, fail] = React.useState(false);
-    React.useEffect(() => {
-      let current = true;
-      function update(key3, value) {
-        if (id !== key3) return;
-        current = false;
-        fail(false);
-        expand(false);
-        setPhoto(value);
+  function sync2(local, requireInstalled = false) {
+    return voiceApi("sync", { model, owner: owner(), users: local ? ["input"] : [], requireInstalled });
+  }
+  function inputPack(op, signal) {
+    if (op === "install") return voiceApi("install", { model }, signal);
+    return serialized(async () => {
+      const local = inputSettings(true).local;
+      const { other } = await sync2(local);
+      if (op === "remove" && (local || other || inputSettings(true).local)) throw Error("inUse");
+      return { ...await voiceApi(op, { model, owner: owner() }), other };
+    });
+  }
+  async function saveInput(settings) {
+    function persist() {
+      window.localStorage.setItem(key2, JSON.stringify(settings));
+      window.dispatchEvent(new Event("dpet-input"));
+    }
+    if (!window.navigator?.locks && !settings.local && !inputSettings(true).local) return persist();
+    await serialized(async () => {
+      const previous = inputSettings(true);
+      if (settings.local) await sync2(true, true);
+      persist();
+      if (previous.local && !settings.local) await sync2(false);
+    });
+  }
+  function micError(error) {
+    const type = error?.error || error?.name;
+    if (["not-allowed", "NotAllowedError", "SecurityError"].includes(type)) return "mic.denied";
+    if (["audio-capture", "NotFoundError", "OverconstrainedError"].includes(type)) return "mic.missing";
+    if (["NotReadableError", "AbortError"].includes(type)) return "mic.busy";
+    if (type === "network" || type === "service-not-allowed") return "mic.network";
+    if (type === "language-not-supported") return "mic.unsupported";
+    if (type === "no-speech") return "stage.silence";
+    return "stage.noMic";
+  }
+  function capture(settings, { level, ready, failed, complete, partial, onSpeech, processing, manual = false }) {
+    const controller = new AbortController();
+    const { signal } = controller;
+    let stream, context, node, source, stopped = false, frames = [], size = 0, voiced = 0, quiet = 0, speech = false;
+    let nextPartial = 48e3, preview = null, meterTime = 0;
+    const threshold = [0, 0.04, 0.018, 8e-3][settings.sensitivity];
+    function release() {
+      if (node) {
+        if (node.port) {
+          node.port.onmessage = null;
+          node.port.close();
+        } else node.onaudioprocess = null;
+        node.disconnect();
       }
-      updates.add(update);
-      if (temporary.has(id)) update(id, temporary.get(id));
-      else access(id).then((value) => {
-        if (current) setPhoto(value);
-      }, () => {
+      source?.disconnect();
+      stream?.getTracks().forEach((track) => track.stop());
+      context?.close().catch(() => {
       });
-      return () => {
-        current = false;
-        updates.delete(update);
-      };
-    }, [id]);
-    const t = services.t;
-    if (photo?.ai !== true || typeof photo?.url !== "string" || !/^data:image\/png;base64,iVBORw0KGgo/.test(photo.url)) return null;
-    const style = { cursor: "pointer", background: "transparent", border: 0, color: "inherit", padding: 0 };
-    async function remove() {
+      stream = context = node = source = null;
+    }
+    function abort() {
+      controller.abort();
+      stopped = true;
+      release();
+      frames = [];
+    }
+    async function transcribe() {
+      const response = await window.fetch(routeBase() + "/voice", {
+        method: "POST",
+        headers: voiceHeaders("audio/pcm"),
+        body: new Blob(frames),
+        signal,
+        redirect: "error",
+        mode: "same-origin"
+      });
+      if (!response.ok) throw Error("recognition");
+      const { text } = await response.json();
+      return typeof text === "string" ? text : "";
+    }
+    async function finish() {
+      if (stopped) return;
+      stopped = true;
+      release();
+      if (!speech) {
+        frames = [];
+        complete("");
+        return;
+      }
+      processing?.();
       try {
-        await access(id, null);
-        temporary.delete(id);
+        await preview;
+        if (signal.aborted) return;
+        const text = await transcribe();
+        if (!signal.aborted) complete(text);
       } catch {
-        if (!temporary.has(id)) {
-          fail(true);
+        if (!signal.aborted) failed("mic.failed");
+      } finally {
+        frames = [];
+      }
+    }
+    function process(samples) {
+      if (stopped) return;
+      let power = 0;
+      const pcm = new Int16Array(samples.length);
+      for (let i = 0; i < samples.length; i++) {
+        power += samples[i] * samples[i];
+        pcm[i] = Math.max(-32768, Math.min(32767, Math.round(samples[i] * 32767)));
+      }
+      const rms = Math.sqrt(power / samples.length);
+      if (performance.now() - meterTime >= 80) {
+        meterTime = performance.now();
+        level(Math.min(100, Math.round(rms * 600)));
+      }
+      if (!speech && size >= 9600) size -= frames.shift().length;
+      frames.push(pcm);
+      size += pcm.length;
+      if (rms >= threshold) {
+        quiet = 0;
+        voiced += pcm.length;
+        if (!speech && voiced >= (onSpeech ? 4800 : 1600)) {
+          speech = true;
+          onSpeech?.();
+        }
+      } else {
+        quiet += pcm.length;
+        if (quiet > 1600) voiced = 0;
+      }
+      if (size >= 44 * 16e3 || !manual && speech && quiet >= 14400) {
+        finish();
+        return;
+      }
+      if (partial && speech && !preview && size >= nextPartial) {
+        nextPartial = size + 48e3;
+        preview = transcribe().then((text) => {
+          if (!stopped && text) partial(text);
+        }).catch(() => {
+        }).finally(() => {
+          preview = null;
+        });
+      }
+    }
+    async function open2() {
+      try {
+        if (window.location.origin !== "dsh-app://app" && !["localhost", "127.0.0.1", "[::1]"].includes(window.location.hostname)) {
+          failed("stage.packUnavailable");
           return;
         }
-        temporary.set(id, null);
+        const audio = { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 };
+        if (settings.device) audio.deviceId = { exact: settings.device };
+        const media = await navigator.mediaDevices.getUserMedia({ audio, video: false });
+        if (stopped) {
+          media.getTracks().forEach((track) => track.stop());
+          return;
+        }
+        stream = media;
+        stream.getAudioTracks()[0].onended = () => {
+          if (!stopped) {
+            abort();
+            failed("mic.missing");
+          }
+        };
+        context = new AudioContext({ sampleRate: 16e3 });
+        await context.resume();
+        if (stopped) return;
+        source = context.createMediaStreamSource(stream);
+        if (context.audioWorklet) {
+          const url = URL.createObjectURL(new Blob([`registerProcessor('dpet-pcm',class extends AudioWorkletProcessor{
+          constructor(){super();this.block=new Float32Array(512);this.used=0}
+          process(inputs){
+            const samples=inputs[0]?.[0]
+            if(samples)for(const sample of samples){
+              this.block[this.used++]=sample
+              if(this.used===this.block.length){this.port.postMessage(this.block);this.used=0}
+            }
+            return true
+          }
+        })`], { type: "text/javascript" }));
+          try {
+            await context.audioWorklet.addModule(url);
+            if (stopped) return;
+            node = new AudioWorkletNode(context, "dpet-pcm");
+            node.port.onmessage = (e) => process(e.data);
+          } catch {
+          } finally {
+            URL.revokeObjectURL(url);
+          }
+        }
+        if (stopped) return;
+        if (!node) {
+          node = context.createScriptProcessor(1024, 1, 1);
+          node.onaudioprocess = (e) => process(e.inputBuffer.getChannelData(0));
+        }
+        source.connect(node);
+        node.connect(context.destination);
+        ready?.();
+      } catch (e) {
+        if (!stopped) {
+          abort();
+          failed(micError(e));
+        }
       }
-      for (const update of updates) update(id, null);
     }
-    return h(
-      "div",
-      { "data-companion-photo": photo.skin, style: { display: "flex", alignItems: "center", gap: 12, padding: "8px 12px", flexWrap: "wrap" } },
+    open2();
+    return { abort, stop: finish };
+  }
+
+  // src/client/input-settings.js
+  function InputSettings({ t, back, close: close2, language, voice, error, warn }) {
+    const [settings, set] = React.useState(inputSettings);
+    const [pack, status2] = React.useState(null);
+    const [devices, list] = React.useState([]);
+    const [pending2, wait] = React.useState("");
+    const [level, meter] = React.useState(0);
+    const [message, note] = React.useState("");
+    const [text, result] = React.useState("");
+    const [permission, permissionState] = React.useState("");
+    const mic = React.useRef(null), download = React.useRef(), timer = React.useRef();
+    const local = settings.local;
+    const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+    const locked = !!pending2 || !!mic.current || !!voice.phase;
+    const [testing, testingNow] = React.useState(false);
+    function stop() {
+      const active = mic.current;
+      mic.current = null;
+      active?.abort();
+      clearTimeout(timer.current);
+      testingNow(false);
+      meter(0);
+    }
+    function update(value) {
+      set({ ...settings, ...value });
+      note("");
+      result("");
+    }
+    async function devicesNow() {
+      try {
+        const all = await navigator.mediaDevices.enumerateDevices();
+        list(all.filter((d) => d.kind === "audioinput" && d.deviceId && d.deviceId !== "default"));
+      } catch {
+      }
+      try {
+        permissionState((await navigator.permissions.query({ name: "microphone" })).state);
+      } catch {
+      }
+    }
+    React.useEffect(() => {
+      devicesNow();
+      manage("status");
+      function pause() {
+        if (mic.current) {
+          stop();
+          note("stage.paused");
+        }
+      }
+      const hidden = () => {
+        if (document.hidden) pause();
+      };
+      window.addEventListener("blur", pause);
+      document.addEventListener("visibilitychange", hidden);
+      navigator.mediaDevices?.addEventListener?.("devicechange", devicesNow);
+      return () => {
+        stop();
+        download.current?.abort();
+        window.removeEventListener("blur", pause);
+        document.removeEventListener("visibilitychange", hidden);
+        navigator.mediaDevices?.removeEventListener?.("devicechange", devicesNow);
+      };
+    }, []);
+    async function manage(op) {
+      if (locked) return;
+      if (op === "install" && !window.confirm(t("mic.installConfirm"))) return;
+      if (op === "remove" && !window.confirm(t("mic.removeConfirm"))) return;
+      wait(op);
+      note("");
+      try {
+        if (op === "install") download.current = new AbortController();
+        const state = await inputPack(op, download.current?.signal);
+        status2(state);
+        if (op === "install" && state.installed) update({ local: true });
+      } catch (e) {
+        if (!download.current?.signal.aborted) note(e.message === "inUse" ? "mic.linked" : op === "status" ? "stage.packUnavailable" : "stage.packFailed");
+      } finally {
+        download.current = null;
+        wait("");
+      }
+    }
+    function test() {
+      if (mic.current) {
+        stop();
+        return;
+      }
+      if (!local && !window.confirm(t("mic.testConsent"))) return;
+      warn("");
+      note("mic.starting");
+      result("");
+      testingNow(true);
+      const job = mic.current = { abort: () => {
+      } };
+      const fail = (reason) => {
+        if (mic.current === job) {
+          stop();
+          devicesNow();
+          note(reason);
+        }
+      };
+      const ready = () => {
+        if (mic.current === job) {
+          devicesNow();
+          note("stage.listening");
+        }
+      };
+      const complete = (value) => {
+        if (mic.current === job) {
+          stop();
+          note(value ? "mic.testResult" : "stage.silence");
+          result(value);
+        }
+      };
+      timer.current = setTimeout(() => fail("stage.silence"), 2e4);
+      if (local) {
+        job.abort = capture(settings, { level: meter, ready, failed: fail, complete, partial: result, processing: () => note("stage.processing") }).abort;
+      } else try {
+        const input = new Recognition();
+        job.abort = () => input.abort();
+        input.lang = settings.language || language;
+        input.onstart = ready;
+        input.onerror = (e) => fail(micError(e));
+        input.onresult = (e) => complete(e.results[0]?.[0]?.transcript);
+        input.onend = () => fail("stage.silence");
+        input.start();
+      } catch (e) {
+        fail(micError(e));
+      }
+    }
+    async function save2() {
+      wait("save");
+      try {
+        await saveInput(settings);
+        close2();
+      } catch {
+        note("stage.unverified");
+      } finally {
+        wait("");
+      }
+    }
+    const button2 = (key5, onClick, props = {}) => h("button", { type: "button", disabled: locked, onClick, ...props }, t(key5));
+    const help = (key5) => h("div", { className: "dv-note" }, t(key5));
+    const select = (key5, options) => h(
+      "label",
+      { className: "dv-field" },
+      t("mic." + key5),
       h(
-        "button",
-        { type: "button", style, "aria-expanded": large, "aria-label": t(large ? "photo.small" : "photo.large"), onClick: () => expand(!large) },
-        h("img", { src: photo.url, alt: photo.line, style: { display: "block", borderRadius: 10, width: large ? "min(320px,60vw,40vh)" : "104px", height: "auto" } })
+        "select",
+        { disabled: locked, "data-input": key5, value: settings[key5], onChange: (e) => update({ [key5]: key5 === "sensitivity" ? Number(e.target.value) : e.target.value }) },
+        options.map(([value, label2]) => h("option", { key: value, value }, label2))
+      )
+    );
+    const toggle = (key5) => h(
+      "label",
+      { className: "dv-field" },
+      t("mic." + key5),
+      h("input", { type: "checkbox", style: { width: 18, height: 18 }, "data-input": key5, disabled: locked, checked: settings[key5], onChange: (e) => update({ [key5]: e.target.checked }) })
+    );
+    const available = local ? pack?.installed && !!navigator.mediaDevices?.getUserMedia : !!Recognition;
+    return h(
+      React.Fragment,
+      null,
+      h("div", { className: "dv-head" }, h("div", null, h("div", { className: "dv-title" }, t("mic.title")), help("mic.global"))),
+      h(
+        "div",
+        { className: "dv-body" },
+        h(
+          "div",
+          { className: "dv-tabs", style: { gridTemplateColumns: "1fr 1fr" } },
+          button2("mic.host", () => update({ local: false }), { "aria-pressed": !local }),
+          button2("mic.local", () => update({ local: true }), { "aria-pressed": local })
+        ),
+        help(local ? "mic.localHint" : "mic.hostHint"),
+        (local || pack?.installed || pack?.broken) && h(
+          "div",
+          { className: "dv-guide" },
+          h("b", null, "Zipformer · 中文 INT8"),
+          pack?.installed && help("mic.installed"),
+          pending2 === "install" && help("stage.downloading"),
+          pending2 === "install" && button2("stage.cancelDownload", () => download.current?.abort(), { disabled: false }),
+          pack?.broken && help("stage.broken"),
+          pack && !pending2 && h("div", { className: "dv-row" }, pack.installed || pack.broken ? button2("mic.remove", () => manage("remove"), { disabled: locked || local || inputSettings().local || pack.other }) : button2("mic.download", () => manage("install"))),
+          (pack?.other || inputSettings().local) && help("mic.linked")
+        ),
+        local ? h(
+          React.Fragment,
+          null,
+          select("device", [["", t("mic.default")], ...devices.map((d, i) => [d.deviceId, d.label || t("mic.device") + " " + (i + 1)])]),
+          select("sensitivity", [[1, t("mic.low")], [2, t("mic.mid")], [3, t("mic.high")]]),
+          toggle("barge"),
+          help("mic.bargeHint")
+        ) : select("language", [["", t("mic.follow")], ...Object.entries(languages).map(([k, [name]]) => [k, name])]),
+        toggle("hold"),
+        help("mic.holdHint"),
+        !local && !Recognition && help("stage.noRecognition"),
+        permission && help("mic." + permission),
+        local && h("meter", { min: 0, max: 100, value: level, "aria-label": t("mic.level"), style: { width: "100%" } }),
+        h(
+          "div",
+          { className: "dv-row" },
+          button2(testing ? "stage.stop" : "mic.test", test, { disabled: !testing && (locked || !available), "data-action": "test-input" }),
+          button2("mic.refresh", () => {
+            devicesNow();
+            manage("status");
+          })
+        ),
+        error && h("div", { role: "alert", className: "dv-alert" }, t(error)),
+        message && h("div", { role: "status", className: "dv-note" }, t(message)),
+        text && h(
+          "div",
+          { className: "dv-guide" },
+          text,
+          !testing && voice.tts && h("div", { className: "dv-row" }, button2(
+            voice.phase ? "stage.stop" : "mic.play",
+            voice.phase ? voice.stop : () => voice.begin("read", text),
+            { disabled: !!pending2 }
+          ))
+        )
       ),
       h(
         "div",
-        { style: { flex: "1 1 130px", fontSize: 13, overflowWrap: "anywhere" } },
-        h("strong", null, photo.name),
-        h("div", { style: { margin: "4px 0" } }, photo.line),
-        h("a", { href: photo.url, download: photo.skin + "-moment.png" }, t("photo.save")),
-        h("button", { type: "button", style: { ...style, marginLeft: 14 }, onClick: remove }, t("photo.remove")),
-        error && h("div", { role: "alert" }, t("photo.removeFailed"))
+        { className: "dv-actions" },
+        button2("mic.back", back, { className: "dv-play" }),
+        button2("stage.cancel", close2, { disabled: pending2 === "save" }),
+        button2("stage.apply", save2, { className: "dv-primary", disabled: locked || local && !available })
       )
     );
+  }
+
+  // src/client/mode-switch.js
+  function captions(skin, t, lang, custom) {
+    return { enter: t("mode.enter"), exit: t("mode.exit"), ...skinMeta(skin)?.modeLabels?.[lang], ...custom?.[lang] };
+  }
+  function symbol(enter) {
+    return h(
+      "svg",
+      {
+        width: 16,
+        height: 16,
+        viewBox: "0 0 24 24",
+        fill: "none",
+        stroke: "currentColor",
+        strokeWidth: 1.8,
+        strokeLinecap: "round",
+        strokeLinejoin: "round",
+        "aria-hidden": true,
+        style: { flex: "none" }
+      },
+      enter ? h("path", { d: "M20.6 14A9 9 0 0 1 10 3.4 9 9 0 1 0 20.6 14Z M17 3v6m-3-3h6" }) : h("path", { d: "M17 12a5 5 0 1 1-10 0 5 5 0 1 1 10 0ZM12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5" })
+    );
+  }
+  function ModeButton({ skin, settings, t, name, action, onClick, back = false }) {
+    const label2 = captions(skin, t, services.language(), settings.modeLabels?.[skin])[back ? "exit" : "enter"];
+    const hint = (back ? t("mode.back") : t("mode.start")) + " · " + name + (back ? " (Esc)" : "");
+    return h(
+      "button",
+      {
+        type: "button",
+        "data-action": action,
+        onClick,
+        title: hint,
+        "aria-label": label2 + " · " + hint,
+        style: {
+          display: "inline-flex",
+          alignItems: "center",
+          justifyContent: "center",
+          gap: 6,
+          maxWidth: "100%",
+          padding: "6px 12px",
+          color: "inherit",
+          background: back ? "#eba5281a" : "#8071ed1c",
+          border: "1px solid " + (back ? "#cf8c284d" : "#8773de50"),
+          borderRadius: 14,
+          fontSize: 13,
+          fontWeight: 550,
+          cursor: "pointer"
+        }
+      },
+      symbol(!back),
+      h("span", { style: { overflow: "hidden", whiteSpace: "nowrap", textOverflow: "ellipsis" } }, label2)
+    );
+  }
+  function ModeSettings({ skin, settings, t }) {
+    const lang = services.language();
+    const custom = settings.modeLabels?.[skin];
+    const defaults = captions(skin, t, lang);
+    const current = captions(skin, t, lang, custom);
+    const [draft, set] = React.useState(null);
+    const values = draft || custom?.[lang] || {};
+    const [feedback, notify] = React.useState("");
+    React.useEffect(() => {
+      set(null);
+      notify("");
+    }, [lang]);
+    function save2(reset) {
+      const state = store.get().settings;
+      if (state.skin !== skin) return;
+      const modeLabels = { ...state.modeLabels };
+      const next = normalizeModeLabels({ ...modeLabels[skin], [lang]: reset ? {} : values });
+      if (!reset && ["enter", "exit"].some((key5) => values[key5]?.trim() && !next[lang]?.[key5])) return notify("mode.invalid");
+      if (Object.keys(next).length) modeLabels[skin] = next;
+      else delete modeLabels[skin];
+      const ok = writeSettings({ modeLabels });
+      set(null);
+      notify(ok ? "v.done" : "v.temporary");
+    }
+    return h(
+      "details",
+      { className: "dp-mode-labels", name: "dp-installed" },
+      h("summary", null, t("mode.title"), h("span", { className: "dp-note", style: { marginLeft: "auto" } }, current.enter + " / " + current.exit)),
+      h(
+        "div",
+        { style: { display: "grid", gap: 10 } },
+        h("span", { className: "dp-note" }, t("mode.help")),
+        ["enter", "exit"].map((key5) => h(
+          "label",
+          { key: key5, style: { display: "grid", gridTemplateColumns: "16px 1fr minmax(0,48%)", alignItems: "center", gap: 8 } },
+          symbol(key5 === "enter"),
+          t(key5 === "enter" ? "mode.start" : "mode.back"),
+          h("input", {
+            type: "text",
+            maxLength: 16,
+            "data-mode-label": key5,
+            placeholder: defaults[key5],
+            value: values[key5] || "",
+            style: { width: "100%", minWidth: 0 },
+            onChange: (e) => {
+              notify("");
+              set({ ...values, [key5]: e.target.value });
+            }
+          })
+        )),
+        h(
+          "div",
+          { className: "dp-actions" },
+          h("button", { type: "button", "data-action": "save-mode", disabled: !draft, onClick: () => save2(false) }, t("stage.apply")),
+          h("button", { type: "button", "data-action": "reset-mode", disabled: !custom?.[lang] && !draft, onClick: () => save2(true) }, t("mode.reset")),
+          feedback && h("span", { className: "dp-note", role: "status" }, t(feedback))
+        )
+      )
+    );
+  }
+
+  // photo-prompt.js
+  var scenes = {
+    shells: "sorting seashells by color on a seaside windowsill",
+    plants: "tending a pot of little sunflowers in a window garden",
+    code: "debugging a tiny program on a laptop, a desk light beside it",
+    bubbles: "chasing iridescent soap bubbles by the window",
+    score: "annotating a piano score in a silent practice room by lamplight",
+    morning: "enjoying sunlight by an open window with breakfast",
+    book: "reading a favorite book in a tiny library",
+    work: "organizing ideas at a desk with a laptop and notebooks",
+    rest: "taking a nap under a soft blanket",
+    clouds: "watching clouds from a balcony",
+    stars: "stargazing from a rooftop",
+    dream: "planning tomorrow in a cozy room",
+    music: "playing music at a piano in a practice room",
+    tea: "enjoying a tea break at a cafe",
+    sketch: "sketching in a notebook by a window",
+    snack: "enjoying a colorful pastry at a bakery"
+  };
+  var moods = { playful: "playful and curious", focused: "focused and absorbed", quiet: "calm and gentle" };
+  var lights = ["soft morning sunshine", "bright afternoon daylight", "warm sunset", "gentle nighttime lamplight"];
+  function photoPrompt({ key: key5, profile, period }) {
+    if (!Object.hasOwn(scenes, key5) || !Object.hasOwn(moods, profile) || !Number.isInteger(period) || !lights[period]) throw Error("invalid");
+    return "Create a single candid illustrated snapshot of the exact same companion as in the reference. Preserve silhouette, facial features, colors, proportions, clothing, accessories and art style. Recompose the pose and setting. No writing, borders, captions or extra characters. Scene: " + scenes[key5] + ". Mood: " + moods[profile] + ". Lighting: " + lights[period] + ".";
+  }
+
+  // src/client/photo-studio.js
+  var path = (part) => routeBase().replace(/\/dsh-desk-pet$/, "") + "/plugins/dsh-image-gen/" + part;
+  function studioChoices(data) {
+    if (!Array.isArray(data?.providers)) return [];
+    return data.providers.flatMap((p) => {
+      if (!p?.configured || !p.supportsEditing || !p.provider || !p.defaultQuality || !p.defaultRatio) return [];
+      const active = p.provider === data.activeProvider && (p.channel || "") === (data.activeChannel || "");
+      const primary = p.editModel || p.model;
+      const models = p.editModel ? [p.editModel] : [p.model, ...(p.modelOptions || []).map((o) => o.value)];
+      return [...new Set(models)].filter(Boolean).map((model2) => ({
+        source: JSON.stringify([p.provider, p.channel || "", model2]),
+        name: (p.label || p.provider) + " · " + model2,
+        model: model2,
+        primary: model2 === primary,
+        active,
+        profile: p
+      }));
+    }).sort((a, b) => Number(b.active) - Number(a.active));
+  }
+  async function studioCatalog() {
+    try {
+      const res = await hostRequest(path("studio"), { headers: { accept: "application/json" }, redirect: "error" });
+      return res.ok ? studioChoices(await res.json()) : [];
+    } catch {
+      return [];
+    }
+  }
+  async function studioPhoto(scene, reference, signal) {
+    const choices = await studioCatalog();
+    const choice = choices.find((c) => c.source === scene.prefs.source);
+    if (!choice || signal.aborted) return null;
+    const { model: model2, profile: p } = choice;
+    const post2 = (part, body) => window.fetch(path(part), {
+      signal,
+      method: "POST",
+      redirect: "error",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body)
+    });
+    const res = await post2("studio", {
+      mode: "edit",
+      provider: p.provider,
+      channel: p.channel,
+      model: model2,
+      prompt: photoPrompt(scene),
+      ratio: p.defaultRatio,
+      quality: p.defaultQuality,
+      resolution: p.defaultResolution,
+      generationQuality: p.defaultGenerationQuality,
+      count: 1,
+      reference: { mediaType: "image/png", data: reference, name: "companion.png" }
+    });
+    if (!res.ok) return null;
+    const result = await res.json();
+    if (result.error || !result.attachment) return null;
+    const image = await post2("image", { attachment: result.attachment });
+    if (!image.ok || Number(image.headers.get("content-length")) > 12582912) return null;
+    const blob = await image.blob();
+    if (blob.size > 12582912 || !["image/png", "image/jpeg", "image/webp"].includes(blob.type)) return null;
+    const bitmap = await createImageBitmap(blob);
+    try {
+      if (signal.aborted || bitmap.width > 4096 || bitmap.height > 4096) return null;
+      const canvas = document.createElement("canvas");
+      canvas.width = bitmap.width;
+      canvas.height = bitmap.height;
+      canvas.getContext("2d").drawImage(bitmap, 0, 0);
+      return canvas.toDataURL("image/png");
+    } finally {
+      bitmap.close();
+    }
+  }
+
+  // src/client/photo-settings.js
+  var key3 = (id) => "dsh-desk-pet.photo.v1." + id;
+  function clearPhotoSettings(id) {
+    try {
+      window.localStorage.removeItem(key3(id));
+    } catch {
+    }
+  }
+  function photoSettings(id) {
+    try {
+      const value = JSON.parse(window.localStorage.getItem(key3(id)));
+      if (value && ["local", "auto", "custom"].includes(value.mode)) {
+        const studio = value.mode === "custom" && typeof value.source === "string" && !!value.source;
+        return {
+          mode: studio ? "custom" : value.mode === "auto" ? "auto" : "local",
+          context: value.context === true,
+          model: studio ? value.model : "",
+          source: studio ? value.source : ""
+        };
+      }
+    } catch {
+    }
+    return { mode: "local", context: false, model: "", source: "" };
+  }
+  function PhotoSettings({ skin, t }) {
+    const [value, set] = React.useState(() => photoSettings(skin));
+    const [catalog, update] = React.useState(null);
+    const [failed, fail] = React.useState(false);
+    const [revision, reload] = React.useState(0);
+    const remote = value.mode === "custom";
+    const first = React.useRef(false);
+    React.useEffect(() => {
+      if (!remote) return;
+      let active = true;
+      studioCatalog().then((rows2) => {
+        if (active) update(rows2);
+      });
+      return () => {
+        active = false;
+      };
+    }, [revision, remote]);
+    const rows = catalog || [];
+    const selected = rows.find((r) => r.source === value.source && r.model === value.model);
+    function save2(patch) {
+      const next = { ...value, ...patch };
+      try {
+        window.localStorage.setItem(key3(skin), JSON.stringify(next));
+        set(next);
+        fail(false);
+      } catch {
+        fail(true);
+      }
+    }
+    function pick(mode, row) {
+      save2({ mode, source: row?.source || "", model: row?.model || "" });
+    }
+    React.useEffect(() => {
+      if (!remote || !catalog || !first.current) return;
+      first.current = false;
+      if (rows.length) pick("custom", rows[0]);
+    }, [catalog, remote]);
+    const unavailable = !selected;
+    return h(
+      "div",
+      { className: "dp-detail", style: { marginTop: 10 } },
+      h(
+        "label",
+        { className: "dp-line" },
+        h("strong", null, t("photo.mode")),
+        h("select", { "data-action": "photo-mode", value: value.mode, onChange: (e) => {
+          const mode = e.target.value;
+          first.current = mode === "custom";
+          update(null);
+          pick(mode, null);
+        } }, ["local", "auto", "custom"].map((mode) => h("option", { key: mode, value: mode }, t("photo." + mode))))
+      ),
+      value.mode === "auto" && h("span", { className: "dp-note" }, t("photo.chatHint")),
+      remote && catalog && h(
+        "div",
+        { className: "dp-detail" },
+        rows.length > 0 && h(
+          "select",
+          {
+            "aria-label": t("photo.custom"),
+            value: rows.indexOf(selected),
+            onChange: (e) => pick("custom", rows[Number(e.target.value)])
+          },
+          !selected && h("option", { value: -1, disabled: true }, t("photo.unavailable")),
+          rows.map((row, i) => h("option", { key: i, value: i }, row.name))
+        ),
+        unavailable && h("span", { className: "dp-note" }, t(rows.length ? "photo.unavailable" : "photo.setup")),
+        h("span", { className: "dp-note" }, t("photo.cost")),
+        h("button", { type: "button", onClick: () => {
+          update(null);
+          reload((n) => n + 1);
+        } }, t("skin.refresh"))
+      ),
+      remote && !catalog && h("span", { className: "dp-note" }, t("model.loading")),
+      value.mode !== "auto" && h(
+        "label",
+        { className: "dp-toggle" },
+        h("span", null, t("photo.context"), h("span", { className: "dp-note" }, t("photo.privacy"))),
+        h("input", { type: "checkbox", role: "switch", "aria-label": t("photo.context"), checked: value.context, onChange: (e) => save2({ context: e.target.checked }) })
+      ),
+      failed && h("span", { role: "alert" }, t("photo.unsaved"))
+    );
+  }
+
+  // src/client/stats.js
+  var now = () => Math.floor(window.performance?.now?.() ?? Date.now());
+  var key4 = (id) => "dsh-desk-pet.stats." + id;
+  var listeners = /* @__PURE__ */ new Set();
+  var memory = /* @__PURE__ */ new Map();
+  function read(id) {
+    if (memory.has(id)) return memory.get(id);
+    try {
+      const record = JSON.parse(window.localStorage.getItem(key4(id)));
+      if (record && ["ms", "pats", "drags"].every((k) => Number.isSafeInteger(record[k]) && record[k] >= 0)) return record;
+    } catch {
+    }
+    return { ms: 0, pats: 0, drags: 0 };
+  }
+  function change(id, field, n) {
+    const record = read(id);
+    record[field] += n;
+    try {
+      window.localStorage.setItem(key4(id), JSON.stringify(record));
+      memory.delete(id);
+    } catch {
+      memory.set(id, record);
+    }
+    for (const notify of listeners) notify();
+  }
+  function countGesture(id, drag) {
+    if (store.get().settings.companionStats) change(id, drag ? "drags" : "pats", 1);
+  }
+  var clock = null;
+  function clearStats(id) {
+    window.localStorage.removeItem(key4(id));
+    memory.delete(id);
+    if (clock?.id === id) clock.since = now();
+    for (const notify of listeners) notify();
+  }
+  function useCompanionTime(id, enabled) {
+    React.useEffect(() => {
+      if (!enabled || !window.setInterval || document.hasFocus?.() === false) return;
+      const active = clock = { id, since: now() };
+      function flush() {
+        if (clock !== active) return;
+        const timestamp = now();
+        const elapsed = Math.min(3e4, timestamp - active.since);
+        active.since = timestamp;
+        if (elapsed > 0) change(id, "ms", elapsed);
+      }
+      const timer = window.setInterval(flush, 3e4);
+      window.addEventListener("pagehide", flush);
+      return () => {
+        window.clearInterval(timer);
+        window.removeEventListener("pagehide", flush);
+        flush();
+        if (clock === active) clock = null;
+      };
+    }, [id, enabled]);
+  }
+  function Stats({ id, name, t, enabled }) {
+    const [, refresh] = React.useState(0);
+    const [confirm, setConfirm] = React.useState(false);
+    const [failed, setFailed] = React.useState(false);
+    React.useEffect(() => {
+      const notify = () => refresh((n) => n + 1);
+      listeners.add(notify);
+      return () => listeners.delete(notify);
+    }, []);
+    const totals = React.useRef(null);
+    React.useEffect(() => {
+      const section = totals.current?.closest?.("details");
+      if (!section) return;
+      let timer;
+      function sync3() {
+        if (timer != null) window.clearInterval(timer);
+        timer = null;
+        if (!section.open || document.hidden) {
+          setConfirm(false);
+          return;
+        }
+        refresh((n) => n + 1);
+        if (enabled) timer = window.setInterval(() => {
+          if (clock?.id === id) refresh((n) => n + 1);
+        }, 1e3);
+      }
+      section.addEventListener("toggle", sync3);
+      document.addEventListener("visibilitychange", sync3);
+      sync3();
+      return () => {
+        if (timer != null) window.clearInterval(timer);
+        section.removeEventListener("toggle", sync3);
+        document.removeEventListener("visibilitychange", sync3);
+      };
+    }, [enabled, id]);
+    const record = read(id);
+    if (!enabled && !record.ms && !record.pats && !record.drags) return null;
+    const seconds = Math.floor((record.ms + (clock?.id === id ? Math.max(0, Math.min(3e4, now() - clock.since)) : 0)) / 1e3);
+    const time = Math.floor(seconds / 3600) + ":" + String(Math.floor(seconds / 60) % 60).padStart(2, "0") + ":" + String(seconds % 60).padStart(2, "0");
+    return h(
+      "div",
+      { className: "dp-actions" },
+      h("span", { className: "dp-note", ref: totals, "data-action": "companion-totals" }, name + " · " + t("hub.totals", { time, pats: record.pats, drags: record.drags })),
+      h("button", { type: "button", "data-action": "clear-stats", onClick: () => {
+        if (!confirm) return setConfirm(true);
+        try {
+          clearStats(id);
+          setConfirm(false);
+          setFailed(false);
+        } catch {
+          setFailed(true);
+        }
+      } }, t(confirm ? "hub.clearConfirm" : "hub.clearStats")),
+      confirm && h("button", { type: "button", onClick: () => setConfirm(false) }, t("skin.cancel")),
+      (failed || memory.has(id)) && h("span", { role: "status" }, t("v.temporary"))
+    );
+  }
+
+  // src/client/pet-models.js
+  var idOf = (value) => value ? JSON.stringify([value.provider, value.model]) : "";
+  var label = (value) => [value.provider, value.model, value.reasoningEffort].filter(Boolean).join(" / ");
+  var drafts = /* @__PURE__ */ new Map();
+  var sameChoice = (a, b) => idOf(a) === idOf(b) && a?.reasoningEffort === b?.reasoningEffort;
+  function clearModelDraft(skin) {
+    drafts.delete(skin);
+  }
+  function PetModels({ skin, sessionId, t, serialized: serialized3 }) {
+    const [catalog, setCatalog] = React.useState(null);
+    const [choice, setChoice] = React.useState(null);
+    const [info, setInfo] = React.useState(null);
+    const [status2, setStatus] = React.useState("");
+    const [diagnosis, setDiagnosis] = React.useState("");
+    const [summary, setSummary] = React.useState(null);
+    React.useEffect(() => {
+      let active = true;
+      request("status").then((data) => {
+        if (active) setSummary(data);
+      }).catch(() => {
+      });
+      return () => {
+        active = false;
+      };
+    }, [skin, sessionId]);
+    const generation = React.useRef(0);
+    const busy = status2 === "model.loading";
+    async function request(op, choice2) {
+      const res = await hostRequest(routeBase() + "/pet-models", {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-dsh-desk-pet": "models" },
+        body: JSON.stringify({ op, choice: choice2, skin, sessionId })
+      });
+      if (!res.ok) throw Error();
+      return res.json();
+    }
+    function editChoice(next) {
+      if (sameChoice(next, catalog?.selected)) drafts.delete(skin);
+      else drafts.set(skin, next);
+      setChoice(next);
+    }
+    async function change2(next, op) {
+      setDiagnosis("");
+      const token = ++generation.current;
+      setStatus("model.loading");
+      if (!op) setInfo(null);
+      try {
+        if (op) {
+          const data = await (op === "save" ? serialized3(() => request(op, next)) : request(op));
+          if (token !== generation.current) return;
+          if (!Array.isArray(data.models)) throw Error();
+          setCatalog(data);
+          if (op === "save" && sameChoice(drafts.get(skin), next)) drafts.delete(skin);
+          next = drafts.has(skin) ? drafts.get(skin) : data.selected || null;
+          if (sameChoice(next, data.selected)) drafts.delete(skin);
+        }
+        if (op && idOf(next) !== idOf(choice)) setInfo(null);
+        if (op) setChoice(next);
+        else editChoice(next);
+        const levels = next ? await request("efforts", next) : {};
+        if (token !== generation.current) return;
+        setInfo(levels);
+        setStatus(op === "save" ? "model.saved" : "");
+      } catch {
+        if (token === generation.current) {
+          if (op !== "save") setInfo(null);
+          setStatus("model.failed");
+        }
+      }
+    }
+    const field = (key5, value, onChange, options) => h(
+      "label",
+      { className: "dp-line" },
+      h("span", null, t("model." + key5)),
+      h("select", { "data-action": "model-" + key5, disabled: busy, value, onChange: (e) => onChange(e.target.value) }, options)
+    );
+    const option = (id, text) => h("option", { key: id, value: id }, text);
+    const missing = choice && !catalog?.models.some((item) => idOf(item) === idOf(choice));
+    const dirty = catalog ? !sameChoice(choice, catalog.selected) : drafts.has(skin);
+    const invalid = choice?.reasoningEffort && info && !info.efforts?.includes(choice.reasoningEffort);
+    const message = busy ? status2 : missing ? "model.missing" : invalid ? "model.badEffort" : status2 || (dirty ? "model.changed" : "");
+    const live = (catalog || summary)?.current;
+    const selected = (catalog || summary)?.selected;
+    const caption = live ? label(live) + (live.reasoningEffort ? "" : " / " + t("model.auto")) : selected ? t("model.preferred") + " · " + label(selected) : summary ? t("model.follow") : "";
+    return h(
+      "details",
+      { className: "dp-lines dp-models", name: "dp-installed", onToggle: (e) => {
+        if (e.currentTarget.open && (!catalog || !dirty) && !busy) change2(null, "list");
+      } },
+      h("summary", null, t("model.title"), (caption || dirty) && h("span", { className: "dp-note dp-model-caption" }, dirty ? t("role.dirty") : caption)),
+      h("p", { className: "dp-note" }, t("model.hint")),
+      catalog && h(
+        "div",
+        null,
+        catalog.defaults && h("div", { className: "dp-note" }, t("model.default") + " · " + label(catalog.defaults)),
+        h("div", { className: "dp-note" }, catalog.current ? t("model.current") + " · " + label(catalog.current) : t("model.inactive")),
+        field(
+          "pick",
+          idOf(choice),
+          (id) => change2(catalog.models.find((item) => idOf(item) === id) || null),
+          [
+            option("", t("model.follow")),
+            ...missing ? [option(idOf(choice), label(choice))] : [],
+            ...catalog.models.map((item) => option(idOf(item), label(item)))
+          ]
+        ),
+        (!!info?.efforts?.length || !!invalid) && field("effort", choice.reasoningEffort || "", (value) => {
+          editChoice({ ...choice, reasoningEffort: value || void 0 });
+          setStatus("");
+        }, [option("", [t("model.auto"), info.defaultEffort].filter(Boolean).join(" · ")), ...invalid ? [option(choice.reasoningEffort, choice.reasoningEffort + " ×")] : [], ...(info.efforts || []).map((id) => option(id, id))])
+      ),
+      h(
+        "div",
+        { className: "dp-actions" },
+        catalog && h("button", {
+          type: "button",
+          "data-action": "model-save",
+          disabled: busy || !info || !!missing || !!invalid || !dirty,
+          onClick: () => change2(choice, "save")
+        }, t("model.save")),
+        dirty && catalog && h("button", { type: "button", "data-action": "model-discard", disabled: busy, onClick: () => change2(catalog.selected || null) }, t("model.discard")),
+        h("button", { type: "button", "data-action": "model-refresh", disabled: busy, onClick: () => change2(null, "list") }, t("model.refresh")),
+        h("button", { type: "button", "data-action": "check-effective", disabled: busy || diagnosis === "model.loading", onClick: async () => {
+          setDiagnosis("model.loading");
+          try {
+            const data = await request("status");
+            setSummary(data);
+            setCatalog((old) => old && { ...old, current: data.current, selected: data.selected });
+            setDiagnosis(!sessionId ? "model.inactive" : !data.linked ? "hub.unlinked" : !data.current ? "model.inactive" : data.selected && (idOf(data.current) !== idOf(data.selected) || data.selected.reasoningEffort && data.selected.reasoningEffort !== data.current.reasoningEffort) ? "hub.mismatch" : "hub.synced");
+          } catch {
+            setDiagnosis("model.failed");
+          }
+        } }, t("hub.check")),
+        diagnosis && h("span", { className: "dp-note", role: "status" }, t(diagnosis)),
+        message && h("span", { className: "dp-note", role: "status" }, t(message))
+      ),
+      h(PhotoSettings, { key: skin, skin, t })
+    );
+  }
+
+  // src/client/pet-chat.js
+  var storageKey = "dsh-desk-pet.chats.v2";
+  var volatileLinks = null;
+  var pending = /* @__PURE__ */ new Map();
+  var drafts2 = /* @__PURE__ */ new Map();
+  var tail = Promise.resolve();
+  function serialized2(task) {
+    const result = tail.then(() => window.navigator?.locks?.request ? window.navigator.locks.request(storageKey, task) : task());
+    tail = result.catch(() => {
+    });
+    return result;
+  }
+  function readLinks() {
+    if (volatileLinks) return volatileLinks;
+    try {
+      const pairs = JSON.parse(window.localStorage.getItem(storageKey) || "[]");
+      return new Map(pairs.filter(([key5, chat]) => typeof key5 === "string" && typeof chat?.id === "string" && (chat.id || chat.detached) && typeof chat.workspaceId === "string"));
+    } catch {
+      return /* @__PURE__ */ new Map();
+    }
+  }
+  function save(links) {
+    try {
+      window.localStorage.setItem(storageKey, JSON.stringify([...links]));
+      volatileLinks = null;
+    } catch {
+      volatileLinks = links;
+    }
+    store.put({ chatRevision: (store.get().chatRevision || 0) + 1 });
+  }
+  function deletePet(skin, clear, remove) {
+    pending.delete(skin);
+    return serialized2(async () => {
+      const key5 = roleKey(skin);
+      const saved = clear && window.localStorage.getItem(key5);
+      if (clear) window.localStorage.removeItem(key5);
+      try {
+        await remove(skin, clear);
+      } catch (error) {
+        if (saved !== null && clear) window.localStorage.setItem(key5, saved);
+        throw error;
+      }
+      drafts2.delete(skin);
+      clearModelDraft(skin);
+      forgetChat(skin);
+      if (clear) {
+        await clearLocal(skin, true);
+        clearStats(skin);
+      }
+    });
+  }
+  function clearLocal(skin, removeFavorite = false) {
+    clearPhotoSettings(skin);
+    if (!removeFavorite) window.localStorage.removeItem(roleKey(skin));
+    drafts2.delete(skin);
+    clearModelDraft(skin);
+    const settings = store.get().settings;
+    const patch = {};
+    if (removeFavorite) patch.favorites = settings.favorites.filter((id) => id !== skin);
+    for (const key5 of ["modeLabels", "lines", "personalities", "poseOverrides", "defaultActions", "effectOverrides", "movement"]) {
+      patch[key5] = Object.fromEntries(Object.entries(settings[key5]).filter(([id]) => id !== skin && !id.startsWith(skin + ":")));
+    }
+    if (settings.voices?.[skin]) return saveVoicePatch((previous) => {
+      const voices2 = { ...previous };
+      delete voices2[skin];
+      return { ...patch, voices: voices2 };
+    });
+    return writeSettings(patch);
+  }
+  function resetPet(skin, t) {
+    return serialized2(async () => {
+      if (store.get().settings.skin !== skin) throw Error();
+      const response = await hostRequest(routeBase() + "/pet-role/reset", {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-dsh-desk-pet": "reset-role" },
+        body: JSON.stringify({ skin, role: preset(skin, t) })
+      });
+      if (!response.ok || !(await response.json()).ok) throw Error();
+      const chat = readLinks().get(skin);
+      if (chat?.id) markSync(skin, chat.id, false);
+      return clearLocal(skin);
+    });
+  }
+  function forgetChat(skin) {
+    pending.delete(skin);
+    const links = readLinks();
+    if (links.delete(skin)) save(links);
+  }
+  async function sessionOwner(sessionId) {
+    try {
+      const res = await hostRequest(routeBase() + "/pet-models", {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-dsh-desk-pet": "models" },
+        body: JSON.stringify({ op: "owner", skin: store.get().settings.skin, sessionId })
+      });
+      if (res.ok) return (await res.json()).owner || null;
+    } catch {
+    }
+    return null;
+  }
+  function companionSession(skin) {
+    const id = readLinks().get(skin)?.id;
+    return id && boundPet(id) === skin ? id : null;
+  }
+  function boundPet(sessionId) {
+    if (!sessionId) return null;
+    for (const [skin, chat] of readLinks()) if (chat.id === sessionId) return skin;
+    return null;
+  }
+  async function petProject(projects, skin) {
+    try {
+      const res = await hostRequest(routeBase() + "/pet-project", {
+        method: "POST",
+        headers: { "x-dsh-desk-pet": "project", "x-pet-skin": skin }
+      });
+      if (res.status === 404 || res.status === 405 || res.headers?.get?.("content-type")?.includes("text/html")) throw Error("chat.host");
+      if (res.status === 403) throw Error("chat.denied");
+      if (!res.ok) throw Error((await res.json()).error === "directory" ? "chat.directory" : "chat.registry");
+      const { path: path2, history = [], archived = [] } = await res.json();
+      if (typeof path2 !== "string" || !path2) throw Error("chat.host");
+      const project = await bounded(projects.create({ path: path2 }));
+      if (!project?.workspaceId || !Array.isArray(project.sessionIds) || !Array.isArray(history)) throw Error("chat.registry");
+      return { ...project, sessionIds: project.sessionIds.filter((id) => !archived.includes(id)), history };
+    } catch (error) {
+      if (["chat.timeout", "chat.host", "chat.denied", "chat.directory", "chat.registry"].includes(error.message)) throw error;
+      throw Error("chat.project");
+    }
+  }
+  function companionName(skin) {
+    try {
+      const name = JSON.parse(window.localStorage.getItem(roleKey(skin)))?.name;
+      if (typeof name === "string" && name.trim()) return displayName(skin, name.trim());
+    } catch {
+    }
+    return chatTitle(skin);
+  }
+  function chatTitle(skin) {
+    const name = skinMeta(skin)?.name;
+    const label2 = typeof name === "string" ? name : name?.[services.language()] || name?.zh || name?.en;
+    return typeof label2 === "string" && label2.trim() ? [...label2.trim()].slice(0, 80).join("") : skin;
+  }
+  var legacyLabels = /* @__PURE__ */ new Map([
+    ["whale", ["像素大肥鱼", "Pixel Whale Maid"]],
+    ["whale-hoodie", ["卫衣大肥鱼 (Claude)", "Hoodie Whale (Claude)", "卫衣大肥鱼", "Hoodie Whale"]]
+  ]);
+  function displayName(id, value) {
+    return skinMeta(id)?.builtin && legacyLabels.get(id)?.includes(value) ? chatTitle(id) : value;
+  }
+  var roleKey = (skin) => "dsh-desk-pet.role." + skin;
+  function preset(skin, t) {
+    if (isAICompanion(skinMeta(skin))) {
+      const role = standingRoles[skin];
+      const zh = services.language() === "zh";
+      const englishName = { "ai-deepseek": "DeepSeek", "ai-qwen": "Qwen", "ai-doubao": "Doubao", "ai-glm": "GLM" }[skin] || role.label;
+      return {
+        name: zh ? role.name : englishName,
+        address: zh ? role.address : role.enAddress,
+        prompt: role.prompt
+      };
+    }
+    const defaults = /* @__PURE__ */ new Map([["deepseek", "whale"], ["whale", "whale"], ["whale-hoodie", "hoodie"], ["slime", "slime"], ["sakiko", "sakiko"]]);
+    const profile = skinMeta(skin)?.motion?.personality || "playful";
+    const known = defaults.get(skin);
+    const name = skin === "sakiko" ? services.language() === "zh" ? "丰川祥子" : "Sakiko" : known ? chatTitle(skin) : t("role.generic");
+    return { name, address: "", prompt: t("role." + (known || profile)) };
+  }
+  function readRole(skin, t) {
+    try {
+      const saved = JSON.parse(window.localStorage.getItem(roleKey(skin)));
+      if (saved && ["name", "address", "prompt"].every((k) => typeof saved[k] === "string")) return { ...saved, name: displayName(skin, saved.name) };
+    } catch {
+    }
+    return preset(skin, t);
+  }
+  async function syncRole(skin, chat, role, open2) {
+    try {
+      const response = await hostRequest(routeBase() + "/pet-role", {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-dsh-desk-pet": "role" },
+        body: JSON.stringify({
+          skin,
+          open: open2,
+          sessionId: chat.id,
+          workspaceId: chat.workspaceId,
+          role: { name: role.name, address: role.address, prompt: role.prompt }
+        })
+      });
+      const result = response.ok && await response.json();
+      if (result?.ok) return result;
+    } catch (error) {
+      if (error.message === "chat.timeout") throw error;
+    }
+    throw Error("role.error");
+  }
+  function markSync(skin, id, failed) {
+    const links = readLinks();
+    const chat = links.get(skin);
+    if (chat?.id !== id || !!chat.needsSync === failed && !chat.keepHost) return;
+    const updated = { ...chat };
+    delete updated.keepHost;
+    if (failed) updated.needsSync = true;
+    else delete updated.needsSync;
+    links.set(skin, updated);
+    save(links);
+  }
+  async function syncLinked(skin, chat, role, open2 = false) {
+    try {
+      const result = await syncRole(skin, chat, role, open2);
+      markSync(skin, chat.id, false);
+      return result;
+    } catch (error) {
+      markSync(skin, chat.id, true);
+      throw error;
+    }
+  }
+  async function modelPreference(skin, op, choice) {
+    const response = await hostRequest(routeBase() + "/pet-models", {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-dsh-desk-pet": "models" },
+      body: JSON.stringify({ op, skin, choice, sessionId: readLinks().get(skin)?.id })
+    });
+    if (!response.ok) throw Error(skin);
+    return response.json();
+  }
+  async function checkCompanion(id) {
+    const link2 = readLinks().get(id);
+    const row = services.sessions?.list?.getSnapshot?.()?.byId?.[link2?.id];
+    const { selected, current, linked } = await modelPreference(id, "status");
+    const model2 = current || selected;
+    return {
+      chat: !link2?.id ? "chat.none" : !linked || row?.archived || row?.deleted ? "hub.unlinked" : row?.unavailable ? "chat.retry" : link2.needsSync ? "chat.pending" : "chat.ready",
+      model: model2 && [model2.provider, model2.model, model2.reasoningEffort].filter(Boolean).join(" / "),
+      mismatch: !!selected && linked && (selected.model !== current?.model || selected.provider !== current?.provider || selected.reasoningEffort && selected.reasoningEffort !== current?.reasoningEffort)
+    };
+  }
+  function exportPrivate(list) {
+    return serialized2(async () => {
+      const entries = [];
+      for (const { id } of list) {
+        const role = JSON.parse(window.localStorage.getItem(roleKey(id)) || "null");
+        const { selected } = await modelPreference(id, "status");
+        if (role || selected) entries.push({ id, role: role && { name: displayName(id, role.name), address: role.address, prompt: role.prompt }, model: selected || null });
+      }
+      return entries;
+    });
+  }
+  function importPrivate(entries) {
+    return serialized2(async () => {
+      const failed = [];
+      for (const { id, role, model: model2 } of entries) {
+        try {
+          if (role) {
+            const imported = { ...role, name: displayName(id, role.name) };
+            window.localStorage.setItem(roleKey(id), JSON.stringify(imported));
+            drafts2.delete(id);
+            const chat = readLinks().get(id);
+            if (chat?.id) await syncLinked(id, chat, imported);
+          }
+          if (model2) {
+            await modelPreference(id, "save", model2);
+            clearModelDraft(id);
+          }
+        } catch {
+          failed.push(id);
+        }
+      }
+      return failed;
+    });
+  }
+  function Persona({ skin, t, manage, link: link2 }) {
+    const [draft, setDraft] = React.useState(() => drafts2.get(skin) || readRole(skin, t));
+    const [message, setStatus] = React.useState(() => drafts2.has(skin) ? "role.dirty" : "");
+    const status2 = link2?.needsSync && !["role.dirty", "role.saveBusy", "role.saveFailed"].includes(message) ? "role.syncFailed" : message;
+    const invalid = !draft.name.trim();
+    const [undo, setUndo] = React.useState(null);
+    const [large, setLarge] = React.useState(false);
+    const busy = status2 === "role.saveBusy";
+    const author = skinMeta(skin)?.persona;
+    const approved = !!author && draft.approved === author;
+    const defaults = preset(skin, t);
+    const source = approved && draft.prompt === author ? "role.applied" : draft.prompt === defaults.prompt ? "role.base" : "role.custom";
+    function edit(key5, value) {
+      const next = { ...draft, [key5]: value };
+      drafts2.set(skin, next);
+      setStatus("role.dirty");
+      setDraft(next);
+    }
+    const field = (key5) => h(
+      "label",
+      { className: "dp-line", key: key5 },
+      h("span", null, t("role." + key5)),
+      h("input", {
+        "data-role-field": key5,
+        value: draft[key5],
+        disabled: busy,
+        "aria-invalid": key5 === "name" && invalid,
+        placeholder: key5 === "address" ? t("role.auto") : void 0,
+        onChange: (e) => edit(key5, e.target.value)
+      })
+    );
+    async function saveRole(role, restore = false) {
+      if (busy) return;
+      setStatus("role.saveBusy");
+      try {
+        const result = await serialized2(async () => {
+          const previous = readRole(skin, t);
+          try {
+            window.localStorage.setItem(roleKey(skin), JSON.stringify(role));
+          } catch {
+            return "role.saveFailed";
+          }
+          if (drafts2.get(skin) === draft) drafts2.delete(skin);
+          if (restore) setUndo(null);
+          else if (JSON.stringify(previous) !== JSON.stringify(role)) setUndo(previous);
+          setDraft(role);
+          const links = readLinks();
+          const chat = links.get(skin);
+          if (!chat?.id) return "role.local";
+          const list = services.sessions?.list?.getSnapshot?.();
+          if (list?.phase && list.phase !== "ready" || !list?.byId?.[chat.id]) {
+            markSync(skin, chat.id, true);
+            return "";
+          }
+          await syncLinked(skin, chat, role);
+          return "role.saved";
+        });
+        setStatus(result);
+      } catch {
+        setStatus(readLinks().get(skin)?.needsSync ? "" : "role.syncFailed");
+      }
+    }
+    const changed = author && draft.approved && !approved;
+    const badge = invalid ? "role.required" : status2 === "role.dirty" || status2 === "role.saveFailed" ? "role.dirty" : status2 === "role.syncFailed" ? "role.pending" : "";
+    return h(
+      "details",
+      { className: "dp-lines dp-persona", name: "dp-installed", onKeyDown: (event) => {
+        if (event.key === "Enter" && (event.ctrlKey || event.metaKey) && !event.isComposing && event.target?.hasAttribute("data-role-field")) {
+          event.preventDefault();
+          if (!busy && !invalid && !event.repeat) saveRole(draft);
+        }
+      } },
+      h("summary", null, t("role.title"), badge && h("span", { className: "dp-version" }, t(badge))),
+      manage,
+      h("p", { className: "dp-note" }, t("role.hint")),
+      author && h(
+        "details",
+        { key: author, className: "dp-review" },
+        h("summary", null, t(changed ? "role.updated" : "role.review")),
+        h("p", { className: "dp-note" }, t("role.reviewNote")),
+        changed && h("details", null, h("summary", null, t("role.previous")), h("pre", { className: "dp-prompt", dir: "auto" }, draft.approved)),
+        h("pre", { className: "dp-prompt", dir: "auto" }, author),
+        h("button", {
+          type: "button",
+          "data-action": "use-persona",
+          disabled: busy || invalid,
+          onClick: () => saveRole({ ...draft, prompt: author, approved: author })
+        }, t("role.accept"))
+      ),
+      field("name"),
+      invalid && h("span", { className: "dp-note", role: "status" }, t("role.required")),
+      field("address"),
+      h(
+        "div",
+        { className: "dp-prompt-field" },
+        h("div", { className: "dp-head" }, t("role.prompt"), h("small", { className: "dp-note" }, t(source))),
+        h("textarea", {
+          className: "dp-prompt",
+          "aria-label": t("role.prompt"),
+          "data-role-field": "prompt",
+          rows: large ? 16 : 5,
+          disabled: busy,
+          value: draft.prompt,
+          onChange: (e) => edit("prompt", e.target.value)
+        }),
+        h(
+          "div",
+          { className: "dp-head" },
+          h("small", { className: "dp-note" }, t("role.count", { count: [...draft.prompt].length })),
+          h("button", { type: "button", "aria-expanded": large, onClick: () => setLarge(!large) }, t(large ? "role.small" : "role.large"))
+        )
+      ),
+      h(
+        "div",
+        { className: "dp-actions" },
+        h("button", {
+          type: "button",
+          "data-action": "save-role",
+          disabled: busy || invalid,
+          "aria-keyshortcuts": "Control+Enter Meta+Enter",
+          title: t("role.shortcut"),
+          onClick: () => saveRole(draft)
+        }, t(status2 === "role.syncFailed" ? "role.retry" : "role.save")),
+        h("button", {
+          type: "button",
+          "data-action": "reset-role",
+          disabled: busy,
+          onClick: () => saveRole(approved ? { ...defaults, prompt: author, approved: author } : defaults)
+        }, t(approved ? "role.restoreAuthor" : "role.reset")),
+        (undo || drafts2.has(skin)) && h("button", { type: "button", "data-action": "undo-role", disabled: busy, onClick: () => {
+          if (drafts2.has(skin)) {
+            drafts2.delete(skin);
+            setDraft(readRole(skin, t));
+            setStatus("");
+          } else return saveRole(undo, true);
+        } }, t(drafts2.has(skin) ? "role.discard" : "role.undo"))
+      ),
+      status2 && h("span", { className: "dp-note", role: "status" }, t(status2 === "role.dirty" ? "role.draftHint" : status2))
+    );
+  }
+  function openMomentChat(skin, origin, valid2, prompt) {
+    return serialized2(async () => {
+      if (!prompt && !services.momentDock || pending.has(skin) || store.get().settings.skin !== skin || store.get().speechScope !== origin || !valid2()) throw Error("chat.unavailable");
+      const token = {};
+      pending.set(skin, token);
+      try {
+        const opened = await openChat(skin, token, origin, "resume", void 0, valid2);
+        const id = readLinks().get(skin)?.id;
+        if (!opened || !id || !valid2() || boundPet(id) !== skin) throw Error("chat.failed");
+        if (prompt) {
+          const sessions = services.sessions;
+          const result = await bounded(sessions.using(id, { source: "workspaceOperation" }, (ref) => {
+            const session = ref?.binding?.session;
+            if (!valid2() || sessions !== services.sessions || pending.get(skin) !== token || store.get().settings.skin !== skin || boundPet(id) !== skin || !session?.prompt) throw Error("chat.unavailable");
+            return session.prompt([{ type: "text", text: prompt() }], "queue");
+          }));
+          if (!result?.ok) throw Error("chat.failed");
+        }
+        return id;
+      } finally {
+        if (pending.get(skin) === token) pending.delete(skin);
+      }
+    });
+  }
+  async function openChat(skin, token, origin, mode, target, valid2 = () => true) {
+    const { sessions, workspace, projects } = services;
+    if (!sessions?.create || !sessions.using || !workspace?.openSession || !projects?.create) throw Error("chat.unavailable");
+    const bound = () => pending.get(skin) === token && services.sessions === sessions && services.workspace === workspace && services.projects === projects;
+    const active = () => valid2() && bound() && store.get().speechScope === origin;
+    if (!active()) return false;
+    function snapshot() {
+      const list = sessions.list?.getSnapshot?.();
+      if (!list?.byId || list.phase && list.phase !== "ready") throw Error("chat.loading");
+      return list.byId;
+    }
+    snapshot();
+    const { workspaceId, sessionIds, history } = await petProject(projects, skin);
+    if (!active()) return false;
+    const rows = snapshot();
+    const usable = (id) => Object.hasOwn(rows, id) && rows[id] && !rows[id].archived && !rows[id].deleted && !rows[id].unavailable;
+    let links = readLinks();
+    let chat = links.get(skin);
+    const shared = (id) => [...links].some(([other, value]) => other !== skin && value.id === id);
+    if (mode === "resume" && chat?.id && chat.workspaceId === workspaceId && !shared(chat.id) && sessionIds.includes(chat.id) && rows[chat.id]?.unavailable && !rows[chat.id].archived && !rows[chat.id].deleted) {
+      await bounded(workspace.openSession(chat.id));
+      return true;
+    }
+    if (mode === "new" || chat?.detached) chat = null;
+    if (mode === "attach" || mode === "resume" && !links.get(skin)?.detached && (!chat || shared(chat.id))) {
+      const id = mode === "attach" ? target : history.find((id2) => sessionIds.includes(id2) && usable(id2) && !shared(id2));
+      if (mode === "attach" && (!history.includes(id) || !sessionIds.includes(id) || shared(id))) throw Error("chat.missing");
+      if (id) {
+        if (!usable(id)) throw Error("chat.missing");
+        let keepHost = true;
+        try {
+          keepHost = !window.localStorage.getItem(roleKey(skin));
+        } catch {
+        }
+        chat = { id, workspaceId, keepHost };
+        links.set(skin, chat);
+        save(links);
+      }
+    }
+    if (!chat || chat.workspaceId !== workspaceId || !sessionIds.includes(chat.id) || shared(chat.id) || !usable(chat.id)) {
+      const existing = /* @__PURE__ */ new Set([...Object.keys(rows), ...sessionIds]);
+      if (store.get().sessionId) existing.add(store.get().sessionId);
+      if (chat?.id) existing.add(chat.id);
+      const id = await bounded(sessions.create({ workspaceId }));
+      if (!bound()) return false;
+      links = readLinks();
+      if (typeof id !== "string" || !id || existing.has(id) || shared(id) || id === store.get().sessionId) throw Error("chat.failed");
+      chat = { id, workspaceId, needsTitle: true };
+      links.set(skin, chat);
+      save(links);
+    }
+    const previousTitle = rows[chat.id]?.title || rows[chat.id]?.displayTitle;
+    if (!chat.needsTitle && previousTitle && displayName(skin, previousTitle) !== previousTitle) {
+      try {
+        await bounded(sessions.using(
+          chat.id,
+          { source: "workspaceOperation" },
+          (ref) => ref.binding.session.rename(chatTitle(skin))
+        ));
+      } catch {
+      }
+    }
+    if (chat.needsTitle) {
+      try {
+        const title = chatTitle(skin);
+        const result = await bounded(sessions.using(
+          chat.id,
+          { source: "workspaceOperation" },
+          (ref) => ref.binding.session.rename(title)
+        ));
+        if (!result?.ok) throw Error();
+      } catch (error) {
+        throw error.message === "chat.timeout" ? error : Error("chat.title");
+      }
+      if (!bound()) return false;
+      const current = readLinks();
+      if (current.get(skin)?.id !== chat.id) return false;
+      current.set(skin, { id: chat.id, workspaceId });
+      save(current);
+    }
+    if (!active()) return false;
+    const sync3 = !chat.keepHost && await syncLinked(skin, chat, readRole(skin, services.t), true);
+    if (!active()) return false;
+    await bounded(workspace.openSession(chat.id));
+    if (sync3?.modelUnavailable) throw Error("chat.modelUnavailable");
+    return true;
+  }
+  function PetChat({ skin, t, close: close2, resetVersion = 0 }) {
+    const snapshot = useSnapshot(["sessionId", "speechScope", "settings", "desktopId"]);
+    const [busy, setBusy] = React.useState(false);
+    const [error, setError] = React.useState("");
+    const [history, setHistory] = React.useState(null);
+    const [choice, setChoice] = React.useState("");
+    const links = readLinks();
+    const link2 = links.get(skin);
+    const other = snapshot.sessionId && [...links].some(([owner2, chat]) => owner2 !== skin && chat.id === snapshot.sessionId);
+    const row = link2?.id && services.sessions?.list?.getSnapshot?.()?.byId?.[link2.id];
+    const here = !other && row && !row.archived && !row.deleted && !row.unavailable && link2.id === snapshot.sessionId && !link2.needsTitle;
+    async function enter(mode = "resume", target) {
+      if (pending.has(skin) || store.get().settings.skin !== skin) return;
+      const token = {};
+      pending.set(skin, token);
+      setBusy(true);
+      setError("");
+      try {
+        await serialized2(async () => {
+          if (pending.get(skin) !== token || store.get().settings.skin !== skin) return;
+          if (mode === "detach") {
+            const current = readLinks();
+            current.set(skin, { id: "", workspaceId: "", detached: true });
+            save(current);
+            setHistory(null);
+            return;
+          }
+          if (mode === "list") {
+            const project = await petProject(services.projects, skin);
+            const list = services.sessions?.list?.getSnapshot?.();
+            const rows = list?.byId;
+            const options = project.history.filter((id) => project.sessionIds.includes(id) && rows?.[id] && !rows[id].archived && !rows[id].deleted);
+            if (!rows || list.phase && list.phase !== "ready" || options.some((id) => !rows[id])) throw Error("chat.loading");
+            const titles = options.map((id) => displayName(skin, rows[id].title || rows[id].displayTitle || id));
+            setChoice(options[0] || "");
+            setHistory(options.map((id, i) => ({
+              id,
+              title: titles.indexOf(titles[i]) === titles.lastIndexOf(titles[i]) ? titles[i] : titles[i] + " · " + id.slice(-8)
+            })));
+            return;
+          }
+          if (await openChat(skin, token, snapshot.speechScope, mode, target)) {
+            setHistory(null);
+            close2?.();
+          }
+        });
+      } catch (err) {
+        setError(["chat.timeout", "chat.modelUnavailable", "chat.host", "chat.directory", "chat.registry", "chat.denied", "chat.unavailable", "chat.loading", "chat.project", "chat.title", "chat.missing", "role.error"].includes(err?.message) ? err.message : "chat.failed");
+      } finally {
+        if (pending.get(skin) === token) pending.delete(skin);
+        setBusy(false);
+      }
+    }
+    const btn = (mode, label3, disabled = false) => h("button", {
+      type: "button",
+      disabled: busy || disabled,
+      "data-action": "chat-" + mode,
+      onClick: () => enter(mode, choice)
+    }, t("chat." + label3));
+    const manage = !close2 && h(
+      "details",
+      { className: "dp-review" },
+      h("summary", null, t("chat.manage")),
+      h("p", { className: "dp-note" }, t("chat.manageHint")),
+      h("div", { className: "dp-actions" }, btn("new", "new"), btn("list", "list"), link2?.id && btn("detach", "detach")),
+      history && (history.length ? h(
+        "div",
+        { className: "dp-actions" },
+        h(
+          "select",
+          { "aria-label": t("chat.list"), value: choice, onChange: (e) => setChoice(e.target.value) },
+          history.map(({ id, title: title2 }) => h("option", { key: id, value: id }, title2))
+        ),
+        btn("attach", "attach", !choice)
+      ) : h("span", { className: "dp-note" }, t("chat.empty")))
+    );
+    const gone = !!(row?.archived || row?.deleted);
+    const retry = link2?.id && (!row || row.unavailable);
+    const label2 = busy ? "chat.opening" : gone ? "chat.recreate" : retry ? "chat.tryAgain" : here ? "chat.here" : link2?.id ? "chat.resume" : link2?.detached ? "chat.create" : "chat.open";
+    const hint = gone || retry ? "chat.recoverHint" : other ? "chat.other" : volatileLinks ? "chat.temporary" : link2?.needsSync ? "chat.pending" : link2?.keepHost ? "chat.restored" : here ? "chat.activeHint" : link2?.id ? "chat.resumeHint" : "chat.hint";
+    const title = displayName(skin, row?.title || row?.displayTitle);
+    const description = hint === "chat.resumeHint" && title ? t("chat.readyHint", { name: title }) : t(hint);
+    const state = gone ? "chat.gone" : retry ? "chat.retry" : here ? "chat.viewing" : link2?.id ? "chat.ready" : "chat.none";
+    return h(
+      "div",
+      { className: "dp-chat-area" },
+      h(
+        "div",
+        { className: "dp-chat" },
+        h("button", { type: "button", "data-action": "pet-chat", disabled: busy, "aria-current": !!here, onClick: () => enter(), title: description }, t(label2)),
+        row?.unavailable && !row.archived && !row.deleted && h("button", { type: "button", disabled: busy, "data-action": "chat-replace", onClick: () => enter("new") }, t("chat.newInstead")),
+        (!close2 || error || other || volatileLinks || link2?.needsSync || retry || gone) && h(
+          "div",
+          { className: "dp-chat-copy", role: "status" },
+          !close2 && h("span", { "data-action": "chat-status" }, t(state), link2?.id && !retry && !gone && " · " + t(drafts2.has(skin) ? "role.dirty" : link2.needsSync || link2.needsTitle ? "chat.pending" : link2.keepHost ? "chat.restored" : "hub.roleOk")),
+          h("span", { className: "dp-note" }, error ? t(error) : description)
+        )
+      ),
+      here && !snapshot.desktopId && h(ModeButton, { action: "stage-open", settings: snapshot.settings, skin, t, name: companionName(skin), onClick: () => {
+        if (store.get().settings.skin !== skin || companionSession(skin) !== snapshot.sessionId || store.get().sessionId !== snapshot.sessionId) return;
+        store.put({ stage: { skin, id: snapshot.sessionId } });
+        close2?.();
+      } }),
+      !close2 && h(Persona, { key: "role-" + skin + "-" + resetVersion, skin, t, manage, link: link2 }),
+      !close2 && h(PetModels, { key: JSON.stringify([skin, link2?.id, resetVersion]), skin, t, sessionId: link2?.id, serialized: serialized2 })
+    );
+  }
+
+  // src/client/stage-voice.js
+  function useStageVoice(options) {
+    const latest = React.useRef(options);
+    latest.current = options;
+    const owner2 = React.useRef(null);
+    const pulse = React.useRef(0);
+    const meter = React.useRef(null);
+    const [partial, setPartial] = React.useState("");
+    const [config, configure] = React.useState(inputSettings);
+    React.useEffect(() => {
+      const reload = () => configure(inputSettings());
+      const storage = (e) => {
+        if (e.key === "dsh-desk-pet.input.v1") reload();
+      };
+      window.addEventListener("dpet-input", reload);
+      window.addEventListener("storage", storage);
+      return () => {
+        window.removeEventListener("dpet-input", reload);
+        window.removeEventListener("storage", storage);
+      };
+    }, []);
+    const [phase, setPhase] = React.useState("");
+    const [loop, setLoop] = React.useState(false);
+    const [voices2, setVoices] = React.useState([]);
+    const { choice, rate, volume, language, remote, model: model2 } = voiceProfile(options.profile);
+    const synth = window.speechSynthesis;
+    const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+    const lang = language || (options.lang === "zh" ? "zh-CN" : "en-US");
+    function refresh() {
+      if (!synth) return;
+      try {
+        setVoices(synth.getVoices());
+      } catch {
+        setVoices([]);
+      }
+    }
+    const available = React.useMemo(() => voices2.filter((v) => v.localService === !remote && v.lang?.replaceAll("_", "-").toLowerCase() === lang.toLowerCase()), [voices2, lang, remote]);
+    const voice = model2 ? { lang } : available.find((v) => v.voiceURI === choice) || available[0];
+    React.useEffect(() => {
+      if (!synth) return;
+      refresh();
+      synth.addEventListener?.("voiceschanged", refresh);
+      return () => synth.removeEventListener?.("voiceschanged", refresh);
+    }, [synth, options.source ? options.profile : null]);
+    function cancel(utter) {
+      if (utter.cancel) utter.cancel();
+      else synth.cancel();
+    }
+    function stop(reason = "") {
+      const job = owner2.current;
+      owner2.current = null;
+      pulse.current = 0;
+      if (job) {
+        clearTimeout(job.timer);
+        job.off?.();
+        if (job.input) try {
+          job.input.abort();
+        } catch {
+        }
+        if (job.utter) cancel(job.utter);
+      }
+      setPartial("");
+      setLoop(false);
+      setPhase("");
+      if (reason) latest.current.warn(reason);
+    }
+    React.useEffect(() => {
+      const pause = () => {
+        if (owner2.current) stop("stage.paused");
+      };
+      const visibility = () => {
+        if (document.hidden) pause();
+      };
+      window.addEventListener("blur", pause);
+      document.addEventListener("visibilitychange", visibility);
+      return () => {
+        window.removeEventListener("blur", pause);
+        document.removeEventListener("visibilitychange", visibility);
+        stop();
+      };
+    }, []);
+    function active(job) {
+      if (owner2.current !== job) return false;
+      if (document.hidden || !latest.current.valid()) {
+        stop("stage.paused");
+        return false;
+      }
+      return true;
+    }
+    function later(job, ms, run) {
+      clearTimeout(job.timer);
+      job.timer = setTimeout(() => {
+        if (active(job)) run();
+      }, ms);
+    }
+    function resume(job) {
+      if (!active(job)) return;
+      job.input?.abort();
+      job.input = null;
+      job.echo = "";
+      job.stream = null;
+      if (!job.loop) return stop();
+      setPhase("resume");
+      later(job, 400, () => listen(job));
+    }
+    function pump(job) {
+      if (!active(job) || job.utter) return;
+      const stream = job.stream;
+      const part = stream.queue.shift();
+      if (!part) {
+        if (stream.done) return resume(job);
+        setPhase("waiting");
+        later(job, 12e4, () => stop("stage.noReply"));
+        return;
+      }
+      if (!job.voice || synth?.speaking || synth?.pending) return stop("stage.noVoice");
+      try {
+        const utter = model2 ? offlineUtterance(part) : new window.SpeechSynthesisUtterance(part);
+        job.utter = utter;
+        utter.voice = job.voice;
+        utter.lang = job.voice.lang;
+        utter.rate = rate;
+        utter.volume = volume;
+        utter.onpause = () => {
+          if (active(job) && job.utter === utter) pulse.current = 0;
+        };
+        utter.onstart = utter.onresume = utter.onboundary = () => {
+          if (!active(job) || job.utter !== utter) return;
+          pulse.current = { at: performance.now(), rate };
+          if (stream.done && job.barge && !job.input) listen(job, true);
+        };
+        utter.onend = () => {
+          if (!active(job) || job.utter !== utter) return;
+          clearTimeout(job.timer);
+          pulse.current = 0;
+          job.utter = null;
+          pump(job);
+        };
+        utter.onerror = () => {
+          if (active(job) && job.utter === utter) stop("stage.noVoice");
+        };
+        setPhase("speaking");
+        later(job, 9e4, () => stop("stage.noVoice"));
+        if (model2) utter.speak();
+        else synth.speak(utter);
+      } catch {
+        stop("stage.noVoice");
+      }
+    }
+    function enqueue(job, text, done) {
+      const stream = job.stream;
+      if (!stream || !active(job)) return;
+      stream.done = done;
+      if (done && !text.startsWith(stream.queued) && stream.queued) {
+        if (!stream.queued.includes(text)) stream.queue = [];
+        else text = stream.queued;
+        if (text !== stream.queued) stream.queued = "";
+      }
+      if (text.startsWith(stream.queued)) {
+        const rest = text.slice(stream.queued.length);
+        const end = done ? rest.length : Math.max(0, rest.search(/(?:[\u3002\uff01\uff1f!?\n]|\.(?=\s))[^\u3002\uff01\uff1f!?\n]*$/u) + 1);
+        if (end) {
+          const extra = rest.slice(0, end);
+          stream.queued += extra;
+          stream.queue.push(...(extra.match(/[^\u3002\uff01\uff1f!?\n]{1,150}[\u3002\uff01\uff1f!?\n]?|[\u3002\uff01\uff1f!?\n]+/gu) || []).filter((x) => x.trim()));
+        }
+      }
+      if (done && job.barge && job.utter && !job.input) listen(job, true);
+      pump(job);
+    }
+    async function submit(job, text) {
+      const api = latest.current;
+      setPhase("waiting");
+      try {
+        let update = function() {
+          if (!accepted || !active(job) || job.stream !== stream) return;
+          if (done) {
+            job.off?.();
+            job.off = null;
+            if (stream.skip) return resume(job);
+            if (!answer) return stop("stage.noReply");
+            enqueue(job, answer, true);
+          } else if (live && !remote && !stream.skip) enqueue(job, live, false);
+        };
+        const source = api.source();
+        if (!source?.subscribe || api.running()) return stop("stage.unavailable");
+        let seen = source.getSnapshot()?.change, matched = false, answer = "", live = "", done = false, accepted = false;
+        const stream = job.stream = { queue: [], queued: "", done: false };
+        job.off = source.subscribe(() => {
+          if (!active(job) || done || job.stream !== stream) return;
+          const change2 = source.getSnapshot()?.change;
+          if (!change2 || change2 === seen || change2.kind !== "append") return;
+          seen = change2;
+          for (const item of change2.entries) {
+            const ev = item.event || item;
+            if (ev.type === "user/message") {
+              if (matched || replyText(ev.data?.message?.content || ev.data?.content) !== text) return stop("stage.paused");
+              matched = true;
+            } else if (matched && ev.type === "assistant/live-chunk") {
+              const c = ev.data?.chunk;
+              if (c?.type === "text-delta" && (!c.blockType || c.blockType === "text")) {
+                const chunk = c.text ?? c.delta;
+                if (typeof chunk === "string") live += chunk;
+              }
+            } else if (matched && ev.type === "assistant/message") {
+              answer = replyText(ev.data?.message?.content || ev.data?.content) || answer;
+            } else if (matched && ev.type === "turn/end") {
+              if (ev.data?.reason?.kind !== "completed") return stop("stage.noReply");
+              done = true;
+              break;
+            }
+          }
+          update();
+        });
+        later(job, 12e4, () => stop("stage.noReply"));
+        accepted = await api.send(text, () => active(job));
+        if (!active(job)) return;
+        if (!accepted) return stop("stage.sendFailed");
+        update();
+      } catch {
+        if (active(job)) stop("stage.sendFailed");
+      }
+    }
+    function listen(job, monitor = false) {
+      if (!active(job)) return;
+      if (!monitor && job.loop && (latest.current.running() || latest.current.draft() || synth?.speaking || synth?.pending)) return stop("stage.paused");
+      const cfg = job.settings;
+      let input, text = "", preview = "";
+      const valid2 = () => active(job) && input === job.input;
+      function progress(value) {
+        if (!valid2() || monitor) return;
+        preview = value;
+        setPartial(value);
+      }
+      function failed(reason) {
+        if (!valid2()) return;
+        if (!monitor && (text || preview) && !job.loop && !job.hold) latest.current.edit(latest.current.draft() + (text || preview));
+        stop(reason);
+      }
+      function finish(value) {
+        if (!valid2() || monitor) return;
+        clearTimeout(job.timer);
+        job.input = null;
+        setPartial("");
+        if (!value) return stop("stage.silence");
+        const api = latest.current;
+        const draft = api.draft();
+        const normalized = (s) => s.replace(/[\s\p{P}]/gu, "").toLowerCase();
+        const words = normalized(value);
+        if (job.echo && (!words || normalized(job.echo).includes(words))) return stop("mic.echo");
+        job.echo = "";
+        api.edit(draft + value);
+        if (draft || !job.loop && !job.hold) return stop();
+        if (job.hold) {
+          const send = async () => {
+            if (!active(job)) return;
+            setPhase("waiting");
+            const ok = await api.send(value, () => active(job));
+            if (active(job)) stop(ok ? "" : "stage.sendFailed");
+          };
+          if (job.released) send();
+          else {
+            job.deferred = send;
+            later(job, 1e4, () => stop("mic.timeout"));
+          }
+          return;
+        }
+        submit(job, value);
+      }
+      function arm() {
+        setPhase("listening");
+        later(job, 45e3, () => failed("mic.timeout"));
+      }
+      try {
+        if (!monitor) arm();
+        job.flush = () => {
+          if (!valid2()) return;
+          setPhase("processing");
+          later(job, 22e3, () => failed("mic.timeout"));
+          try {
+            input.stop();
+          } catch {
+            finish(text || (!job.loop && !job.hold ? preview : ""));
+          }
+        };
+        if (cfg.local) {
+          input = job.input = capture(cfg, {
+            level: (n) => {
+              if (valid2() && meter.current) meter.current.value = n;
+            },
+            failed,
+            complete: finish,
+            partial: progress,
+            manual: job.hold,
+            processing: () => {
+              if (!valid2() || monitor) return;
+              setPhase("processing");
+              later(job, 24e3, () => failed("mic.timeout"));
+            },
+            onSpeech: monitor ? () => {
+              if (!valid2() || !job.utter) return;
+              monitor = false;
+              job.echo = job.stream.queued;
+              job.stream = null;
+              const utter = job.utter;
+              job.utter = null;
+              pulse.current = 0;
+              cancel(utter);
+              arm();
+            } : null
+          });
+        } else {
+          input = job.input = new Recognition();
+          input.lang = cfg.language || lang;
+          input.continuous = job.hold;
+          input.interimResults = true;
+          input.onresult = (e) => {
+            if (!valid2()) return;
+            const results = Array.from(e.results);
+            const join = (rows) => rows.map((r) => r[0]?.transcript || "").join("").trim();
+            text = join(results.filter((r) => r.isFinal !== false));
+            progress(join(results));
+          };
+          input.onerror = (e) => failed(micError(e));
+          input.onend = () => finish(text || (!job.loop && !job.hold ? preview : ""));
+          input.start();
+        }
+      } catch (e) {
+        if (owner2.current === job) stop(micError(e));
+      }
+    }
+    function begin(mode, text) {
+      if (owner2.current || !latest.current.valid() || document.hidden) return;
+      const continuous = mode === "loop", hold = mode === "hold", read2 = mode === "read";
+      const settings = inputSettings();
+      const barge = continuous && settings.local && settings.barge;
+      if (hold && !settings.hold) return;
+      if ((read2 || continuous) && !voice) return options.warn("stage.noVoice");
+      if (read2 && remote && !window.confirm(options.t("stage.cloudConsent"))) return;
+      if ((continuous || hold) && (options.draft() || options.running())) return options.warn("stage.finishDraft");
+      if (!read2 && !hold) {
+        const consent = continuous ? settings.local ? "mic.loopConsent" : "stage.loopConsent" : settings.local ? "mic.consent" : "stage.consent";
+        if (!window.confirm(options.t(consent) + (barge ? "\n" + options.t("mic.bargeHint") : "") + (continuous && remote ? "\n" + options.t("stage.cloudConsent") : ""))) return;
+      }
+      const job = { loop: continuous, voice, hold, settings, barge };
+      owner2.current = job;
+      setLoop(continuous);
+      options.warn("");
+      if (read2) {
+        job.stream = { queue: [], queued: "", done: true };
+        enqueue(job, text, true);
+      } else listen(job);
+    }
+    function finishInput() {
+      const job = owner2.current;
+      if (!job || job.loop) return;
+      job.released = true;
+      if (job.deferred) {
+        const submit2 = job.deferred;
+        job.deferred = null;
+        submit2();
+      } else job.flush?.();
+    }
+    function interrupt() {
+      const job = owner2.current;
+      if (!job?.utter) return;
+      const utter = job.utter;
+      job.utter = null;
+      pulse.current = 0;
+      cancel(utter);
+      if (!job.stream.done) {
+        job.stream.skip = true;
+        job.stream.queue = [];
+        setPhase("waiting");
+        later(job, 12e4, () => stop("stage.noReply"));
+      } else resume(job);
+    }
+    return {
+      phase,
+      loop,
+      pulse,
+      meter,
+      local: config.local,
+      streaming: !!owner2.current?.stream && !owner2.current.stream.done,
+      partial,
+      hold: config.hold,
+      holding: !!owner2.current?.hold,
+      monitoring: !!owner2.current?.barge && phase === "speaking",
+      finishInput,
+      allVoices: voices2,
+      voices: available,
+      voice,
+      lang,
+      refresh,
+      begin,
+      interrupt,
+      stop: () => stop(),
+      mic: config.local ? !!window.navigator?.mediaDevices?.getUserMedia : !!Recognition,
+      tts: !!model2 || !!synth && !!window.SpeechSynthesisUtterance
+    };
+  }
+
+  // src/client/voice-setup.js
+  var css = `
+dialog.dp-voice{
+ --dv-line:color-mix(in srgb,currentColor 13%,transparent);
+ --dv-accent:light-dark(#4256c8,#b0bdff);
+ --dv-soft:color-mix(in srgb,#8096ed 12%,transparent);
+ --dv-muted:color-mix(in srgb,currentColor 69%,transparent);
+ box-sizing:border-box;width:min(464px,95vw);max-width:none;max-height:94dvh;
+ padding:0;overflow:hidden;border:1px solid var(--dv-line);border-radius:22px;
+ background:var(--dsw-alias-bg-layer-1,Canvas);color:var(--dsw-alias-label-primary,CanvasText);
+ box-shadow:0 24px 80px #0d153739;font:14px/1.5 system-ui;pointer-events:auto;text-align:left;
+}
+dialog.dp-voice[open]{display:grid;grid-template-rows:auto minmax(0,1fr) auto}
+dialog.dp-voice *{min-width:0;box-sizing:border-box}
+.dp-voice::backdrop{background:#111b3980;backdrop-filter:blur(3px)}
+dialog.dp-voice .dv-head{display:flex;align-items:center;gap:14px;padding:20px 22px;background:linear-gradient(118deg,#768ffc26,#a8cff620 60%,#a298fb23)}
+.dp-voice .dv-avatar{flex:none;display:grid;place-items:center;width:62px;height:62px;border-radius:21px;border:1px solid #ffffff70;background:#ffffff71;color:#4652bb;font-size:23px;font-weight:700;overflow:hidden}
+.dp-voice .dv-avatar img{width:100%;height:100%;object-fit:contain}
+.dp-voice .dv-title{font-size:19px;font-weight:680;letter-spacing:-.35px}
+.dp-voice .dv-title,.dp-voice .dv-sub{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dp-voice .dv-sub{color:var(--dv-muted);margin-top:4px;font-size:12px}
+.dp-voice .dv-wave{display:flex;gap:3px;align-items:center;margin-left:auto;flex:none;color:var(--dv-accent);opacity:.65}
+.dp-voice .dv-wave i{background:currentColor;width:3px;border-radius:4px}
+.dp-voice .dv-body{overflow:auto;padding:17px 22px 12px;overscroll-behavior:contain}
+dialog.dp-voice button,dialog.dp-voice select,dialog.dp-voice textarea{font:inherit;font-size:13px;line-height:1.45;color:inherit;background:transparent;border:1px solid var(--dv-line);border-radius:10px;padding:8px 11px;height:auto;cursor:pointer;white-space:normal}
+dialog.dp-voice button{display:inline-flex;align-items:center;justify-content:center;gap:6px;transition:background .15s ease}
+dialog.dp-voice button:hover:enabled{background:var(--dv-soft)}
+dialog.dp-voice button:disabled{opacity:.52;cursor:default}
+dialog.dp-voice :focus-visible{outline:2px solid var(--dv-accent);outline-offset:2px}
+dialog.dp-voice .dv-rec{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:13px 14px;border:1px solid #9983f943;background:linear-gradient(112deg,#ad8aff19,#8ba4fc16);border-radius:15px;margin-bottom:16px}
+.dp-voice .dv-tag{display:flex;align-items:center;gap:6px;color:light-dark(#6745b8,#d1bbff);font-weight:650}
+dialog.dp-voice .dv-rec button{color:var(--dv-accent);font-weight:600;border-color:#7583db47;background:var(--dsw-alias-bg-layer-1,Canvas);font-size:12px}
+.dp-voice .dv-note{font-size:12px;color:var(--dv-muted);overflow-wrap:anywhere;margin:5px 0}
+.dp-voice .dv-rec .dv-note{margin:4px 0 0}
+.dp-voice .dv-tabs+.dv-rec{margin:12px 0}
+.dp-voice .dv-tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));background:color-mix(in srgb,currentColor 6%,transparent);padding:4px;gap:3px;border-radius:12px}
+dialog.dp-voice .dv-tabs button{border:0;font-weight:550;padding:7px 2px;border-radius:9px;color:var(--dv-muted)}
+dialog.dp-voice .dv-tabs button[aria-pressed=true]{background:var(--dsw-alias-bg-layer-1,Canvas);box-shadow:0 1px 5px #12174521;color:var(--dv-accent)}
+dialog.dp-voice .dv-field{display:grid;align-items:center;grid-template-columns:28% 1fr;gap:6px;margin:13px 0;font-size:13px;font-weight:550}
+dialog.dp-voice select,dialog.dp-voice input{width:100%;max-width:none;accent-color:var(--dv-accent)}
+dialog.dp-voice select{padding:7px 9px;font-weight:400;text-overflow:ellipsis}
+.dp-voice option{background:Canvas;color:CanvasText}
+.dp-voice .dv-mixer{border-block:1px solid var(--dv-line);margin-top:14px;padding:2px 0}
+.dp-voice .dv-slide{display:flex;align-items:center;gap:14px}
+dialog.dp-voice .dv-slide input{margin:0;cursor:pointer}
+.dp-voice .dv-value{flex:none;min-width:44px;text-align:center;color:var(--dv-accent);background:var(--dv-soft);font:600 12px/24px system-ui;font-variant-numeric:tabular-nums;border-radius:8px}
+.dp-voice .dv-links,.dp-voice .dv-actions,.dp-voice .dv-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.dp-voice .dv-links{justify-content:space-between;margin-top:6px}
+dialog.dp-voice .dv-links button{border:0;color:var(--dv-accent);padding:6px 0;font-size:12px}
+.dp-voice .dv-guide{background:var(--dv-soft);border-radius:12px;padding:12px;margin-top:8px;overflow-wrap:anywhere}
+.dp-voice .dv-guide .dv-row{margin-top:9px}
+dialog.dp-voice textarea{width:100%;cursor:text;resize:vertical}
+.dp-voice .dv-alert{background:#ffaf3026;padding:9px;border-radius:9px;font-size:13px;margin-top:8px}
+.dp-voice .dv-actions{padding:14px 22px;border-top:1px solid var(--dv-line)}
+dialog.dp-voice .dv-actions button{min-width:75px;font-weight:550}
+dialog.dp-voice .dv-play{margin-right:auto;color:var(--dv-accent);border-color:#768ae166}
+dialog.dp-voice .dv-primary{background:#445bd4;color:#fff;border-color:transparent}
+dialog.dp-voice .dv-primary:hover:enabled{background:#354abe}
+@media(max-width:440px){
+ dialog.dp-voice .dv-head{padding:14px;gap:10px}
+ .dp-voice .dv-avatar{width:48px;height:48px;border-radius:15px}
+ .dp-voice .dv-wave{gap:2px}
+ .dp-voice .dv-title{font-size:17px}
+ .dp-voice .dv-body{padding:12px 14px 8px}
+ dialog.dp-voice .dv-rec{padding:10px;gap:6px;margin-bottom:12px}
+ .dp-voice .dv-actions{padding:10px 14px}
+ dialog.dp-voice .dv-tabs button{font-size:12px;gap:4px}
+}
+`;
+  var paths = {
+    local: "M3 4h18v12H3z M8 20h8m-4-4v4",
+    cloud: "M6 18a4 4 0 0 1 0-8 6 6 0 0 1 12-1 4.5 4.5 0 0 1 0 9Z",
+    offline: "M4 10v4m4-8v12m4-15v18m4-14v10m4-7v4",
+    star: "M10 3Q10 12 2 12Q10 12 10 21Q10 12 18 12Q10 12 10 3ZM19 2v6m-3-3h6",
+    preview: "M6 4l13 8-13 8Z",
+    stop: "M5 5h14v14H5z",
+    refresh: "M20 11a8 8 0 1 0-2 6M20 4v7h-7"
+  };
+  function icon(key5) {
+    return h("svg", { width: 16, height: 16, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 1.8, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": true }, h("path", { d: paths[key5] }));
+  }
+  function shortName(name) {
+    return name.replace(/^(Microsoft .+?) - .+$/, "$1");
+  }
+  function voiceOwner(skin) {
+    const label2 = companionName(skin);
+    return skin === "deepseek" && label2 === "Deepseek" ? "DeepSeek" : label2;
+  }
+  function VoiceSetup({ skin, t, disabled, preferences }) {
+    const [open2, show] = React.useState(false);
+    return h(
+      React.Fragment,
+      null,
+      h("button", { type: "button", className: "dp-button", "data-action": "voice-setup", disabled, onClick: () => show(true) }, t("stage.voice") + (preferences ? " · " + voiceOwner(skin) : "")),
+      open2 && h(Setup, { key: skin, skin, t, close: () => show(false) })
+    );
+  }
+  function Setup({ skin, t, close: close2 }) {
+    const modal = React.useRef();
+    const [input, showInput] = React.useState(false);
+    const [failed, setFailed] = React.useState(false);
+    const saved = voiceProfile(store.get().settings.voices?.[skin]);
+    const [profile, set] = React.useState(saved);
+    const drafts4 = React.useRef({});
+    const [error, warn] = React.useState("");
+    const [guide, expand] = React.useState(false);
+    const [copy, copied] = React.useState("");
+    const voice = useStageVoice({ profile, t, warn, lang: services.language(), valid: () => store.get().settings.skin === skin });
+    const playing = !!voice.phase;
+    const download = React.useRef();
+    const [pack, status2] = React.useState(null);
+    const [pending2, wait] = React.useState("");
+    const recommended = skinMeta(skin)?.recommendedVoice === modelId;
+    const offline = !!profile.model;
+    const installed = pack?.installed;
+    const users = [.../* @__PURE__ */ new Set([...pack?.users || [], ...voiceUsers(store.get().settings.voices)])];
+    const using = users.map(voiceOwner).join("、");
+    const blocked = !!(users.length || pack?.other || offline || playing);
+    async function releaseMissing(id) {
+      if (pending2 || skinMeta(id) || !window.confirm(t("stage.unlink") + " · " + id + "?")) return;
+      wait("save");
+      try {
+        const ok = await saveVoicePatch((previous) => {
+          const voices2 = { ...previous };
+          if (voices2[id]?.model === modelId) {
+            const { model: model2, ...settings } = voices2[id];
+            voices2[id] = settings;
+          }
+          return { voices: voices2 };
+        });
+        if (ok) status2(await voiceStatus());
+        else warn("v.temporary");
+      } catch {
+        warn("stage.unverified");
+      } finally {
+        wait("");
+      }
+    }
+    function remember2() {
+      if (!offline) drafts4.current[profile.remote ? "cloud" : "local"] = { language: profile.language, choice: profile.choice };
+    }
+    function choose() {
+      remember2();
+      change2({ model: modelId, language: "zh-CN", remote: false, choice: "" });
+      expand(false);
+    }
+    async function manage(op) {
+      if (pending2) return;
+      if (op === "install" && !window.confirm(t("stage.packConsent"))) return;
+      if (op === "remove" && (blocked || !window.confirm(t("stage.removeConsent")))) return;
+      voice.stop();
+      warn("");
+      wait(op);
+      try {
+        if (op === "install") download.current = new AbortController();
+        const state = op === "install" ? await voiceApi(op, {}, download.current.signal) : await voiceStatus(op === "remove");
+        status2(state);
+        if (op === "install" && state.installed) choose();
+        if (op === "remove") expand(false);
+      } catch (e) {
+        if (download.current?.signal.aborted) return;
+        if (e.message === "inUse") {
+          try {
+            status2(await voiceStatus());
+          } catch {
+            status2(null);
+          }
+          return warn("stage.inUse");
+        }
+        if (op !== "status" || offline || e.message === "busy") warn(e.message === "busy" ? "stage.packBusy" : "stage.packFailed");
+      } finally {
+        download.current = null;
+        wait("");
+      }
+    }
+    React.useEffect(() => {
+      const node = modal.current;
+      node.showModal();
+      manage("status");
+      return () => {
+        download.current?.abort();
+        node.close();
+      };
+    }, []);
+    function change2(patch) {
+      voice.stop();
+      set({ ...profile, ...patch });
+      warn("");
+      copied("");
+    }
+    const locked = pending2 === "install" || pending2 === "remove" || pending2 === "save";
+    async function save2() {
+      if (pending2) return;
+      wait("save");
+      voice.stop();
+      try {
+        if (await saveVoicePatch((previous) => {
+          if (store.get().settings.skin !== skin || !modal.current?.open) throw Error();
+          return { voices: { ...previous, [skin]: profile } };
+        }, offline)) close2();
+        else warn("v.temporary");
+      } catch {
+        warn("stage.unverified");
+      } finally {
+        wait("");
+      }
+    }
+    const button2 = (key5, onClick, props = {}, glyph2) => h("button", { type: "button", onClick, ...props }, glyph2 && icon(glyph2), t(key5));
+    const note = (text) => h("div", { className: "dv-note" }, text);
+    const field = (key5, control) => h("label", { className: "dv-field" }, t("stage." + key5), control);
+    const range = (key5, label2, min, max) => field(key5, h(
+      "span",
+      { className: "dv-slide" },
+      h("input", { type: "range", min, max, step: 0.1, value: profile[key5], disabled: locked, onChange: (e) => change2({ [key5]: Number(e.target.value) }) }),
+      h("span", { className: "dv-value" }, label2)
+    ));
+    const prompt = t("stage.installPrompt").replace("%LANG%", voice.lang);
+    const ready = offline ? installed : voice.tts && !!voice.voice;
+    const name = voiceOwner(skin);
+    const meta = skinMeta(skin);
+    const thumb = meta && appearance(meta, store.get().settings)?.thumbUrl;
+    const source = offline ? "offline" : profile.remote ? "cloud" : "local";
+    const savedLanguage = saved.language || (services.language() === "zh" ? "zh-CN" : "en-US");
+    const candidates = voice.allVoices.filter((v) => v.lang?.replaceAll("_", "-").toLowerCase() === savedLanguage.toLowerCase() && v.localService === !saved.remote);
+    const savedVoice = saved.model ? t("stage.xiao") : (candidates.find((v) => v.voiceURI === saved.choice) || candidates[0])?.name || t(saved.remote ? "stage.cloud" : "stage.default");
+    const caption = t("stage.currentVoice") + shortName(savedVoice);
+    const action = pack && !pending2 && !pack.broken && button2(
+      offline && installed ? "stage.selected" : installed ? "stage.choosePack" : "stage.getPack",
+      installed ? choose : () => manage("install"),
+      { disabled: offline && installed }
+    );
+    const packCard = (isRecommendation) => h(
+      "div",
+      { className: "dv-rec", "data-role": isRecommendation ? "recommended" : "shared" },
+      h(
+        "div",
+        null,
+        h("div", { className: "dv-tag" }, icon(isRecommendation ? "star" : "offline"), t(isRecommendation ? "stage.recommended" : "stage.packName")),
+        note(t("stage.packInfo"))
+      ),
+      action,
+      !pack && !pending2 && note(t("stage.packUnavailable")),
+      pack?.broken && note(t("stage.broken")),
+      pending2 === "install" && h("div", { role: "status" }, t("stage.downloading")),
+      pending2 === "install" && button2("stage.cancelDownload", () => download.current?.abort())
+    );
+    function selectSource(next) {
+      if (next === source) return;
+      if (next === "offline") return choose();
+      remember2();
+      const previous = drafts4.current[next];
+      change2({
+        remote: next === "cloud",
+        choice: previous?.choice || "",
+        model: void 0,
+        language: offline ? previous?.language || "" : profile.language
+      });
+      if (guide !== "library") expand(false);
+    }
+    const toggleGuide = (key5) => expand(guide === key5 ? false : key5);
+    return h(
+      "dialog",
+      {
+        ref: modal,
+        className: "dp-voice",
+        "aria-label": name + " · " + t("stage.voice"),
+        "data-owner": skin,
+        onCancel: (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          if (!locked) close2();
+        },
+        onKeyDown: (e) => e.stopPropagation()
+      },
+      h("style", null, css),
+      input ? h(InputSettings, { t, back: () => showInput(false), close: close2, language: voice.lang, voice, error, warn }) : h(
+        React.Fragment,
+        null,
+        h(
+          "div",
+          { className: "dv-head" },
+          h("div", { className: "dv-avatar", "aria-hidden": true }, thumb && !failed ? h("img", { alt: "", src: thumb, onError: () => setFailed(true) }) : Array.from(name)[0]),
+          h(
+            "div",
+            null,
+            h("div", { className: "dv-title", title: name }, name + " · " + t("stage.voice")),
+            h("div", { className: "dv-sub", title: t("stage.currentVoice") + savedVoice }, caption)
+          ),
+          h("div", { className: "dv-wave", "aria-hidden": true }, [6, 16, 10, 26, 38, 20, 12, 24, 14, 6].map((height, i) => h("i", { key: i, style: { height } })))
+        ),
+        h(
+          "div",
+          { className: "dv-body" },
+          h(
+            "div",
+            { className: "dv-links", style: { margin: "0 0 10px" } },
+            h("b", null, t("mic.output")),
+            button2("mic.title", () => {
+              voice.stop();
+              warn("");
+              showInput(true);
+            }, { disabled: !!pending2, "data-action": "input-settings" })
+          ),
+          recommended && packCard(true),
+          h("div", { className: "dv-tabs", role: "group", "aria-label": t("stage.voiceName") }, ["local", "offline", "cloud"].map((key5) => button2("stage." + key5, () => selectSource(key5), { key: key5, disabled: locked, "aria-pressed": source === key5 }, key5))),
+          !recommended && (offline || pending2 === "install") && packCard(false),
+          offline && note(t("stage.offlineNote")),
+          !offline && note(t(profile.remote ? "stage.cloudNote" : "stage.localNote")),
+          field("language", h(
+            "select",
+            {
+              "data-field": "language",
+              value: profile.language,
+              disabled: locked,
+              onChange: (e) => change2({ language: e.target.value, choice: "", model: void 0 })
+            },
+            h("option", { value: "" }, t("stage.follow") + " · " + (services.language() === "zh" ? "普通话" : "English")),
+            Object.entries(languages).map(([code, [label2]]) => h("option", { key: code, value: code }, label2))
+          )),
+          !offline && !ready && h("div", { className: "dv-alert", role: "status" }, t(!voice.tts ? "stage.noHost" : profile.remote ? "stage.noRemote" : "stage.noLocal")),
+          ready && h(
+            React.Fragment,
+            null,
+            !offline && field("voiceName", h(
+              "select",
+              {
+                "data-field": "voice",
+                disabled: locked,
+                value: voice.voices.some((v) => v.voiceURI === profile.choice) ? profile.choice : "",
+                onChange: (e) => change2({ choice: e.target.value })
+              },
+              h("option", { value: "", title: voice.voices[0].name }, t("stage.default") + " · " + shortName(voice.voices[0].name || voice.lang)),
+              voice.voices.map((v, i) => h("option", { key: i, value: v.voiceURI, title: v.name }, shortName(v.name || v.lang)))
+            )),
+            h(
+              "div",
+              { className: "dv-mixer" },
+              range("rate", profile.rate.toFixed(1) + "×", 0.6, 1.6),
+              range("volume", Math.round(profile.volume * 100) + "%", 0.1, 1)
+            )
+          ),
+          h(
+            "div",
+            { className: "dv-links" },
+            !offline && voice.tts && !profile.remote && button2("stage.install", () => toggleGuide("install"), { "aria-expanded": guide === "install", disabled: locked }),
+            (installed || pack?.broken || users.length > 0) && button2("stage.library", () => toggleGuide("library"), { "aria-expanded": guide === "library", disabled: locked }),
+            button2("stage.refresh", () => {
+              voice.refresh();
+              manage("status");
+            }, { disabled: !!pending2 }, "refresh")
+          ),
+          guide === "library" && (installed || pack?.broken || users.length > 0) && h(
+            "div",
+            { className: "dv-guide" },
+            h("b", null, t("stage.packName")),
+            note(using ? t("stage.shared") + using : t("stage.noUsers")),
+            users.filter((id) => !skinMeta(id)).map((id) => h("button", {
+              key: id,
+              type: "button",
+              disabled: !!pending2,
+              onClick: () => releaseMissing(id)
+            }, t("stage.unlink") + " · " + id)),
+            pack?.other && note(t("stage.otherProfile")),
+            (users.length > 0 || offline) && note(t("stage.inUse")),
+            pending2 === "remove" && note(t("stage.removing")),
+            (installed || pack?.broken) && h("div", { className: "dv-row" }, button2("stage.removePack", () => manage("remove"), { disabled: blocked || !!pending2 }))
+          ),
+          guide === "install" && h(
+            "div",
+            { className: "dv-guide" },
+            note(t("stage.installHelp")),
+            h("textarea", { rows: 4, readOnly: true, value: prompt, "aria-label": t("stage.install"), onFocus: (e) => e.target.select() }),
+            button2("stage.copy", async () => {
+              try {
+                await navigator.clipboard.writeText(prompt);
+                copied("stage.copied");
+              } catch {
+                copied("stage.manual");
+              }
+            }),
+            copy && note(t(copy))
+          ),
+          !voice.mic && note(t("stage.noRecognition")),
+          error && h("div", { role: "alert", className: "dv-alert" }, t(error))
+        ),
+        h(
+          "div",
+          { className: "dv-actions" },
+          button2(
+            playing ? "stage.stop" : "stage.preview",
+            playing ? voice.stop : () => voice.begin("read", languages[voice.lang][1]),
+            { disabled: locked || !ready && !playing, className: "dv-play" },
+            playing ? "stop" : "preview"
+          ),
+          button2("stage.cancel", close2, { disabled: locked }),
+          button2("stage.apply", save2, { className: "dv-primary", disabled: !!pending2 || (offline || profile.remote) && !ready })
+        )
+      )
+    );
+  }
+
+  // src/client/recorded.js
+  var sheets = /* @__PURE__ */ new Map();
+  function acquireSheet(url, size = 192, expected = 0, output = size) {
+    const cacheKey = output + "|" + url;
+    let entry = sheets.get(cacheKey);
+    if (!entry) {
+      const image = new Image();
+      entry = { image, refs: 0, bitmap: null };
+      sheets.set(cacheKey, entry);
+      image.src = url;
+      entry.ready = (async () => {
+        await image.decode();
+        if (!entry.refs) return;
+        if (image.naturalWidth !== 15 * size || image.naturalHeight % size || image.naturalHeight < size || image.naturalHeight > 12 * size || expected && image.naturalHeight !== expected * size / 15) throw Error("Invalid animation sheet");
+        entry.frames = image.naturalHeight / size * 15;
+        let bitmap = image;
+        if (window.createImageBitmap && expected !== 15) {
+          try {
+            bitmap = output < size ? await window.createImageBitmap(image, {
+              resizeWidth: output * 15,
+              resizeHeight: output * entry.frames / 15,
+              resizeQuality: "medium"
+            }) : await window.createImageBitmap(image);
+          } catch {
+          }
+        }
+        entry.image = null;
+        if (!entry.refs) {
+          bitmap.close?.();
+          return;
+        }
+        entry.bitmap = bitmap;
+      })();
+    }
+    entry.refs++;
+    let released = false;
+    return {
+      ready: entry.ready,
+      get bitmap() {
+        return entry.bitmap;
+      },
+      get frames() {
+        return entry.frames;
+      },
+      release() {
+        if (released) return;
+        released = true;
+        if (--entry.refs) return;
+        sheets.delete(cacheKey);
+        entry.image?.removeAttribute("src");
+        entry.bitmap?.close?.();
+        entry.bitmap = null;
+      }
+    };
+  }
+  function recordedPlayer(canvas, root, revision, failed, wake, variants2 = {}, size = 192) {
+    canvas.width = canvas.height = size;
+    const ctx = canvas.getContext("2d");
+    const previousFrame = document.createElement("canvas");
+    previousFrame.width = previousFrame.height = size;
+    const copy = previousFrame.getContext("2d");
+    let clip, lease, timeout, previous, elapsed = 0, lastIndex = -1, fade = 0, transition = 0.12, fading = false;
+    let spare, expiry, prefetch, lastQuality, lastMain;
+    const failures = /* @__PURE__ */ new Map();
+    let intro, requested, disposed = false;
+    function acquire(key5, kind = "") {
+      const name = recordedSheet(key5);
+      if (!name) throw Error("Unknown animation");
+      const file = kind ? name.replace(".webp", "." + kind + ".webp") : name;
+      const url = new URL("recorded/" + file, root);
+      url.searchParams.set("v", revision);
+      const source = kind === "hd" ? 256 : 192;
+      return acquireSheet(url.href, source, kind === "intro" ? 15 : 0, kind === "intro" ? source : Math.min(size, source));
+    }
+    function evict() {
+      clearTimeout(expiry);
+      clearTimeout(prefetch);
+      prefetch = null;
+      spare?.lease.release();
+      spare = null;
+    }
+    function keep(key5, entry) {
+      spare = { key: key5, lease: entry };
+      expiry = setTimeout(evict, 4e3);
+    }
+    function load(key5, kind) {
+      const active = lease = acquire(key5, kind);
+      function reject() {
+        if (disposed || lease !== active) return;
+        clearTimeout(timeout);
+        active.release();
+        lease = null;
+        if (kind === "hd") return load(key5, "");
+        failures.set(key5, Date.now() + 3e4);
+        intro?.release();
+        intro = null;
+        clip = null;
+        if (key5 === "Idle:0") failed({ type: "sheet" });
+        else wake();
+      }
+      timeout = setTimeout(reject, 5e3);
+      active.ready.then(() => {
+        if (lease !== active) return;
+        clearTimeout(timeout);
+        const started = !!intro?.bitmap && !first && previous === key5;
+        intro?.release();
+        intro = null;
+        if (!started || stalled) wake();
+      }, reject);
+    }
+    let stalled = false, first = false;
+    function select(key5, quality, main) {
+      intro?.release();
+      intro = null;
+      stalled = false;
+      first = true;
+      clearTimeout(prefetch);
+      prefetch = null;
+      const hit = spare?.key === key5 ? spare.lease : null;
+      if (hit) spare = null;
+      clearTimeout(timeout);
+      if (lease?.bitmap || hit || !main || quality === "eco") evict();
+      if (main && quality !== "eco" && lease?.bitmap) keep(clip, lease);
+      else lease?.release();
+      clip = key5;
+      lease = null;
+      if (hit) {
+        lease = hit;
+        if (!hit.bitmap) {
+          const retry = () => {
+            if (lease !== hit) return;
+            clearTimeout(timeout);
+            hit.release();
+            load(key5, "");
+          };
+          timeout = setTimeout(retry, 5e3);
+          hit.ready.then(() => {
+            if (lease !== hit) return;
+            clearTimeout(timeout);
+            wake();
+          }, retry);
+        }
+        return;
+      }
+      const kind = size === 256 && variants2.hd?.includes(key5) ? "hd" : "";
+      if (!variants2.intro?.includes(key5)) return load(key5, kind);
+      const row = intro = acquire(key5, "intro");
+      const begin = () => {
+        if (intro !== row || lease || disposed) return;
+        clearTimeout(timeout);
+        if (row.bitmap) wake();
+        else {
+          row.release();
+          intro = null;
+        }
+        load(key5, kind);
+      };
+      timeout = setTimeout(begin, 250);
+      row.ready.then(begin, begin);
+    }
+    function predict(key5, quality, main) {
+      const next = key5 === "Read:0" ? "Type:0" : key5 === "Type:0" ? "Read:0" : null;
+      if (size === 192 && !prefetch && !(failures.get(next) > Date.now()) && main && quality === "high" && next && spare?.key !== next) {
+        prefetch = setTimeout(() => {
+          evict();
+          const predicted = acquire(next);
+          keep(next, predicted);
+          predicted.ready.catch(() => {
+            if (spare?.lease === predicted) evict();
+          });
+        }, 650);
+      }
+    }
+    return {
+      get degraded() {
+        return requested !== clip;
+      },
+      get currentClip() {
+        return clip;
+      },
+      pause: evict,
+      frame(key5, dt, { quality, main, restart }) {
+        requested = key5;
+        if (failures.get(key5) > Date.now()) key5 = "Idle:0";
+        const policyChanged = quality !== lastQuality || main !== lastMain;
+        if (policyChanged) {
+          clearTimeout(prefetch);
+          prefetch = null;
+          if (!main || quality === "eco") evict();
+        }
+        if (clip !== key5) select(key5, quality, main);
+        const sheet = lease?.bitmap || intro?.bitmap;
+        if (!sheet) return null;
+        const changed = first || previous !== key5 || restart;
+        first = false;
+        if (policyChanged || changed) predict(key5, quality, main);
+        lastQuality = quality;
+        lastMain = main;
+        if (previous && changed) {
+          copy.clearRect(0, 0, size, size);
+          copy.drawImage(canvas, 0, 0);
+          const urgent = ["Grab:0", "Wait:0", "Oops:0", "Land:0", "Fall:0", "Rise:0"].includes(key5);
+          transition = Math.min(urgent ? 0.05 : 0.12, (lease?.frames || 180) / 300);
+          fade = Math.max(0, transition - Math.min(dt || 1 / 60, 1 / 30));
+        } else fade = Math.max(0, fade - dt);
+        elapsed = changed ? 0 : elapsed + dt * 30;
+        if (!lease?.bitmap && elapsed >= 15) {
+          elapsed = 15;
+          stalled = true;
+          return null;
+        }
+        if (lease?.bitmap) elapsed %= lease.frames;
+        const index = Math.floor(elapsed);
+        if (!changed && index === lastIndex && !fade && !fading) return;
+        previous = key5;
+        lastIndex = index;
+        fading = fade > 0;
+        ctx.clearRect(0, 0, size, size);
+        ctx.globalAlpha = 1 - fade / transition;
+        const tile = (sheet.width || 2880) / 15;
+        ctx.drawImage(sheet, index % 15 * tile, Math.floor(index / 15) * tile, tile, tile, 0, 0, size, size);
+        if (fade) {
+          ctx.globalCompositeOperation = "lighter";
+          ctx.globalAlpha = fade / transition;
+          ctx.drawImage(previousFrame, 0, 0);
+          ctx.globalCompositeOperation = "source-over";
+        }
+        ctx.globalAlpha = 1;
+        return fade > 0;
+      },
+      dispose() {
+        disposed = true;
+        intro?.release();
+        intro = null;
+        evict();
+        clearTimeout(timeout);
+        lease?.release();
+        lease = null;
+      }
+    };
+  }
+
+  // src/client/rig-motion.js
+  var basePose = {
+    "idle-calm": "idle-calm",
+    "idle-full": "idle-calm",
+    "idle-anxious": "thinking",
+    "idle-critical": "idle-calm",
+    thinking: "thinking",
+    "working-calm": "working-calm",
+    "working-stressed": "working-stressed",
+    executing: "working-calm",
+    waiting: "thinking",
+    sleeping: "sleeping",
+    reading: "reading",
+    compacting: "reading",
+    grabbed: "idle-calm",
+    rising: "idle-calm",
+    falling: "idle-calm",
+    landing: "idle-calm",
+    petted: "idle-calm",
+    celebrating: "idle-calm",
+    error: "idle-calm"
+  };
+  function clipFor(clips, pose) {
+    return clips[pose] || clips[basePose[pose]] || clips["idle-calm"];
+  }
+  var rates = { eco: [10, 24, 5], balanced: [15, 30, 10], high: [30, 60, 15] };
+  function frameRate(quality, pose, recorded, blending, steadyMs = 0, quiet = false) {
+    const index = blending ? 1 : pose === "sleeping" ? 2 : pose.startsWith("idle-") ? 0 : 1;
+    if (quiet && quality !== "high" && !blending && steadyMs >= 12e3) {
+      if (pose === "idle-calm") return 6;
+      if (["working-calm", "reading", "thinking"].includes(pose)) return 10;
+    }
+    if (quality === "balanced" && !blending && steadyMs >= 12e3) {
+      if (pose === "idle-calm") return 10;
+      if (!recorded && ["working-calm", "reading", "thinking"].includes(pose)) return 20;
+    }
+    return Math.min(recorded ? 30 : 60, (rates[quality] || rates.balanced)[index]);
+  }
+  function recordedSize(size, dpr, quality, hd) {
+    if (hd) return 256;
+    if (quality === "high") return 192;
+    return Math.min(192, Math.max(128, Math.ceil(size * dpr / 32) * 32));
+  }
+  function resolution(size, quality, dpr) {
+    const scale = quality === "high" ? 4 : quality === "eco" ? 1 : 2;
+    return Math.max(128, Math.min(size > 256 && quality !== "eco" ? 1024 : 512, Math.ceil(size * Math.max(scale, Math.min(2, dpr)) / 32) * 32));
+  }
+  function reactionFrames(pose, zone, repeat) {
+    const pat = {
+      tuft: "scaleY(.9) rotate(3deg)",
+      tail: "rotate(-8deg)",
+      hands: "translateY(-5%)",
+      cheek: "rotate(7deg) scaleX(.96)",
+      head: "scaleY(.92)"
+    };
+    const moves = {
+      "idle-full": ["scale(1.035, .97)", "scale(.99,1.02)"],
+      "idle-anxious": ["rotate(-3deg)", "rotate(2deg)"],
+      "idle-critical": ["translateX(-1.4%)", "translateX(1.4%)"],
+      waiting: ["rotate(5deg)", "rotate(3deg)"],
+      executing: ["translateY(-2%)", "translateY(0)"],
+      compacting: ["scaleX(.91)", "scaleX(1.02)"],
+      celebrating: ["translateY(-9%) rotate(5deg)", "translateY(-2%) rotate(-4deg)"],
+      error: ["rotate(-5deg) scaleY(.94)", "rotate(3deg) scaleY(.96)"],
+      petted: [pat[zone] || pat.head, repeat ? "rotate(-6deg)" : "scaleY(1.025)"],
+      grabbed: ["scale(.96,1.06)", "rotate(-4deg)"],
+      rising: ["scale(.95,1.06)"],
+      falling: ["scale(.94,1.08)"],
+      landing: ["scale(1.09,.86)", "scale(.98,1.03)"]
+    };
+    return moves[pose]?.map((transform) => ({ transform }));
+  }
+
+  // src/client/artwork.js
+  function heatLines(x) {
+    return h("path", {
+      className: "dsh-desk-pet__heat-lines",
+      transform: "translate(" + x + " 3)",
+      d: "M4 16C-1 10 9 9 4 4M10 13C6 8 14 7 9 1",
+      stroke: "#ed8466",
+      fill: "none",
+      strokeWidth: 1.7,
+      strokeLinecap: "round",
+      shapeRendering: "geometricPrecision"
+    });
+  }
+  function WorkingFx(props) {
+    var level = props.level || "calm";
+    var pose = props.pose || "";
+    if (props.effect === "none") return null;
+    if (props.effect) {
+      pose = { heart: "petted", surprise: "grabbed" }[props.effect] || "";
+      level = { stars: "full", steam: "critical", sweat: "anxious" }[props.effect] || "calm";
+    }
+    if (pose === "celebrating") level = "calm";
+    if (pose === "error") level = "anxious";
+    var shapes = [];
+    if (pose === "sleeping" || pose === "reading" || pose === "compacting") return null;
+    if (pose === "landing") return null;
+    if (pose === "rising" || pose === "falling") {
+      shapes.push(h("path", {
+        key: "air",
+        fill: "#89b8ef",
+        stroke: "#fff",
+        strokeWidth: 0.6,
+        transform: pose === "rising" ? "translate(0 100) scale(1 -1)" : void 0,
+        d: "M10 12 Q14 38 10 39 Q7 38 10 12 M16 22 Q19 38 16 38 Z M89 5 Q93 30 89 31 Q86 30 89 5 M95 21 Q97 34 94 35 Z"
+      }));
+    } else if (pose === "petted") {
+      shapes.push(h("path", {
+        key: "heart",
+        className: "dsh-desk-pet__fx-spark",
+        d: "M81 23 C67 14 77 8 81 14 C85 8 95 14 81 23",
+        fill: "#ff8199",
+        stroke: "#fff",
+        strokeWidth: 1
+      }));
+    } else if (pose === "grabbed") {
+      shapes.push(
+        h(
+          "g",
+          { key: "grab-1", className: "dsh-desk-pet__fx-spark" },
+          h("rect", { x: 10, y: 16, width: 3, height: 8, fill: "#FFE47A" }),
+          h("rect", { x: 7.5, y: 18.5, width: 8, height: 3, fill: "#FFE47A" })
+        ),
+        h(
+          "g",
+          { key: "grab-2", className: "dsh-desk-pet__fx-spark", style: { animationDelay: "300ms" } },
+          h("rect", { x: 86, y: 14, width: 2.5, height: 7, fill: "#8FE3FF" }),
+          h("rect", { x: 84, y: 16, width: 7, height: 2.5, fill: "#8FE3FF" })
+        ),
+        h(
+          "g",
+          { key: "grab-3", className: "dsh-desk-pet__fx-spark", style: { animationDelay: "600ms" } },
+          h("rect", { x: 8, y: 34, width: 3.5, height: 3.5, fill: "#FFE47A" }),
+          h("rect", { x: 88, y: 32, width: 3.5, height: 3.5, fill: "#8FE3FF" })
+        )
+      );
+    } else if (pose === "working-stressed") {
+      shapes.push(
+        h("path", {
+          key: "rush",
+          d: "M12 10L4 23H11L8 33L22 17H15L20 10Z",
+          fill: "#ffd45d",
+          stroke: "#aa4526",
+          strokeWidth: 1.6,
+          strokeLinejoin: "round",
+          shapeRendering: "geometricPrecision"
+        }),
+        h(
+          "g",
+          { key: "rush-drop", className: "dsh-desk-pet__fx-sweat" },
+          h("path", {
+            d: "M89 18C87 22 79 30 86 34C96 38 98 30 89 18Z",
+            fill: "#6cdaff",
+            stroke: "#24547a",
+            strokeWidth: 1.4,
+            shapeRendering: "geometricPrecision"
+          }),
+          h("circle", { cx: 87, cy: 30, r: 1.4, fill: "white" })
+        )
+      );
+    } else if (level === "calm" || level === "full") {
+      shapes.push(
+        h(
+          "g",
+          { key: "spark-1", className: "dsh-desk-pet__fx-spark" },
+          h("rect", { x: 11, y: 14, width: 3, height: 9, fill: "#FFD452" }),
+          h("rect", { x: 8, y: 17, width: 9, height: 3, fill: "#FFD452" }),
+          h("rect", { x: 11, y: 17, width: 3, height: 3, fill: "#FFF9D6" })
+        ),
+        h(
+          "g",
+          { key: "spark-r", className: "dsh-desk-pet__fx-spark", style: { animationDelay: "520ms" } },
+          h("rect", { x: 84, y: 18, width: 3, height: 9, fill: "#FFD452" }),
+          h("rect", { x: 81, y: 21, width: 9, height: 3, fill: "#FFD452" }),
+          h("rect", { x: 84, y: 21, width: 3, height: 3, fill: "#FFF9D6" })
+        )
+      );
+      if (level === "full") {
+        shapes.push(
+          h(
+            "g",
+            { key: "spark-2", className: "dsh-desk-pet__fx-spark", style: { animationDelay: "260ms" } },
+            h("rect", { x: 82, y: 6, width: 2.5, height: 7.5, fill: "#6ED0FF" }),
+            h("rect", { x: 79.5, y: 8.5, width: 7.5, height: 2.5, fill: "#6ED0FF" }),
+            h("rect", { x: 82, y: 8.5, width: 2.5, height: 2.5, fill: "#FFFFFF" })
+          ),
+          h(
+            "g",
+            { key: "spark-3", className: "dsh-desk-pet__fx-spark", style: { animationDelay: "720ms" } },
+            h("rect", { x: 6, y: 31, width: 4, height: 4, fill: "#FFD452" })
+          )
+        );
+      }
+    } else if (level === "anxious") {
+      shapes.push(
+        h(
+          "g",
+          { key: "sweat-1", className: "dsh-desk-pet__fx-sweat" },
+          h("rect", { x: 12, y: 18, width: 3, height: 3, fill: "#5CD3FF", stroke: "#1E3A5F", strokeWidth: 1 }),
+          h("rect", { x: 10.5, y: 21, width: 6, height: 6, fill: "#5CD3FF", stroke: "#1E3A5F", strokeWidth: 1 }),
+          h("rect", { x: 12, y: 22.5, width: 2, height: 2, fill: "#FFFFFF" })
+        ),
+        h(
+          "g",
+          { key: "sweat-2", className: "dsh-desk-pet__fx-sweat", style: { animationDelay: "400ms" } },
+          h("rect", { x: 84, y: 24, width: 2.5, height: 2.5, fill: "#5CD3FF", stroke: "#1E3A5F", strokeWidth: 1 }),
+          h("rect", { x: 83, y: 26.5, width: 5, height: 5, fill: "#5CD3FF", stroke: "#1E3A5F", strokeWidth: 1 }),
+          h("rect", { x: 84, y: 27.5, width: 1.8, height: 1.8, fill: "#FFFFFF" })
+        )
+      );
+    } else {
+      shapes.push(
+        h(
+          "g",
+          { key: "steam-1", className: "dsh-desk-pet__fx-steam" },
+          heatLines(13),
+          h("rect", { x: 14, y: 10, width: 10, height: 6, fill: "#FFFFFF", stroke: "#D9534F", strokeWidth: 1.2 }),
+          h("rect", { x: 17, y: 7, width: 6, height: 4, fill: "#FFFFFF" })
+        ),
+        h(
+          "g",
+          { key: "steam-2", className: "dsh-desk-pet__fx-steam", style: { animationDelay: "340ms" } },
+          heatLines(75),
+          h("rect", { x: 75, y: 8, width: 11, height: 6, fill: "#FFF0EC", stroke: "#D9534F", strokeWidth: 1.2 }),
+          h("rect", { x: 78, y: 5, width: 6, height: 4, fill: "#FFF0EC" })
+        ),
+        h(
+          "g",
+          { key: "heat-1", className: "dsh-desk-pet__fx-spark" },
+          h("rect", { x: 7, y: 26, width: 4, height: 4, fill: "#FF6B57" }),
+          h("rect", { x: 88, y: 24, width: 4, height: 4, fill: "#FFBE3B" })
+        )
+      );
+    }
+    return h(
+      "svg",
+      {
+        className: "dsh-desk-pet__fx",
+        "data-pet-fx": level,
+        "data-explicit": props.effect || void 0,
+        viewBox: "0 0 100 100",
+        focusable: "false",
+        role: "presentation",
+        shapeRendering: "crispEdges",
+        style: {
+          position: "absolute",
+          left: 0,
+          top: 0,
+          width: "100%",
+          height: "100%",
+          overflow: "visible",
+          pointerEvents: "none",
+          zIndex: 5
+        }
+      },
+      shapes
+    );
+  }
+  var LAYER_STYLE = {
+    position: "absolute",
+    left: 0,
+    top: 0,
+    display: "block",
+    width: "100%",
+    height: "100%",
+    objectFit: "contain",
+    userSelect: "none",
+    pointerEvents: "none",
+    // Keep 256px 2x-supersampled sprite crisp across 32px–128px.
+    imageRendering: "auto"
+  };
+  var boundary = "0% 41%,16% 41%,22% 31%,22% 4%,70% 4%,70% 24%,83% 41%,100% 41%";
+  var characterClip = "polygon(" + boundary + ",100% 100%,0% 100%)";
+  var accentClip = "polygon(" + boundary + ",100% 0%,0% 0%)";
+  var typingHands = {
+    "ai-deepseek": [[206, 424, 20], [244, 431, 25]],
+    "ai-grok": [[212, 410, 18], [251, 417, 23]],
+    "ai-kimi": [[224, 390, 18], [259, 396, 23]],
+    "ai-doubao": [[236, 398, 18], [282, 410, 26]],
+    "ai-minimax": [[256, 410, 31], [297, 403, 18]],
+    "ai-glm": [[209, 400, 17], [242, 410, 22]],
+    "ai-claude": [[213, 389, 17], [245, 395, 23]],
+    "ai-chatgpt": [[211, 433, 18], [245, 436, 22]],
+    "ai-gemini": [[221, 405, 20], [251, 409, 22]],
+    "ai-qwen": [[204, 429, 19], [241, 433, 24]]
+  };
+  function WhaleArt(props) {
+    var pose = props.pose || "idle-calm";
+    var level = props.level || "calm";
+    var size = props.size;
+    var failed = React.useState(null);
+    var layers = props.draft?.poses[pose] || layersOf(props.skin, pose, props.literal);
+    var broken = failed[0] && failed[0].list === skinState.list ? failed[0].urls : [];
+    if (layers && broken.includes(layers.body)) layers = layersOf(props.skin, "idle-calm", true);
+    const meta = props.draft || skinMeta(props.skin);
+    const actual = Object.keys(meta?.poses || {}).find((key5) => meta.poses[key5] === layers);
+    const chibi = isChibiCompanion(meta);
+    const companion = !chibi && isStoreCompanion(meta);
+    const hasRushArt = chibi && actual === "working-stressed" && layers.fxL && layers.fxL !== meta.poses["working-calm"]?.fxL && !broken.includes(layers.fxL);
+    const atDesk = companion && actual && layers.body === meta.poses["working-calm"]?.body;
+    const seated = companion && (atDesk || actual === "idle-calm" || actual === "reading");
+    const typing = atDesk && (actual.startsWith("working-") || actual === "executing");
+    const clip = meta?.motion?.strips?.[actual];
+    const effect = store.get().settings.effectOverrides[props.skin]?.[props.event || pose] || props.reactionEffect || meta?.motion?.effects?.[props.event || pose];
+    const corners = meta?.motion?.whaleCorners || (meta?.builtin && ["deepseek", "whale", "whale-hoodie"].includes(meta.id) ? ["petted", "celebrating"] : null);
+    const separate = corners?.includes(actual);
+    const donor = effect === "heart" ? "petted" : effect === "stars" ? "celebrating" : !effect && separate ? actual : null;
+    const accent2 = corners?.includes(donor) && meta.poses[donor]?.body;
+    const confetti = !effect && actual === "celebrating" && layers?.fxL && !broken.includes(layers.fxL);
+    function layerImg(key5, className, src, zIndex) {
+      if (!src || broken.includes(src)) return null;
+      if (effect && (meta?.motion?.decorations?.[actual]?.includes(key5) || actual === "celebrating" && (key5 === "fxL" || key5 === "fxR"))) return null;
+      const strip = clip?.layer === key5;
+      const image = h("img", {
+        onError: function() {
+          failed[1](function(prev) {
+            return { list: skinState.list, urls: (prev?.list === skinState.list ? prev.urls : []).concat(src) };
+          });
+        },
+        key: key5,
+        className,
+        "data-decoration": meta?.motion?.decorations?.[actual]?.includes(key5) ? "true" : void 0,
+        src,
+        alt: "",
+        width: size,
+        height: size,
+        draggable: false,
+        style: { ...LAYER_STYLE, zIndex, ...separate && key5 === "body" ? { clipPath: characterClip } : {}, ...strip ? {
+          width: clip.frames * 100 + "%",
+          maxWidth: "none",
+          objectFit: "fill",
+          ...Number.isInteger(props.frame) ? {
+            animation: "none",
+            transform: "translateX(" + -100 * props.frame / clip.frames + "%)"
+          } : { animation: "dsh-strip " + clip.frames / clip.fps + "s steps(" + clip.frames + ",end) infinite" }
+        } : {} }
+      });
+      if (!strip) return image;
+      return h("span", {
+        key: key5 + src,
+        className: "dsh-desk-pet__strip",
+        "data-confetti": actual === "celebrating" && (key5 === "fxL" || key5 === "fxR") ? "true" : void 0,
+        style: { ...LAYER_STYLE, overflow: "hidden", zIndex }
+      }, image);
+    }
+    if (!layers?.body || broken.includes(layers.body)) {
+      return h(PetArt, { level, pose, size, preview: props.preview });
+    }
+    const sprites = spriteLayers.map(([key5, css3, z]) => layerImg(key5, "dsh-desk-pet__" + css3, layers[key5], z));
+    return h(
+      "div",
+      {
+        className: "dsh-desk-pet__sprite-box",
+        "data-standing": companion || chibi || void 0,
+        "data-chibi": chibi || void 0,
+        "data-temper": companion ? meta.motion?.personality : void 0,
+        "data-at-desk": atDesk || void 0,
+        "data-seated": seated || void 0,
+        style: { position: "relative", width: "100%", height: "100%", isolation: "isolate" }
+      },
+      seated ? [
+        h("span", { key: "lap", className: "dsh-companion-lap", style: LAYER_STYLE }, layerImg("base", "", layers.body, 2)),
+        h("span", { key: "upper", className: "dsh-companion-upper", style: LAYER_STYLE }, sprites),
+        typing && typingHands[meta.id]?.map(([x, y, r], i) => {
+          const radius = r / 5.12 + "%";
+          const mask = "radial-gradient(ellipse " + radius + " " + radius + " at " + x / 5.12 + "% " + y / 5.12 + "%,black 65%,transparent 100%)";
+          return h("span", { key: "hand" + i, className: "dsh-companion-hand", style: {
+            ...LAYER_STYLE,
+            maskImage: mask,
+            WebkitMaskImage: mask
+          } }, layerImg("hand" + i, i ? "dsh-tap-right" : "dsh-tap-left", layers.body, 2));
+        })
+      ] : sprites,
+      accent2 && !confetti ? h("img", {
+        src: accent2,
+        alt: "",
+        draggable: false,
+        "data-decoration": "true",
+        "data-explicit": effect || void 0,
+        className: "dsh-desk-pet__accent",
+        style: { ...LAYER_STYLE, clipPath: accentClip, zIndex: 5 }
+      }) : (
+        // Hand-drawn reactions already carry their own heart, sparkle or tears.
+        effect ? h(WorkingFx, { effect }) : hasRushArt || meta?.motion?.decorations?.[actual]?.some((key5) => layers[key5]) || (pose === "petted" || pose === "celebrating" || pose === "error") && meta?.poses?.[pose] && !Object.values(meta.poses).some((other) => other !== layers && other.body === layers.body) ? null : h(WorkingFx, { level, pose })
+      )
+    );
+  }
+  var PALETTE = {
+    calm: { body: "#5FC8A8", deep: "#2F8F76", eye: "#12332B", blush: "#FF9EB5" },
+    full: { body: "#9BD05A", deep: "#5F8F2E", eye: "#233312", blush: "#FFA8BE" },
+    anxious: { body: "#F0B44E", deep: "#A97722", eye: "#3A2A0C", blush: "#FF9E80" },
+    critical: { body: "#EE7E6B", deep: "#A04134", eye: "#3C140F", blush: "#FF8A72" }
+  };
+  var BODY_PATH = "M50 13 C66 13 81 30 82 51 C83 73 68 87 50 87 C32 87 17 73 18 51 C19 30 34 13 50 13 Z";
+  var INNER_PATH = "M50 17 C64 17 77 32 78 51 C79 71 66 83 50 83 C34 83 21 71 22 51 C23 32 36 17 50 17 Z";
+  function gelProp(pose) {
+    function path2(d, fill, stroke) {
+      return h("path", {
+        d,
+        fill: fill || "none",
+        stroke: stroke || "#20395a",
+        strokeWidth: 2.4,
+        strokeLinejoin: "round",
+        strokeLinecap: "round"
+      });
+    }
+    var gold = "#ffca46";
+    switch (pose) {
+      case "reading":
+        return h(
+          "g",
+          null,
+          path2("M50 69 Q40 62 26 64 V83 Q40 81 50 87 Q60 81 74 83 V64 Q60 62 50 69Z", "#ec8260"),
+          path2("M50 69 V86 M32 70 L43 72 M57 72 L68 70", null, "#fff5de")
+        );
+      case "executing":
+        return h(
+          "g",
+          null,
+          path2("M29 63 H71 L68 83 H32Z M24 84 H76", "#384968"),
+          path2("M40 69 L45 73 L40 77 M51 77 H59", null, "#97ffd2")
+        );
+      case "compacting":
+        return h(
+          "g",
+          null,
+          path2("M29 82 V60 H45 L50 65 H71 V82Z", gold),
+          path2("M29 84 L25 69 H75 L71 84Z", "#ffdf82"),
+          path2("M44 76 H56")
+        );
+      case "sleeping":
+        return path2("M71 26 H81 L71 36 H81 M79 6 H93 L79 20 H93", null, "#58679d");
+      case "petted":
+        return path2("M77 32 C49 15 72 4 77 16 C84 4 104 15 77 32Z", "#ff7899", "#ad3659");
+      case "celebrating":
+        return path2("M21 12 L24 21 L33 24 L24 27 L21 36 L18 27 L9 24 L18 21Z M78 4 L82 16 L94 20 L82 24 L78 36 L74 24 L62 20 L74 16Z", gold, "#b87714");
+      case "error":
+        return path2("M36 56 Q24 73 35 73 Q45 73 36 56 M64 56 Q53 73 65 73 Q76 73 64 56", "#8adfff", "#3075bd");
+      case "thinking":
+        return path2("M69 17 C69 4 90 5 86 17 Q85 21 78 24 V27 M78 33 V34", null, "#6653b3");
+      case "waiting":
+        return path2("M77 8 V24 M77 31 V33", null, "#c07111");
+      case "falling":
+        return path2("M16 12 V33 M10 22 V36 M84 11 V30 M90 21 V34", null, "#89b8ef");
+      case "rising":
+        return path2("M16 88 V67 M10 78 V64 M84 89 V70 M90 79 V66", null, "#89b8ef");
+      case "grabbed":
+        return path2("M16 31 L8 24 M23 24 L19 13 M84 31 L92 24 M77 24 L81 13", null, "#e88423");
+      case "working-calm":
+      case "working-stressed":
+        return h(
+          "g",
+          null,
+          path2("M31 69 H69 L75 84 H25Z", pose === "working-calm" ? "#badeff" : "#ffac8a"),
+          path2("M34 75 H66 M38 80 H62")
+        );
+      default:
+        return null;
+    }
+  }
+  function PetArt(props) {
+    var level = props.level;
+    var size = props.size;
+    var gradient = props.preview ? "dsh-desk-pet-preview-" + props.size + "-" + (typeof props.preview === "string" ? props.preview : props.pose || "thumbnail") + "-" : "dsh-desk-pet-";
+    var tone = PALETTE[level] || PALETTE.calm;
+    var bubbles = level === "critical" ? 4 : level === "anxious" ? 2 : 0;
+    var dots = [];
+    for (var i = 0; i < bubbles; i++) {
+      dots.push(
+        h("circle", {
+          key: "bubble-" + i,
+          className: "dsh-desk-pet__bubble",
+          cx: 22 + i * 16,
+          cy: 38 - i % 2 * 10,
+          r: 1.8 + i % 3 * 0.6,
+          fill: "#FFFFFF",
+          opacity: 0.5,
+          style: { animationDelay: i * 240 + "ms" }
+        })
+      );
+    }
+    var pose = props.pose;
+    var asleep = pose === "sleeping";
+    var pleased = pose === "petted" || pose === "celebrating";
+    var happy = pleased || asleep || pose !== "error" && (level === "calm" || level === "full");
+    return h(
+      "svg",
+      {
+        viewBox: "0 0 100 100",
+        width: size,
+        height: size,
+        focusable: "false",
+        role: "presentation",
+        style: { display: "block", overflow: "visible" }
+      },
+      h(
+        "defs",
+        { key: "defs" },
+        // Vertical transparency: the crown is see-through, the base is solid.
+        h(
+          "linearGradient",
+          { id: gradient + "body", x1: "0", y1: "0", x2: "0", y2: "1" },
+          h("stop", { offset: "0%", stopColor: tone.body, stopOpacity: 0.34 }),
+          h("stop", { offset: "42%", stopColor: tone.body, stopOpacity: 0.62 }),
+          h("stop", { offset: "78%", stopColor: tone.body, stopOpacity: 0.88 }),
+          h("stop", { offset: "100%", stopColor: tone.body, stopOpacity: 1 })
+        ),
+        h(
+          "radialGradient",
+          { id: gradient + "sheen", cx: "34%", cy: "24%", r: "72%" },
+          h("stop", { offset: "0%", stopColor: "#FFFFFF", stopOpacity: 0.5 }),
+          h("stop", { offset: "45%", stopColor: "#FFFFFF", stopOpacity: 0.06 }),
+          h("stop", { offset: "100%", stopColor: "#000000", stopOpacity: 0.1 })
+        ),
+        h(
+          "linearGradient",
+          { id: gradient + "base", x1: "0", y1: "0", x2: "0", y2: "1" },
+          h("stop", { offset: "0%", stopColor: tone.deep, stopOpacity: 0 }),
+          h("stop", { offset: "100%", stopColor: tone.deep, stopOpacity: 0.34 })
+        )
+      ),
+      // Contact shadow: grounds the blob on whatever it stands on.
+      !["grabbed", "rising", "falling"].includes(pose) && h("ellipse", { className: "dsh-desk-pet__shadow", cx: 50, cy: 90, rx: 24, ry: 3.2, fill: "#000000", opacity: 0.14 }),
+      h("path", {
+        className: "dsh-desk-pet__blob",
+        d: BODY_PATH,
+        fill: "url(#" + gradient + "body)"
+      }),
+      // A darker base so the bottom reads heavier, matching the opacity ramp.
+      h("path", { d: BODY_PATH, fill: "url(#" + gradient + "base)" }),
+      h("path", { d: BODY_PATH, fill: "url(#" + gradient + "sheen)" }),
+      h("path", {
+        d: INNER_PATH,
+        fill: "none",
+        stroke: "#FFFFFF",
+        strokeOpacity: 0.4,
+        strokeWidth: 1.6
+      }),
+      dots,
+      // Highlight across the crown, the classic gel tell.
+      h("ellipse", {
+        className: "dsh-desk-pet__gloss",
+        cx: 35,
+        cy: 30,
+        rx: 9,
+        ry: 5.5,
+        fill: "#FFFFFF",
+        opacity: 0.35,
+        transform: "rotate(-18 35 30)"
+      }),
+      // Blush.
+      h("ellipse", { cx: 30, cy: 61, rx: 6.4, ry: 3.6, fill: tone.blush, opacity: 0.5 }),
+      h("ellipse", { cx: 70, cy: 61, rx: 6.4, ry: 3.6, fill: tone.blush, opacity: 0.5 }),
+      asleep || pleased ? h("path", {
+        d: asleep ? "M32 51 Q39 56 46 51 M54 51 Q61 56 68 51" : "M32 52 Q39 41 46 52 M54 52 Q61 41 68 52",
+        stroke: tone.eye,
+        strokeWidth: 3,
+        fill: "none",
+        strokeLinecap: "round"
+      }) : h(
+        "g",
+        { key: "face", className: "dsh-desk-pet__face" },
+        h("ellipse", { cx: 39, cy: 50, rx: 6.2, ry: 7, fill: tone.eye }),
+        h("ellipse", { cx: 61, cy: 50, rx: 6.2, ry: 7, fill: tone.eye }),
+        h("circle", { cx: 36.8, cy: 47, r: 2.2, fill: "#FFFFFF", opacity: 0.95 }),
+        h("circle", { cx: 58.8, cy: 47, r: 2.2, fill: "#FFFFFF", opacity: 0.95 }),
+        h("circle", { cx: 41.4, cy: 53.4, r: 1, fill: "#FFFFFF", opacity: 0.6 }),
+        h("circle", { cx: 63.4, cy: 53.4, r: 1, fill: "#FFFFFF", opacity: 0.6 })
+      ),
+      happy ? h("path", {
+        d: "M43.5 64 Q50 70.5 56.5 64",
+        stroke: tone.eye,
+        strokeWidth: 2.4,
+        strokeLinecap: "round",
+        fill: "none"
+      }) : level === "anxious" ? h("path", {
+        d: "M44 65 Q47 62.5 50 65 Q53 67.5 56 65",
+        stroke: tone.eye,
+        strokeWidth: 2,
+        strokeLinecap: "round",
+        fill: "none"
+      }) : h("path", {
+        d: "M44.5 66 Q50 62.5 55.5 66",
+        stroke: tone.eye,
+        strokeWidth: 2.2,
+        strokeLinecap: "round",
+        fill: "none"
+      }),
+      gelProp(pose),
+      level === "critical" ? h("path", { d: "M70 30 q4 6 0 8 q-4 -2 0 -8 Z", fill: "#BFE8FF", opacity: 0.85 }) : null
+    );
+  }
+
+  // src/client/rig-art.js
+  var bundledBytes = /* @__PURE__ */ new Map();
+  function modelBytes(url, signal, shared) {
+    async function read2(signal2) {
+      const response = await fetch(url, { signal: signal2, redirect: "error", mode: "same-origin" });
+      if (!response.ok) throw Error("Model unavailable");
+      return response.arrayBuffer();
+    }
+    if (!shared) return read2(signal);
+    const key5 = url.href;
+    let item = bundledBytes.get(key5);
+    if (!item) {
+      const controller = new AbortController();
+      item = { controller, refs: 0 };
+      bundledBytes.set(key5, item);
+      item.ready = read2(controller.signal).catch((error) => {
+        if (bundledBytes.get(key5) === item) bundledBytes.delete(key5);
+        throw error;
+      });
+    }
+    clearTimeout(item.timer);
+    item.refs++;
+    signal.addEventListener("abort", () => {
+      if (--item.refs) return;
+      item.timer = setTimeout(() => {
+        if (bundledBytes.get(key5) !== item) return;
+        bundledBytes.delete(key5);
+        item.controller.abort();
+      }, 500);
+    }, { once: true });
+    return item.ready;
+  }
+  function mountRig(canvas, meta, current, base = routeBase()) {
+    const rig = meta.rig;
+    const abort = new AbortController();
+    const { signal } = abort;
+    let player, raf, timer, last = 0, disposed = false, started = false;
+    let steadySince = 0, nextFrame = 0, lastClip, lastPose, lastPat, lastReplay, shown = false, deadline;
+    let tilt, offset, grace, expiry, problem;
+    let gazeX = 0, gazeY = 0, nextGlance = 0, glanceUntil = 0, look = 0;
+    let moodUntil = 0, mood = "";
+    function report(mode, reason) {
+      if (canvas.dataset.mode === mode && problem === reason) return;
+      problem = reason;
+      canvas.dataset.mode = mode;
+      current.current.status?.(mode, reason);
+    }
+    function show(live) {
+      if (shown === live && canvas.style.opacity) return;
+      shown = live;
+      canvas.style.opacity = live ? "1" : "0";
+      if (canvas.previousElementSibling) canvas.previousElementSibling.style.visibility = live ? "hidden" : "visible";
+    }
+    const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)");
+    function stopClock() {
+      clearTimeout(timer);
+      cancelAnimationFrame(raf);
+    }
+    function dispose() {
+      if (disposed) return;
+      disposed = true;
+      clearTimeout(deadline);
+      clearTimeout(grace);
+      abort.abort();
+      stopClock();
+      document.removeEventListener("visibilitychange", schedule);
+      reduced?.removeEventListener?.("change", schedule);
+      canvas.removeEventListener("webglcontextlost", failed);
+      show(false);
+      player?.dispose();
+      if (rig.recorded && !canvas.isConnected) canvas.width = canvas.height = 0;
+      if (!rig.recorded && player && !canvas.isConnected) {
+        const gl = canvas.getContext("webgl2") || canvas.getContext("webgl");
+        gl?.getExtension("WEBGL_lose_context")?.loseContext();
+      }
+    }
+    function failed(event) {
+      if (disposed) return;
+      event?.preventDefault?.();
+      current.current.failed?.(event?.type === "webglcontextlost" ? "context" : event?.type === "sheet" ? "sheet" : "fallback");
+      canvas.dataset.state = "poster";
+      dispose();
+    }
+    function releaseSheet() {
+      if (rig.recorded && player) {
+        player.dispose();
+        player = null;
+        started = false;
+      }
+    }
+    function schedule() {
+      stopClock();
+      last = 0;
+      nextFrame = 0;
+      steadySince = 0;
+      clearTimeout(grace);
+      if (disposed) return;
+      if (document.hidden || reduced?.matches || !current.current.animated) {
+        expiry = 0;
+        show(false);
+        releaseSheet();
+        report("static");
+        return;
+      }
+      if (current.current.suspended) {
+        player?.pause?.();
+        if (rig.recorded && player) {
+          expiry || (expiry = performance.now() + 1500);
+          grace = setTimeout(releaseSheet, Math.max(0, expiry - performance.now()));
+        }
+        return;
+      }
+      expiry = 0;
+      if (current.current.frozen && shown) return;
+      if (!started) {
+        started = true;
+        report("loading");
+        deadline = setTimeout(failed, 15e3);
+        init().then(() => clearTimeout(deadline), () => {
+          if (!disposed) failed();
+        });
+      }
+      if (!player) return;
+      raf = requestAnimationFrame(tick);
+    }
+    function tick(now2) {
+      if (disposed) return;
+      const pose = current.current.pose;
+      const clip = clipFor(rig.clips, pose);
+      const pat = pose === "petted" ? current.current.reaction : null;
+      const replay = current.current.replay;
+      const restart = lastPose === pose && (!!pat && pat !== lastPat || replay !== lastReplay);
+      const changed = restart || clip !== lastClip || pose !== lastPose;
+      if (changed || now2 >= nextFrame - 1) {
+        try {
+          const { quality, attentive, gaze, autonomous } = current.current;
+          const dt = last ? Math.min(0.25, (now2 - last) / 1e3) : 0;
+          const target = attentive && pose === "idle-calm" ? gaze?.current : null;
+          if (!nextGlance) nextGlance = now2 + 12e3 + Math.random() * 12e3;
+          if (now2 >= nextGlance) {
+            look = Math.random() > 0.5 ? 0.6 : -0.6;
+            glanceUntil = now2 + 1200 + Math.random() * 900;
+            nextGlance = now2 + 18e3 + Math.random() * 18e3;
+          }
+          if (changed && ["error", "celebrating"].includes(lastPose)) {
+            mood = lastPose;
+            moodUntil = now2 + 2300;
+          }
+          const idle = pose === "idle-calm";
+          const residual = idle && now2 < moodUntil ? (mood === "error" ? 0.45 : -0.35) * (moodUntil - now2) / 2300 : 0;
+          const glance = autonomous && idle && !target && now2 < glanceUntil;
+          const ease = 1 - Math.exp(-dt * 7);
+          gazeX += ((target?.x ?? (glance ? look : 0)) - gazeX) * ease;
+          gazeY += ((target?.y ?? (["reading", "working-calm", "executing"].includes(pose) ? 0.5 : residual)) - gazeY) * ease;
+          const { stage, voice } = current.current;
+          const beat = voice?.current;
+          const since = beat ? (now2 - beat.at) * beat.rate : -1;
+          const opening = since >= 0 ? Math.max(0.42, 1 - since / 650) * (0.22 + 0.78 * Math.pow(Math.cos(since / 76), 2)) : 0;
+          const blending = player.frame(clip, dt, { stage, opening, x: gazeX, y: gazeY, pose, quality, restart, main: current.current.main, zone: pat?.zone });
+          if (rig.recorded && blending === null) return;
+          lastPat = pat;
+          lastReplay = replay;
+          if (!steadySince || changed || blending || glance || target && (Math.abs(target.x - gazeX) > 0.03 || Math.abs(target.y - gazeY) > 0.03)) steadySince = now2;
+          const fps = frameRate(
+            quality,
+            pose,
+            rig.recorded,
+            blending === true,
+            current.current.main ? now2 - steadySince : 0,
+            !!current.current.lastInput && now2 - current.current.lastInput.current >= 3e4
+          );
+          if (rig.recorded) {
+            if (canvas.dataset.clip !== player.currentClip) canvas.dataset.clip = player.currentClip;
+            const x = Math.round(gazeX * 200), y = Math.round(gazeY * 90);
+            if (tilt !== x || offset !== y) {
+              tilt = x;
+              offset = y;
+              canvas.style.transform = "rotate(" + x / 100 + "deg) translateY(" + y / 100 + "%)";
+            }
+          }
+          const interval = 1e3 / fps;
+          nextFrame = (changed || now2 - nextFrame >= interval ? now2 : nextFrame) + interval;
+          lastPose = pose;
+          lastClip = clip;
+          last = now2;
+          if (blending !== null) {
+            if (canvas.dataset.state !== "ready") canvas.dataset.state = "ready";
+            show(true);
+            if (current.current.frozen) return;
+            report(rig.recorded ? "recorded" : rig.type, player.degraded ? "sheet" : void 0);
+          }
+        } catch {
+          failed();
+          return;
+        }
+      }
+      const delay = nextFrame - performance.now() - 12;
+      if (delay > 10) timer = setTimeout(() => {
+        raf = requestAnimationFrame(tick);
+      }, delay);
+      else raf = requestAnimationFrame(tick);
+    }
+    async function init() {
+      if (!["live2d", "glb"].includes(rig.type)) throw Error("Unknown renderer");
+      const root = new URL(base + "/", location.origin);
+      if (root.origin !== location.origin) throw Error("Unexpected mount");
+      if (meta.id === "deepseek-live2d" && rig.recorded) {
+        player = recordedPlayer(canvas, root, meta.revision, failed, schedule, rig.sheets, canvas.width);
+        return;
+      }
+      const module = import(new URL("runtime/" + rig.type + ".mjs", root).href);
+      const files = /* @__PURE__ */ new Map();
+      const queue = rig.files.slice();
+      async function worker() {
+        while (queue.length && !disposed) {
+          const file = queue.shift();
+          const url = new URL("model/" + meta.id + "/" + file, root);
+          url.searchParams.set("v", meta.revision);
+          files.set(file, await modelBytes(url, signal, meta.builtin && meta.id === "deepseek-live2d"));
+        }
+      }
+      const [runtime] = await Promise.all([module, ...Array.from({ length: Math.min(4, queue.length) }, worker)]);
+      if (disposed) return;
+      player = await runtime.create(canvas, rig, files);
+      if (disposed) {
+        player.dispose();
+        return;
+      }
+      schedule();
+    }
+    show(false);
+    canvas.dataset.state = "loading";
+    canvas.addEventListener("webglcontextlost", failed);
+    document.addEventListener("visibilitychange", schedule);
+    reduced?.addEventListener?.("change", schedule);
+    schedule();
+    return { schedule, dispose };
+  }
+  var marks = { waiting: "?", executing: "›_", compacting: "⇥⇤", celebrating: "✦", error: "!", "idle-full": "♪" };
+  function RigEffects({ event, level, effect }) {
+    const mark = !effect && marks[event];
+    return h(
+      "div",
+      { style: { position: "absolute", inset: 0, pointerEvents: "none" } },
+      h(WorkingFx, { pose: event, level, effect }),
+      mark && h(
+        "svg",
+        { viewBox: "0 0 100 100", style: { position: "absolute", inset: 0, width: "100%", height: "100%" } },
+        h("text", {
+          x: 85,
+          y: 22,
+          textAnchor: "middle",
+          fill: event === "error" ? "#dc4860" : "#4065ba",
+          stroke: "#fff",
+          strokeWidth: 3,
+          paintOrder: "stroke",
+          fontSize: 16,
+          fontWeight: 900
+        }, mark)
+      )
+    );
+  }
+  function RigArt(props) {
+    const { meta, pose, event = pose, size = 128, quality = "balanced", animated, main, reaction } = props;
+    const ref = React.useRef(null), owner2 = React.useRef(null), current = React.useRef();
+    const shell = React.useRef(null), gesture = React.useRef(null);
+    const [fallback, setFallback] = React.useState(null);
+    const [retry, setRetry] = React.useState(0);
+    const [paused, setPaused] = React.useState(() => !!window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches);
+    const local = meta.builtin && ["deepseek-live2d", "deepseek-3d"].includes(meta.id);
+    const forced = local && meta.rig.type === "live2d" && props.recordedOnly && !meta.rig.recorded;
+    const recorded = !!(forced || meta.rig.recorded || fallback?.mode === "recorded");
+    const layers = fallback?.mode === "layers";
+    const dpr = window.devicePixelRatio || 1;
+    const hd = recorded && main && quality === "high" && size * dpr > 192 && meta.rig.sheets?.hd?.length;
+    const target = recorded ? recordedSize(size, dpr, quality, hd) : resolution(size, quality, dpr);
+    const [stable, setStable] = React.useState(target);
+    React.useEffect(() => {
+      if (recorded || stable === target) return;
+      const timer = setTimeout(() => setStable(target), 160);
+      return () => clearTimeout(timer);
+    }, [target, recorded, stable]);
+    const pixels = recorded ? target : stable;
+    const active = animated && !paused;
+    const [dormant, setDormant] = React.useState(false);
+    const warm = main && local && meta.rig.type === "live2d" && !recorded && quality !== "eco";
+    React.useEffect(() => {
+      if (layers || fallback?.mode === "poster") return;
+      let timer;
+      const sync3 = () => {
+        clearTimeout(timer);
+        if (!document.hidden && !props.suspended) setDormant(false);
+        else timer = setTimeout(() => {
+          if (document.hidden || props.suspended) setDormant(true);
+        }, warm ? 6e4 : 15e3);
+      };
+      document.addEventListener("visibilitychange", sync3);
+      sync3();
+      return () => {
+        clearTimeout(timer);
+        document.removeEventListener("visibilitychange", sync3);
+      };
+    }, [recorded, layers, fallback?.mode, warm, props.suspended]);
+    const retired = dormant || !recorded && !active;
+    const status2 = (mode, reason) => {
+      if (main) store.put({ rigStatus: { id: meta.id, mode, reason: reason || fallback?.reason || (meta.rig.recorded && mode === "recorded" ? "missing" : null) } });
+    };
+    const isolated = fallback?.reason === "sheet" && fallback.pose !== pose;
+    React.useEffect(() => {
+      if (isolated) setFallback(null);
+    }, [isolated]);
+    current.current = { ...props, status: status2, failed: (reason) => {
+      const mode = !local ? "poster" : meta.rig.type === "live2d" && !recorded ? "recorded" : "layers";
+      setFallback({ mode, reason, pose });
+    } };
+    React.useEffect(() => {
+      const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)");
+      const update = () => setPaused(!!reduced?.matches);
+      update();
+      reduced?.addEventListener?.("change", update);
+      return () => reduced?.removeEventListener?.("change", update);
+    }, []);
+    React.useEffect(() => {
+      if (!["context", "sheet"].includes(fallback?.reason) || retry || !active || props.suspended) return;
+      const timer = setTimeout(() => {
+        setRetry(1);
+        setFallback(null);
+      }, fallback.reason === "sheet" ? 3e4 : 2e3);
+      return () => clearTimeout(timer);
+    }, [fallback, retry, active, props.suspended]);
+    React.useEffect(() => {
+      if (layers || fallback?.mode === "poster") {
+        status2(active ? fallback.mode : "static");
+        return;
+      }
+      if (retired) {
+        status2("static");
+        return;
+      }
+      const instance = mountRig(ref.current, { ...meta, rig: { ...meta.rig, recorded } }, current);
+      owner2.current = instance;
+      return () => {
+        owner2.current = null;
+        instance.dispose();
+      };
+    }, [meta.id, meta.revision, recorded, pixels, fallback, retry, retired, layers && active]);
+    React.useEffect(() => owner2.current?.schedule(), [animated, props.suspended, pose, quality, props.frozen, props.replay, pose === "petted" ? reaction : null]);
+    React.useEffect(() => {
+      if (!active || !shell.current?.animate || fallback?.mode === "poster" || layers) return;
+      const moves = reactionFrames(event, reaction?.zone, reaction?.repeat);
+      if (!moves) return;
+      const animation = shell.current.animate([{ transform: "none" }, ...moves, { transform: "none" }], {
+        duration: event === "landing" ? 260 : event === "celebrating" ? 650 : 480,
+        easing: "ease-in-out",
+        iterations: event === "celebrating" || event === "idle-critical" || reaction?.repeat && event === "petted" ? 2 : 1
+      });
+      gesture.current = animation;
+      return () => {
+        animation.cancel();
+        gesture.current = null;
+      };
+    }, [event, active, layers, props.replay, event === "petted" ? reaction : null]);
+    React.useEffect(() => {
+      const motion = gesture.current;
+      if (!motion) return;
+      if (props.frozen || props.suspended) motion.pause();
+      else if (motion.playState === "paused") motion.play();
+    }, [props.frozen, props.suspended, event, props.replay, active, layers]);
+    const style = { position: "absolute", inset: 0, width: "100%", height: "100%", pointerEvents: "none" };
+    if (layers && active) return h(WhaleArt, { skin: "deepseek", pose, event, size, level: props.level, reactionEffect: props.effect });
+    return h(
+      "div",
+      { ref: shell, "data-pet-paused": props.frozen ? "true" : void 0, style: { position: "relative", width: "100%", height: "100%", transformOrigin: "50% 88%" }, "data-rig": meta.rig.type },
+      h("img", { src: meta.thumbUrl, alt: "", draggable: false, style }),
+      !retired && !layers && fallback?.mode !== "poster" && h("canvas", {
+        ref,
+        key: [meta.id, meta.revision, recorded, pixels, retry].join("/"),
+        width: pixels,
+        height: pixels,
+        style: { ...style, opacity: 0, transformOrigin: "50% 88%" },
+        "aria-hidden": true
+      }),
+      active && !props.suspended && fallback?.mode !== "poster" && props.decorations && h(RigEffects, { event, level: props.level, effect: props.effect })
+    );
+  }
+
+  // src/client/notifications.js
+  function clipSummary(raw, maxLen) {
+    if (typeof raw !== "string" || !raw.trim()) return "";
+    var lines = raw.replace(/\r\n/g, "\n").split("\n");
+    var kept = [];
+    var inFence = false;
+    for (var i = 0; i < lines.length; i++) {
+      var line = lines[i].trim();
+      if (line.indexOf("```") === 0 || line.indexOf("~~~") === 0) {
+        inFence = !inFence;
+        continue;
+      }
+      if (inFence || !line) continue;
+      if (/^\|[\s:|-]+\|$/.test(line)) continue;
+      line = line.replace(/^#{1,6}\s+/, "").replace(/^[-*+]\s+/, "").replace(/^\d+\.\s+/, "").replace(/!\[([^\]]*)\]\([^)]+\)/g, "$1").replace(/\[([^\]]+)\]\([^)]+\)/g, "$1").replace(/(\*\*|~~|\x60)(.+?)\1/g, "$2").replace(/(^|\s)(_{1,2}|\*)(\S.*?)(?:\2)(?=$|[\s.,!?。，！？])/g, "$1$3").replace(/\|/g, " ").replace(/\s+/g, " ").trim();
+      if (line) kept.push(line);
+    }
+    var text = kept.join(" ").trim();
+    if (!text) return "";
+    var limit = maxLen || 110;
+    return text.length > limit && [...text].length > limit ? [...text].slice(0, limit - 1).join("").trim() + "…" : text;
+  }
+  function sessionTitleOf(sessionId) {
+    if (!sessionId || !services.sessions || !services.sessions.list || typeof services.sessions.list.getSnapshot !== "function") {
+      return "";
+    }
+    try {
+      var snap = services.sessions.list.getSnapshot();
+      var row = snap && snap.byId ? snap.byId[sessionId] : null;
+      var title = row && typeof row.title === "string" ? row.title.trim() : "";
+      return title;
+    } catch (error) {
+      return "";
+    }
+  }
+  function isPageFocusedAndVisible() {
+    try {
+      var doc = window.document;
+      if (!doc) return false;
+      if (doc.hidden === true || doc.visibilityState === "hidden") return false;
+      if (typeof doc.hasFocus === "function") return doc.hasFocus();
+      return true;
+    } catch (error) {
+      return false;
+    }
+  }
+  function notificationAccess() {
+    const permission = window.Notification?.permission;
+    if (!window.Notification) return { label: "prefs.noNotify", hint: "notify.testUnsupported" };
+    if (permission === "denied") return { label: "prefs.notifyDenied", hint: "notify.testDenied" };
+    if (permission === "default") return { label: "prefs.notifyDefault", hint: "notify.permission" };
+    return { label: "prefs.notifyGranted" };
+  }
+  function requestNotificationPermission() {
+    try {
+      var N = window.Notification;
+      if (!N || typeof N.requestPermission !== "function") return;
+      if (N.permission === "default") {
+        return Promise.resolve(N.requestPermission()).catch(function() {
+        });
+      }
+    } catch (error) {
+    }
+  }
+  function focusAndOpenSession(sessionId) {
+    if (sessionId && services.workspace && typeof services.workspace.openSession === "function") {
+      try {
+        services.workspace.openSession(sessionId);
+      } catch (error) {
+      }
+    }
+    try {
+      if (typeof window.focus === "function") window.focus();
+    } catch (error) {
+    }
+    try {
+      if (typeof window.fetch === "function") {
+        window.fetch(routeBase() + "/reveal", { method: "POST" }).catch(function() {
+        });
+      }
+    } catch (error) {
+    }
+  }
+  var liveToasts = /* @__PURE__ */ new Set();
+  var slimeIcon = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64"><ellipse cx="32" cy="32" rx="28" ry="30" fill="#5FC8A8"/><g fill="#12332B"><circle cx="22" cy="31" r="5"/><circle cx="42" cy="31" r="5"/></g><path d="M26 42Q32 48 38 42" stroke="#12332B" stroke-width="3" fill="none"/><ellipse cx="21" cy="14" rx="6" ry="4" fill="white" opacity=".65"/></svg>'
+  );
+  function showSystemNotification(title, body, sessionId, onResult) {
+    var report = typeof onResult === "function" ? onResult : function() {
+    };
+    try {
+      let done = function(code) {
+        if (timer !== null) window.clearTimeout(timer);
+        timer = null;
+        report(code);
+      };
+      var N = window.Notification;
+      if (!N) return report("unsupported");
+      if (N.permission === "denied") return report("denied");
+      if (N.permission === "default") {
+        if (!onResult || typeof N.requestPermission !== "function") return report("denied");
+        Promise.resolve(N.requestPermission()).then(function(perm) {
+          if (perm === "granted" && N.permission === "granted") showSystemNotification(title, body, sessionId, report);
+          else report("denied");
+        }).catch(function() {
+          report("denied");
+        });
+        return;
+      }
+      const id = boundPet(sessionId) || store.get().settings.skin;
+      const meta = skinMeta(id);
+      const name = companionName(id);
+      const icon2 = meta?.thumbUrl || meta?.poses?.["idle-calm"]?.body;
+      const heading2 = title === name ? title : name + " · " + title;
+      const options = { body };
+      if (icon2 && /^\/(?!\/)/.test(icon2)) options.icon = icon2;
+      else if (meta?.kind === "slime") options.icon = slimeIcon;
+      var toast = new N(heading2, options);
+      liveToasts.add(toast);
+      var timer = null;
+      toast.onshow = function() {
+        done("ok");
+      };
+      toast.onclick = function() {
+        liveToasts.delete(toast);
+        done("ok");
+        try {
+          toast.close();
+        } catch (error) {
+        }
+        focusAndOpenSession(sessionId);
+      };
+      toast.onclose = function() {
+        liveToasts.delete(toast);
+        if (timer !== null) done("timeout");
+      };
+      toast.onerror = function() {
+        liveToasts.delete(toast);
+        done("onerror");
+      };
+      if (typeof window.setTimeout === "function") {
+        timer = window.setTimeout(function() {
+          timer = null;
+          liveToasts.delete(toast);
+          report("timeout");
+        }, 6e3);
+      }
+    } catch (error) {
+      report("error:" + String(error && error.message || error));
+    }
+  }
+  function sendTestNotification(t, setStatus) {
+    store.put({ notifyError: null });
+    setStatus(t("notify.pending"));
+    showSystemNotification(
+      t("notify.testTitle"),
+      t("notify.testBody"),
+      null,
+      function(code) {
+        if (typeof setStatus !== "function") return;
+        if (code === "ok") setStatus(t("notify.testSent"));
+        else if (code === "denied") setStatus(t("notify.testDenied"));
+        else if (code === "timeout") setStatus(t("notify.timeout"));
+        else if (code === "unsupported") setStatus(t("notify.testUnsupported"));
+        else setStatus(t("notify.testError") + " (" + code + ")");
+      }
+    );
+  }
+  var notifyFromSession = null;
+  function observeCompletions(sessions) {
+    var list = sessions && sessions.list;
+    if (!list || typeof list.subscribe !== "function" || typeof list.getSnapshot !== "function") return;
+    var running = /* @__PURE__ */ new Set();
+    function sync3() {
+      var snap = list.getSnapshot();
+      if (!snap || !snap.byId || snap.phase === "pending") return;
+      var next = /* @__PURE__ */ new Set();
+      var ids = snap.ids || Object.keys(snap.byId);
+      for (var i = 0; i < ids.length; i++) {
+        var id = ids[i];
+        var row = snap.byId[id];
+        if (!row || row.origin === "subagent" || row.delegationDepth > 0) continue;
+        if (row.running) next.add(id);
+        else if (row.running === false && running.has(id) && notifyFromSession) {
+          running.delete(id);
+          notifyFromSession(id);
+        }
+      }
+      running = next;
+    }
+    sync3();
+    return list.subscribe(sync3);
+  }
+  function completedTurn(id, source = sessionEvents(id)) {
+    var snap = source && typeof source.getSnapshot === "function" && source.getSnapshot();
+    var entries = snap && snap.entries;
+    var kind = null;
+    var turn;
+    var summary = "";
+    for (var i = entries ? entries.length - 1 : -1; i >= 0; i--) {
+      var ev = entries[i].event || entries[i];
+      if (ev.type === "turn/start" || ev.type === "user/message") break;
+      if (ev.type === "turn/end") {
+        if (kind) break;
+        turn = ev.data && ev.data.turn;
+        kind = ev.data && ev.data.reason && ev.data.reason.kind;
+        if (kind !== "completed" && kind !== "error" && kind !== "max-tokens") return null;
+      }
+      if (ev.type === "assistant/message") {
+        var content = ev.data && ev.data.message && ev.data.message.content;
+        summary = replyText(content);
+        if (summary) break;
+      }
+    }
+    return kind ? { sessionId: id, turn, kind, summary } : null;
+  }
+  function startNotifyPoller(t) {
+    if (typeof window.fetch !== "function" || typeof window.setInterval !== "function") {
+      return function() {
+      };
+    }
+    var stopped = false;
+    var cursor = null;
+    var delay = 1500;
+    var leader = false;
+    var channel, election, relinquish;
+    var fallback = false;
+    var handledLocally = /* @__PURE__ */ new Map();
+    function connection2(offline) {
+      fallback = offline;
+      const next = offline ? Math.min(3e4, delay * 2) : 1500;
+      if (delay !== next) {
+        delay = next;
+        if (timerId !== null) {
+          window.clearInterval(timerId);
+          timerId = window.setInterval(poll, delay);
+        }
+      }
+      store.put({ notifyOffline: offline });
+    }
+    notifyFromSession = function(id) {
+      if (stopped || !enabled || !leader || !fallback) return;
+      var event;
+      try {
+        event = completedTurn(id);
+      } catch (error) {
+        return;
+      }
+      if (!event) return;
+      handledLocally.set(id, { turn: event.turn, at: Date.now() });
+      if (handledLocally.size > 20) handledLocally.delete(handledLocally.keys().next().value);
+      handleEvent(event);
+    };
+    var generation = 0;
+    var inFlight = false;
+    var enabled = store.get().settings.notifyOnComplete;
+    var unsubscribe = store.subscribe(function() {
+      var next = store.get().settings.notifyOnComplete;
+      if (next === enabled) return;
+      enabled = next;
+      connection2(false);
+      cursor = null;
+      handledLocally.clear();
+      syncTimer();
+    });
+    function handleEvent(ev) {
+      if (!ev || typeof ev !== "object") return;
+      var settings = store.get().settings;
+      if (!settings || settings.notifyOnComplete === false) return;
+      var sameActiveSession = ev.sessionId && store.get().sessionId === ev.sessionId;
+      if (!settings.notifyWhenFocused && isPageFocusedAndVisible() && sameActiveSession) {
+        return;
+      }
+      var title = sessionTitleOf(ev.sessionId) || t("notify.defaultTitle");
+      var summary = clipSummary(ev.summary, 110);
+      var fallbackBody = ev.kind === "error" ? t("notify.errorBody") : ev.kind === "max-tokens" ? t("notify.truncatedBody") : t("notify.doneBody");
+      if (window.Notification && window.Notification.permission === "default") {
+        store.put({ notifyError: t("notify.permission") });
+        return;
+      }
+      showSystemNotification(title, summary || fallbackBody, ev.sessionId || null, function(code) {
+        if (stopped) return;
+        var key5 = code === "denied" ? "testDenied" : code === "unsupported" ? "testUnsupported" : code === "timeout" ? "timeout" : "testError";
+        store.put({ notifyError: code === "ok" ? null : t("notify." + key5) });
+      });
+    }
+    function poll() {
+      if (stopped || !leader || inFlight) return;
+      var settings = store.get().settings;
+      if (!settings || settings.notifyOnComplete === false) return;
+      inFlight = true;
+      var requestGeneration = generation;
+      var url = routeBase() + "/notify" + (cursor === null ? "" : "?since=" + encodeURIComponent(String(cursor)));
+      var options = { headers: { accept: "application/json" }, cache: "no-store" };
+      if (window.AbortSignal && window.AbortSignal.timeout) options.signal = window.AbortSignal.timeout(6e3);
+      window.fetch(url, options).then(function(resp) {
+        if (!resp.ok) return null;
+        return resp.json();
+      }).then(function(data) {
+        if (stopped || requestGeneration !== generation) return;
+        if (!data || data.ready === false || !Number.isFinite(data.seq) || !Array.isArray(data.events)) return connection2(true);
+        connection2(false);
+        var firstSync = cursor === null;
+        cursor = data.seq;
+        channel?.postMessage({ cursor });
+        if (firstSync) return;
+        for (var i = 0; i < data.events.length; i++) {
+          var ev = data.events[i];
+          var local = ev && handledLocally.get(ev.sessionId);
+          if (local && (local.turn != null && ev.turn != null ? local.turn === ev.turn : Math.abs((ev.at || Date.now()) - local.at) < 5e3)) {
+            handledLocally.delete(ev.sessionId);
+            continue;
+          }
+          handleEvent(ev);
+        }
+      }).catch(function() {
+        if (!stopped && requestGeneration === generation) connection2(true);
+      }).then(function() {
+        if (requestGeneration === generation) inFlight = false;
+      });
+    }
+    var timerId = null;
+    function start() {
+      leader = true;
+      timerId = window.setInterval(poll, delay);
+      poll();
+    }
+    function leave() {
+      leader = false;
+      generation++;
+      inFlight = false;
+      if (timerId !== null) window.clearInterval?.(timerId);
+      timerId = null;
+      election?.abort();
+      relinquish?.();
+      election = relinquish = null;
+      channel?.close();
+      channel = null;
+    }
+    function syncTimer() {
+      leave();
+      if (!enabled || stopped) return;
+      if (!window.navigator?.locks?.request || !window.BroadcastChannel) return start();
+      const name = "desk-pet:notify:" + routeBase();
+      const controller = election = new AbortController();
+      try {
+        channel = new window.BroadcastChannel(name);
+        channel.onmessage = ({ data }) => {
+          if (controller.signal.aborted) return;
+          if (!leader && Number.isSafeInteger(data?.cursor)) cursor = data.cursor;
+          if (leader && data?.hello && cursor !== null) channel.postMessage({ cursor });
+          if (leader && data?.focus && !isPageFocusedAndVisible() && !inFlight) syncTimer();
+        };
+        channel.postMessage({ hello: true, focus: isPageFocusedAndVisible() });
+        window.navigator.locks.request(name, { signal: controller.signal }, () => {
+          if (controller.signal.aborted) return;
+          return new Promise((resolve) => {
+            relinquish = resolve;
+            start();
+          });
+        }).catch(() => {
+          if (!controller.signal.aborted) {
+            leave();
+            start();
+          }
+        });
+      } catch {
+        leave();
+        start();
+      }
+    }
+    function requestFocus() {
+      if (!leader) channel?.postMessage({ focus: true });
+    }
+    function restore(event) {
+      if (event.persisted) syncTimer();
+    }
+    window.addEventListener?.("focus", requestFocus);
+    window.addEventListener?.("pagehide", leave);
+    window.addEventListener?.("pageshow", restore);
+    syncTimer();
+    return function() {
+      stopped = true;
+      notifyFromSession = null;
+      liveToasts.clear();
+      unsubscribe();
+      leave();
+      window.removeEventListener?.("focus", requestFocus);
+      window.removeEventListener?.("pagehide", leave);
+      window.removeEventListener?.("pageshow", restore);
+    };
+  }
+
+  // src/client/policy.js
+  function toolPose(name) {
+    const normalized = String(name || "").replace(/([a-z])([A-Z])/g, "$1_$2");
+    return /(^|[._:/-])(read|search|find|list|fetch|glob|grep|lookup|browse|view|open|ls|cat)([._:/-]|$)/i.test(normalized) ? "reading" : "executing";
+  }
+  function priorityPose(...candidates) {
+    let best = null;
+    for (const key5 of candidates) {
+      if (actions[key5] && (!best || actions[key5].priority > actions[best].priority)) best = key5;
+    }
+    return best;
+  }
+  function activityPose(level, mode, running) {
+    if (mode === "working" || mode === "idle" && running) {
+      return level === "critical" || level === "anxious" ? "working-stressed" : "working-calm";
+    }
+    return mode === "idle" ? "idle-" + level : mode;
   }
 
   // src/client/anchor.js
@@ -1295,1496 +5463,6 @@ var deskPet = (() => {
   }
   var lastAnchorTrace = [];
 
-  // photo-prompt.js
-  var scenes = {
-    shells: "sorting seashells by color on a seaside windowsill",
-    plants: "tending a pot of little sunflowers in a window garden",
-    code: "debugging a tiny program on a laptop, a desk light beside it",
-    bubbles: "chasing iridescent soap bubbles by the window",
-    score: "annotating a piano score in a silent practice room by lamplight",
-    morning: "enjoying sunlight by an open window with breakfast",
-    book: "reading a favorite book in a tiny library",
-    work: "organizing ideas at a desk with a laptop and notebooks",
-    rest: "taking a nap under a soft blanket",
-    clouds: "watching clouds from a balcony",
-    stars: "stargazing from a rooftop",
-    dream: "planning tomorrow in a cozy room",
-    music: "playing music at a piano in a practice room",
-    tea: "enjoying a tea break at a cafe",
-    sketch: "sketching in a notebook by a window",
-    snack: "enjoying a colorful pastry at a bakery"
-  };
-  var moods = { playful: "playful and curious", focused: "focused and absorbed", quiet: "calm and gentle" };
-  var lights = ["soft morning sunshine", "bright afternoon daylight", "warm sunset", "gentle nighttime lamplight"];
-  function photoPrompt({ key: key3, profile, period }) {
-    if (!Object.hasOwn(scenes, key3) || !Object.hasOwn(moods, profile) || !Number.isInteger(period) || !lights[period]) throw Error("invalid");
-    return "Create a single candid illustrated snapshot of the exact same companion as in the reference. Preserve silhouette, facial features, colors, proportions, clothing, accessories and art style. Recompose the pose and setting. No writing, borders, captions or extra characters. Scene: " + scenes[key3] + ". Mood: " + moods[profile] + ". Lighting: " + lights[period] + ".";
-  }
-
-  // src/client/photo-studio.js
-  var path = (part) => routeBase().replace(/\/dsh-desk-pet$/, "") + "/plugins/dsh-image-gen/" + part;
-  function studioChoices(data) {
-    if (!Array.isArray(data?.providers)) return [];
-    return data.providers.flatMap((p) => {
-      if (!p?.configured || !p.supportsEditing || !p.provider || !p.defaultQuality || !p.defaultRatio) return [];
-      const active = p.provider === data.activeProvider && (p.channel || "") === (data.activeChannel || "");
-      const primary = p.editModel || p.model;
-      const models = p.editModel ? [p.editModel] : [p.model, ...(p.modelOptions || []).map((o) => o.value)];
-      return [...new Set(models)].filter(Boolean).map((model) => ({
-        source: JSON.stringify([p.provider, p.channel || "", model]),
-        name: (p.label || p.provider) + " · " + model,
-        model,
-        primary: model === primary,
-        active,
-        profile: p
-      }));
-    }).sort((a, b) => Number(b.active) - Number(a.active));
-  }
-  async function studioCatalog() {
-    try {
-      const res = await hostRequest(path("studio"), { headers: { accept: "application/json" }, redirect: "error" });
-      return res.ok ? studioChoices(await res.json()) : [];
-    } catch {
-      return [];
-    }
-  }
-  async function studioPhoto(scene, reference, signal) {
-    const choices = await studioCatalog();
-    const choice = choices.find((c) => c.source === scene.prefs.source);
-    if (!choice || signal.aborted) return null;
-    const { model, profile: p } = choice;
-    const post2 = (part, body) => window.fetch(path(part), {
-      signal,
-      method: "POST",
-      redirect: "error",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify(body)
-    });
-    const res = await post2("studio", {
-      mode: "edit",
-      provider: p.provider,
-      channel: p.channel,
-      model,
-      prompt: photoPrompt(scene),
-      ratio: p.defaultRatio,
-      quality: p.defaultQuality,
-      resolution: p.defaultResolution,
-      generationQuality: p.defaultGenerationQuality,
-      count: 1,
-      reference: { mediaType: "image/png", data: reference, name: "companion.png" }
-    });
-    if (!res.ok) return null;
-    const result = await res.json();
-    if (result.error || !result.attachment) return null;
-    const image = await post2("image", { attachment: result.attachment });
-    if (!image.ok || Number(image.headers.get("content-length")) > 12582912) return null;
-    const blob = await image.blob();
-    if (blob.size > 12582912 || !["image/png", "image/jpeg", "image/webp"].includes(blob.type)) return null;
-    const bitmap = await createImageBitmap(blob);
-    try {
-      if (signal.aborted || bitmap.width > 4096 || bitmap.height > 4096) return null;
-      const canvas = document.createElement("canvas");
-      canvas.width = bitmap.width;
-      canvas.height = bitmap.height;
-      canvas.getContext("2d").drawImage(bitmap, 0, 0);
-      return canvas.toDataURL("image/png");
-    } finally {
-      bitmap.close();
-    }
-  }
-
-  // src/client/photo-settings.js
-  var key = (id) => "dsh-desk-pet.photo.v1." + id;
-  function clearPhotoSettings(id) {
-    try {
-      window.localStorage.removeItem(key(id));
-    } catch {
-    }
-  }
-  function photoSettings(id) {
-    try {
-      const value = JSON.parse(window.localStorage.getItem(key(id)));
-      if (value && ["local", "auto", "custom"].includes(value.mode)) {
-        const studio = value.mode === "custom" && typeof value.source === "string" && !!value.source;
-        return {
-          mode: studio ? "custom" : value.mode === "auto" ? "auto" : "local",
-          context: value.context === true,
-          model: studio ? value.model : "",
-          source: studio ? value.source : ""
-        };
-      }
-    } catch {
-    }
-    return { mode: "local", context: false, model: "", source: "" };
-  }
-  function PhotoSettings({ skin, t }) {
-    const [value, set] = React.useState(() => photoSettings(skin));
-    const [catalog, update] = React.useState(null);
-    const [failed, fail] = React.useState(false);
-    const [revision, reload] = React.useState(0);
-    const remote = value.mode === "custom";
-    const first = React.useRef(false);
-    React.useEffect(() => {
-      if (!remote) return;
-      let active = true;
-      studioCatalog().then((rows2) => {
-        if (active) update(rows2);
-      });
-      return () => {
-        active = false;
-      };
-    }, [revision, remote]);
-    const rows = catalog || [];
-    const selected = rows.find((r) => r.source === value.source && r.model === value.model);
-    function save2(patch) {
-      const next = { ...value, ...patch };
-      try {
-        window.localStorage.setItem(key(skin), JSON.stringify(next));
-        set(next);
-        fail(false);
-      } catch {
-        fail(true);
-      }
-    }
-    function pick(mode, row) {
-      save2({ mode, source: row?.source || "", model: row?.model || "" });
-    }
-    React.useEffect(() => {
-      if (!remote || !catalog || !first.current) return;
-      first.current = false;
-      if (rows.length) pick("custom", rows[0]);
-    }, [catalog, remote]);
-    const unavailable = !selected;
-    return h(
-      "div",
-      { className: "dp-detail", style: { marginTop: 10 } },
-      h(
-        "label",
-        { className: "dp-line" },
-        h("strong", null, t("photo.mode")),
-        h("select", { "data-action": "photo-mode", value: value.mode, onChange: (e) => {
-          const mode = e.target.value;
-          first.current = mode === "custom";
-          update(null);
-          pick(mode, null);
-        } }, ["local", "auto", "custom"].map((mode) => h("option", { key: mode, value: mode }, t("photo." + mode))))
-      ),
-      value.mode === "auto" && h("span", { className: "dp-note" }, t("photo.chatHint")),
-      remote && catalog && h(
-        "div",
-        { className: "dp-detail" },
-        rows.length > 0 && h(
-          "select",
-          {
-            "aria-label": t("photo.custom"),
-            value: rows.indexOf(selected),
-            onChange: (e) => pick("custom", rows[Number(e.target.value)])
-          },
-          !selected && h("option", { value: -1, disabled: true }, t("photo.unavailable")),
-          rows.map((row, i) => h("option", { key: i, value: i }, row.name))
-        ),
-        unavailable && h("span", { className: "dp-note" }, t(rows.length ? "photo.unavailable" : "photo.setup")),
-        h("span", { className: "dp-note" }, t("photo.cost")),
-        h("button", { type: "button", onClick: () => {
-          update(null);
-          reload((n) => n + 1);
-        } }, t("skin.refresh"))
-      ),
-      remote && !catalog && h("span", { className: "dp-note" }, t("model.loading")),
-      value.mode !== "auto" && h(
-        "label",
-        { className: "dp-toggle" },
-        h("span", null, t("photo.context"), h("span", { className: "dp-note" }, t("photo.privacy"))),
-        h("input", { type: "checkbox", role: "switch", "aria-label": t("photo.context"), checked: value.context, onChange: (e) => save2({ context: e.target.checked }) })
-      ),
-      failed && h("span", { role: "alert" }, t("photo.unsaved"))
-    );
-  }
-
-  // src/client/stats.js
-  var now = () => Math.floor(window.performance?.now?.() ?? Date.now());
-  var key2 = (id) => "dsh-desk-pet.stats." + id;
-  var listeners = /* @__PURE__ */ new Set();
-  var memory = /* @__PURE__ */ new Map();
-  function read(id) {
-    if (memory.has(id)) return memory.get(id);
-    try {
-      const record = JSON.parse(window.localStorage.getItem(key2(id)));
-      if (record && ["ms", "pats", "drags"].every((k) => Number.isSafeInteger(record[k]) && record[k] >= 0)) return record;
-    } catch {
-    }
-    return { ms: 0, pats: 0, drags: 0 };
-  }
-  function change(id, field, n) {
-    const record = read(id);
-    record[field] += n;
-    try {
-      window.localStorage.setItem(key2(id), JSON.stringify(record));
-      memory.delete(id);
-    } catch {
-      memory.set(id, record);
-    }
-    for (const notify of listeners) notify();
-  }
-  function countGesture(id, drag) {
-    if (store.get().settings.companionStats) change(id, drag ? "drags" : "pats", 1);
-  }
-  var clock = null;
-  function clearStats(id) {
-    window.localStorage.removeItem(key2(id));
-    memory.delete(id);
-    if (clock?.id === id) clock.since = now();
-    for (const notify of listeners) notify();
-  }
-  function useCompanionTime(id, enabled) {
-    React.useEffect(() => {
-      if (!enabled || !window.setInterval || document.hasFocus?.() === false) return;
-      const active = clock = { id, since: now() };
-      function flush() {
-        if (clock !== active) return;
-        const timestamp = now();
-        const elapsed = Math.min(3e4, timestamp - active.since);
-        active.since = timestamp;
-        if (elapsed > 0) change(id, "ms", elapsed);
-      }
-      const timer = window.setInterval(flush, 3e4);
-      window.addEventListener("pagehide", flush);
-      return () => {
-        window.clearInterval(timer);
-        window.removeEventListener("pagehide", flush);
-        flush();
-        if (clock === active) clock = null;
-      };
-    }, [id, enabled]);
-  }
-  function Stats({ id, name, t, enabled }) {
-    const [, refresh] = React.useState(0);
-    const [confirm, setConfirm] = React.useState(false);
-    const [failed, setFailed] = React.useState(false);
-    React.useEffect(() => {
-      const notify = () => refresh((n) => n + 1);
-      listeners.add(notify);
-      return () => listeners.delete(notify);
-    }, []);
-    const totals = React.useRef(null);
-    React.useEffect(() => {
-      const section = totals.current?.closest?.("details");
-      if (!section) return;
-      let timer;
-      function sync() {
-        if (timer != null) window.clearInterval(timer);
-        timer = null;
-        if (!section.open || document.hidden) {
-          setConfirm(false);
-          return;
-        }
-        refresh((n) => n + 1);
-        if (enabled) timer = window.setInterval(() => {
-          if (clock?.id === id) refresh((n) => n + 1);
-        }, 1e3);
-      }
-      section.addEventListener("toggle", sync);
-      document.addEventListener("visibilitychange", sync);
-      sync();
-      return () => {
-        if (timer != null) window.clearInterval(timer);
-        section.removeEventListener("toggle", sync);
-        document.removeEventListener("visibilitychange", sync);
-      };
-    }, [enabled, id]);
-    const record = read(id);
-    if (!enabled && !record.ms && !record.pats && !record.drags) return null;
-    const seconds = Math.floor((record.ms + (clock?.id === id ? Math.max(0, Math.min(3e4, now() - clock.since)) : 0)) / 1e3);
-    const time = Math.floor(seconds / 3600) + ":" + String(Math.floor(seconds / 60) % 60).padStart(2, "0") + ":" + String(seconds % 60).padStart(2, "0");
-    return h(
-      "div",
-      { className: "dp-actions" },
-      h("span", { className: "dp-note", ref: totals, "data-action": "companion-totals" }, name + " · " + t("hub.totals", { time, pats: record.pats, drags: record.drags })),
-      h("button", { type: "button", "data-action": "clear-stats", onClick: () => {
-        if (!confirm) return setConfirm(true);
-        try {
-          clearStats(id);
-          setConfirm(false);
-          setFailed(false);
-        } catch {
-          setFailed(true);
-        }
-      } }, t(confirm ? "hub.clearConfirm" : "hub.clearStats")),
-      confirm && h("button", { type: "button", onClick: () => setConfirm(false) }, t("skin.cancel")),
-      (failed || memory.has(id)) && h("span", { role: "status" }, t("v.temporary"))
-    );
-  }
-
-  // src/client/pet-models.js
-  var idOf = (value) => value ? JSON.stringify([value.provider, value.model]) : "";
-  var label = (value) => [value.provider, value.model, value.reasoningEffort].filter(Boolean).join(" / ");
-  var drafts = /* @__PURE__ */ new Map();
-  var sameChoice = (a, b) => idOf(a) === idOf(b) && a?.reasoningEffort === b?.reasoningEffort;
-  function clearModelDraft(skin) {
-    drafts.delete(skin);
-  }
-  function PetModels({ skin, sessionId, t, serialized: serialized2 }) {
-    const [catalog, setCatalog] = React.useState(null);
-    const [choice, setChoice] = React.useState(null);
-    const [info, setInfo] = React.useState(null);
-    const [status2, setStatus] = React.useState("");
-    const [diagnosis, setDiagnosis] = React.useState("");
-    const [summary, setSummary] = React.useState(null);
-    React.useEffect(() => {
-      let active = true;
-      request("status").then((data) => {
-        if (active) setSummary(data);
-      }).catch(() => {
-      });
-      return () => {
-        active = false;
-      };
-    }, [skin, sessionId]);
-    const generation = React.useRef(0);
-    const busy = status2 === "model.loading";
-    async function request(op, choice2) {
-      const res = await hostRequest(routeBase() + "/pet-models", {
-        method: "POST",
-        headers: { "content-type": "application/json", "x-dsh-desk-pet": "models" },
-        body: JSON.stringify({ op, choice: choice2, skin, sessionId })
-      });
-      if (!res.ok) throw Error();
-      return res.json();
-    }
-    function editChoice(next) {
-      if (sameChoice(next, catalog?.selected)) drafts.delete(skin);
-      else drafts.set(skin, next);
-      setChoice(next);
-    }
-    async function change2(next, op) {
-      setDiagnosis("");
-      const token = ++generation.current;
-      setStatus("model.loading");
-      if (!op) setInfo(null);
-      try {
-        if (op) {
-          const data = await (op === "save" ? serialized2(() => request(op, next)) : request(op));
-          if (token !== generation.current) return;
-          if (!Array.isArray(data.models)) throw Error();
-          setCatalog(data);
-          if (op === "save" && sameChoice(drafts.get(skin), next)) drafts.delete(skin);
-          next = drafts.has(skin) ? drafts.get(skin) : data.selected || null;
-          if (sameChoice(next, data.selected)) drafts.delete(skin);
-        }
-        if (op && idOf(next) !== idOf(choice)) setInfo(null);
-        if (op) setChoice(next);
-        else editChoice(next);
-        const levels = next ? await request("efforts", next) : {};
-        if (token !== generation.current) return;
-        setInfo(levels);
-        setStatus(op === "save" ? "model.saved" : "");
-      } catch {
-        if (token === generation.current) {
-          if (op !== "save") setInfo(null);
-          setStatus("model.failed");
-        }
-      }
-    }
-    const field = (key3, value, onChange, options) => h(
-      "label",
-      { className: "dp-line" },
-      h("span", null, t("model." + key3)),
-      h("select", { "data-action": "model-" + key3, disabled: busy, value, onChange: (e) => onChange(e.target.value) }, options)
-    );
-    const option = (id, text) => h("option", { key: id, value: id }, text);
-    const missing = choice && !catalog?.models.some((item) => idOf(item) === idOf(choice));
-    const dirty = catalog ? !sameChoice(choice, catalog.selected) : drafts.has(skin);
-    const invalid = choice?.reasoningEffort && info && !info.efforts?.includes(choice.reasoningEffort);
-    const message = busy ? status2 : missing ? "model.missing" : invalid ? "model.badEffort" : status2 || (dirty ? "model.changed" : "");
-    const live = (catalog || summary)?.current;
-    const selected = (catalog || summary)?.selected;
-    const caption = live ? label(live) + (live.reasoningEffort ? "" : " / " + t("model.auto")) : selected ? t("model.preferred") + " · " + label(selected) : summary ? t("model.follow") : "";
-    return h(
-      "details",
-      { className: "dp-lines dp-models", name: "dp-installed", onToggle: (e) => {
-        if (e.currentTarget.open && (!catalog || !dirty) && !busy) change2(null, "list");
-      } },
-      h("summary", null, t("model.title"), (caption || dirty) && h("span", { className: "dp-note dp-model-caption" }, dirty ? t("role.dirty") : caption)),
-      h("p", { className: "dp-note" }, t("model.hint")),
-      catalog && h(
-        "div",
-        null,
-        catalog.defaults && h("div", { className: "dp-note" }, t("model.default") + " · " + label(catalog.defaults)),
-        h("div", { className: "dp-note" }, catalog.current ? t("model.current") + " · " + label(catalog.current) : t("model.inactive")),
-        field(
-          "pick",
-          idOf(choice),
-          (id) => change2(catalog.models.find((item) => idOf(item) === id) || null),
-          [
-            option("", t("model.follow")),
-            ...missing ? [option(idOf(choice), label(choice))] : [],
-            ...catalog.models.map((item) => option(idOf(item), label(item)))
-          ]
-        ),
-        (!!info?.efforts?.length || !!invalid) && field("effort", choice.reasoningEffort || "", (value) => {
-          editChoice({ ...choice, reasoningEffort: value || void 0 });
-          setStatus("");
-        }, [option("", [t("model.auto"), info.defaultEffort].filter(Boolean).join(" · ")), ...invalid ? [option(choice.reasoningEffort, choice.reasoningEffort + " ×")] : [], ...(info.efforts || []).map((id) => option(id, id))])
-      ),
-      h(
-        "div",
-        { className: "dp-actions" },
-        catalog && h("button", {
-          type: "button",
-          "data-action": "model-save",
-          disabled: busy || !info || !!missing || !!invalid || !dirty,
-          onClick: () => change2(choice, "save")
-        }, t("model.save")),
-        dirty && catalog && h("button", { type: "button", "data-action": "model-discard", disabled: busy, onClick: () => change2(catalog.selected || null) }, t("model.discard")),
-        h("button", { type: "button", "data-action": "model-refresh", disabled: busy, onClick: () => change2(null, "list") }, t("model.refresh")),
-        h("button", { type: "button", "data-action": "check-effective", disabled: busy || diagnosis === "model.loading", onClick: async () => {
-          setDiagnosis("model.loading");
-          try {
-            const data = await request("status");
-            setSummary(data);
-            setCatalog((old) => old && { ...old, current: data.current, selected: data.selected });
-            setDiagnosis(!sessionId ? "model.inactive" : !data.linked ? "hub.unlinked" : !data.current ? "model.inactive" : data.selected && (idOf(data.current) !== idOf(data.selected) || data.selected.reasoningEffort && data.selected.reasoningEffort !== data.current.reasoningEffort) ? "hub.mismatch" : "hub.synced");
-          } catch {
-            setDiagnosis("model.failed");
-          }
-        } }, t("hub.check")),
-        diagnosis && h("span", { className: "dp-note", role: "status" }, t(diagnosis)),
-        message && h("span", { className: "dp-note", role: "status" }, t(message))
-      ),
-      h(PhotoSettings, { key: skin, skin, t })
-    );
-  }
-
-  // src/client/pet-chat.js
-  var storageKey = "dsh-desk-pet.chats.v2";
-  var volatileLinks = null;
-  var pending = /* @__PURE__ */ new Map();
-  var drafts2 = /* @__PURE__ */ new Map();
-  var tail = Promise.resolve();
-  function serialized(task) {
-    const result = tail.then(() => window.navigator?.locks?.request ? window.navigator.locks.request(storageKey, task) : task());
-    tail = result.catch(() => {
-    });
-    return result;
-  }
-  function readLinks() {
-    if (volatileLinks) return volatileLinks;
-    try {
-      const pairs = JSON.parse(window.localStorage.getItem(storageKey) || "[]");
-      return new Map(pairs.filter(([key3, chat]) => typeof key3 === "string" && typeof chat?.id === "string" && (chat.id || chat.detached) && typeof chat.workspaceId === "string"));
-    } catch {
-      return /* @__PURE__ */ new Map();
-    }
-  }
-  function save(links) {
-    try {
-      window.localStorage.setItem(storageKey, JSON.stringify([...links]));
-      volatileLinks = null;
-    } catch {
-      volatileLinks = links;
-    }
-    store.put({ chatRevision: (store.get().chatRevision || 0) + 1 });
-  }
-  function deletePet(skin, clear, remove) {
-    pending.delete(skin);
-    return serialized(async () => {
-      const key3 = roleKey(skin);
-      const saved = clear && window.localStorage.getItem(key3);
-      if (clear) window.localStorage.removeItem(key3);
-      try {
-        await remove(skin, clear);
-      } catch (error) {
-        if (saved !== null && clear) window.localStorage.setItem(key3, saved);
-        throw error;
-      }
-      drafts2.delete(skin);
-      clearModelDraft(skin);
-      forgetChat(skin);
-      if (clear) {
-        clearLocal(skin, true);
-        clearStats(skin);
-      }
-    });
-  }
-  function clearLocal(skin, removeFavorite = false) {
-    clearPhotoSettings(skin);
-    if (!removeFavorite) window.localStorage.removeItem(roleKey(skin));
-    drafts2.delete(skin);
-    clearModelDraft(skin);
-    const settings = store.get().settings;
-    const patch = {};
-    if (removeFavorite) patch.favorites = settings.favorites.filter((id) => id !== skin);
-    for (const key3 of ["lines", "personalities", "poseOverrides", "defaultActions", "effectOverrides", "movement"]) {
-      patch[key3] = Object.fromEntries(Object.entries(settings[key3]).filter(([id]) => id !== skin && !id.startsWith(skin + ":")));
-    }
-    return writeSettings(patch);
-  }
-  function resetPet(skin, t) {
-    return serialized(async () => {
-      if (store.get().settings.skin !== skin) throw Error();
-      const response = await hostRequest(routeBase() + "/pet-role/reset", {
-        method: "POST",
-        headers: { "content-type": "application/json", "x-dsh-desk-pet": "reset-role" },
-        body: JSON.stringify({ skin, role: preset(skin, t) })
-      });
-      if (!response.ok || !(await response.json()).ok) throw Error();
-      const chat = readLinks().get(skin);
-      if (chat?.id) markSync(skin, chat.id, false);
-      return clearLocal(skin);
-    });
-  }
-  function forgetChat(skin) {
-    pending.delete(skin);
-    const links = readLinks();
-    if (links.delete(skin)) save(links);
-  }
-  async function sessionOwner(sessionId) {
-    try {
-      const res = await hostRequest(routeBase() + "/pet-models", {
-        method: "POST",
-        headers: { "content-type": "application/json", "x-dsh-desk-pet": "models" },
-        body: JSON.stringify({ op: "owner", skin: store.get().settings.skin, sessionId })
-      });
-      if (res.ok) return (await res.json()).owner || null;
-    } catch {
-    }
-    return null;
-  }
-  function companionSession(skin) {
-    const id = readLinks().get(skin)?.id;
-    return id && boundPet(id) === skin ? id : null;
-  }
-  function boundPet(sessionId) {
-    if (!sessionId) return null;
-    for (const [skin, chat] of readLinks()) if (chat.id === sessionId) return skin;
-    return null;
-  }
-  async function petProject(projects, skin) {
-    try {
-      const res = await hostRequest(routeBase() + "/pet-project", {
-        method: "POST",
-        headers: { "x-dsh-desk-pet": "project", "x-pet-skin": skin }
-      });
-      if (res.status === 404 || res.status === 405 || res.headers?.get?.("content-type")?.includes("text/html")) throw Error("chat.host");
-      if (res.status === 403) throw Error("chat.denied");
-      if (!res.ok) throw Error((await res.json()).error === "directory" ? "chat.directory" : "chat.registry");
-      const { path: path2, history = [], archived = [] } = await res.json();
-      if (typeof path2 !== "string" || !path2) throw Error("chat.host");
-      const project = await bounded(projects.create({ path: path2 }));
-      if (!project?.workspaceId || !Array.isArray(project.sessionIds) || !Array.isArray(history)) throw Error("chat.registry");
-      return { ...project, sessionIds: project.sessionIds.filter((id) => !archived.includes(id)), history };
-    } catch (error) {
-      if (["chat.timeout", "chat.host", "chat.denied", "chat.directory", "chat.registry"].includes(error.message)) throw error;
-      throw Error("chat.project");
-    }
-  }
-  function companionName(skin) {
-    try {
-      const name = JSON.parse(window.localStorage.getItem(roleKey(skin)))?.name;
-      if (typeof name === "string" && name.trim()) return displayName(skin, name.trim());
-    } catch {
-    }
-    return chatTitle(skin);
-  }
-  function chatTitle(skin) {
-    const name = skinMeta(skin)?.name;
-    const label2 = typeof name === "string" ? name : name?.[services.language()] || name?.zh || name?.en;
-    return typeof label2 === "string" && label2.trim() ? [...label2.trim()].slice(0, 80).join("") : skin;
-  }
-  var legacyLabels = /* @__PURE__ */ new Map([
-    ["whale", ["像素大肥鱼", "Pixel Whale Maid"]],
-    ["whale-hoodie", ["卫衣大肥鱼 (Claude)", "Hoodie Whale (Claude)", "卫衣大肥鱼", "Hoodie Whale"]]
-  ]);
-  function displayName(id, value) {
-    return skinMeta(id)?.builtin && legacyLabels.get(id)?.includes(value) ? chatTitle(id) : value;
-  }
-  var roleKey = (skin) => "dsh-desk-pet.role." + skin;
-  function preset(skin, t) {
-    if (isAICompanion(skinMeta(skin))) {
-      const role = standingRoles[skin];
-      const zh = services.language() === "zh";
-      const englishName = { "ai-deepseek": "DeepSeek", "ai-qwen": "Qwen", "ai-doubao": "Doubao", "ai-glm": "GLM" }[skin] || role.label;
-      return {
-        name: zh ? role.name : englishName,
-        address: zh ? role.address : role.enAddress,
-        prompt: role.prompt
-      };
-    }
-    const defaults = /* @__PURE__ */ new Map([["deepseek", "whale"], ["whale", "whale"], ["whale-hoodie", "hoodie"], ["slime", "slime"], ["sakiko", "sakiko"]]);
-    const profile = skinMeta(skin)?.motion?.personality || "playful";
-    const known = defaults.get(skin);
-    const name = skin === "sakiko" ? services.language() === "zh" ? "丰川祥子" : "Sakiko" : known ? chatTitle(skin) : t("role.generic");
-    return { name, address: "", prompt: t("role." + (known || profile)) };
-  }
-  function readRole(skin, t) {
-    try {
-      const saved = JSON.parse(window.localStorage.getItem(roleKey(skin)));
-      if (saved && ["name", "address", "prompt"].every((k) => typeof saved[k] === "string")) return { ...saved, name: displayName(skin, saved.name) };
-    } catch {
-    }
-    return preset(skin, t);
-  }
-  async function syncRole(skin, chat, role, open2) {
-    try {
-      const response = await hostRequest(routeBase() + "/pet-role", {
-        method: "POST",
-        headers: { "content-type": "application/json", "x-dsh-desk-pet": "role" },
-        body: JSON.stringify({
-          skin,
-          open: open2,
-          sessionId: chat.id,
-          workspaceId: chat.workspaceId,
-          role: { name: role.name, address: role.address, prompt: role.prompt }
-        })
-      });
-      const result = response.ok && await response.json();
-      if (result?.ok) return result;
-    } catch (error) {
-      if (error.message === "chat.timeout") throw error;
-    }
-    throw Error("role.error");
-  }
-  function markSync(skin, id, failed) {
-    const links = readLinks();
-    const chat = links.get(skin);
-    if (chat?.id !== id || !!chat.needsSync === failed && !chat.keepHost) return;
-    const updated = { ...chat };
-    delete updated.keepHost;
-    if (failed) updated.needsSync = true;
-    else delete updated.needsSync;
-    links.set(skin, updated);
-    save(links);
-  }
-  async function syncLinked(skin, chat, role, open2 = false) {
-    try {
-      const result = await syncRole(skin, chat, role, open2);
-      markSync(skin, chat.id, false);
-      return result;
-    } catch (error) {
-      markSync(skin, chat.id, true);
-      throw error;
-    }
-  }
-  async function modelPreference(skin, op, choice) {
-    const response = await hostRequest(routeBase() + "/pet-models", {
-      method: "POST",
-      headers: { "content-type": "application/json", "x-dsh-desk-pet": "models" },
-      body: JSON.stringify({ op, skin, choice, sessionId: readLinks().get(skin)?.id })
-    });
-    if (!response.ok) throw Error(skin);
-    return response.json();
-  }
-  async function checkCompanion(id) {
-    const link2 = readLinks().get(id);
-    const row = services.sessions?.list?.getSnapshot?.()?.byId?.[link2?.id];
-    const { selected, current, linked } = await modelPreference(id, "status");
-    const model = current || selected;
-    return {
-      chat: !link2?.id ? "chat.none" : !linked || row?.archived || row?.deleted ? "hub.unlinked" : row?.unavailable ? "chat.retry" : link2.needsSync ? "chat.pending" : "chat.ready",
-      model: model && [model.provider, model.model, model.reasoningEffort].filter(Boolean).join(" / "),
-      mismatch: !!selected && linked && (selected.model !== current?.model || selected.provider !== current?.provider || selected.reasoningEffort && selected.reasoningEffort !== current?.reasoningEffort)
-    };
-  }
-  function exportPrivate(list) {
-    return serialized(async () => {
-      const entries = [];
-      for (const { id } of list) {
-        const role = JSON.parse(window.localStorage.getItem(roleKey(id)) || "null");
-        const { selected } = await modelPreference(id, "status");
-        if (role || selected) entries.push({ id, role: role && { name: displayName(id, role.name), address: role.address, prompt: role.prompt }, model: selected || null });
-      }
-      return entries;
-    });
-  }
-  function importPrivate(entries) {
-    return serialized(async () => {
-      const failed = [];
-      for (const { id, role, model } of entries) {
-        try {
-          if (role) {
-            const imported = { ...role, name: displayName(id, role.name) };
-            window.localStorage.setItem(roleKey(id), JSON.stringify(imported));
-            drafts2.delete(id);
-            const chat = readLinks().get(id);
-            if (chat?.id) await syncLinked(id, chat, imported);
-          }
-          if (model) {
-            await modelPreference(id, "save", model);
-            clearModelDraft(id);
-          }
-        } catch {
-          failed.push(id);
-        }
-      }
-      return failed;
-    });
-  }
-  function Persona({ skin, t, manage, link: link2 }) {
-    const [draft, setDraft] = React.useState(() => drafts2.get(skin) || readRole(skin, t));
-    const [message, setStatus] = React.useState(() => drafts2.has(skin) ? "role.dirty" : "");
-    const status2 = link2?.needsSync && !["role.dirty", "role.saveBusy", "role.saveFailed"].includes(message) ? "role.syncFailed" : message;
-    const invalid = !draft.name.trim();
-    const [undo, setUndo] = React.useState(null);
-    const [large, setLarge] = React.useState(false);
-    const busy = status2 === "role.saveBusy";
-    const author = skinMeta(skin)?.persona;
-    const approved = !!author && draft.approved === author;
-    const defaults = preset(skin, t);
-    const source = approved && draft.prompt === author ? "role.applied" : draft.prompt === defaults.prompt ? "role.base" : "role.custom";
-    function edit(key3, value) {
-      const next = { ...draft, [key3]: value };
-      drafts2.set(skin, next);
-      setStatus("role.dirty");
-      setDraft(next);
-    }
-    const field = (key3) => h(
-      "label",
-      { className: "dp-line", key: key3 },
-      h("span", null, t("role." + key3)),
-      h("input", {
-        "data-role-field": key3,
-        value: draft[key3],
-        disabled: busy,
-        "aria-invalid": key3 === "name" && invalid,
-        placeholder: key3 === "address" ? t("role.auto") : void 0,
-        onChange: (e) => edit(key3, e.target.value)
-      })
-    );
-    async function saveRole(role, restore = false) {
-      if (busy) return;
-      setStatus("role.saveBusy");
-      try {
-        const result = await serialized(async () => {
-          const previous = readRole(skin, t);
-          try {
-            window.localStorage.setItem(roleKey(skin), JSON.stringify(role));
-          } catch {
-            return "role.saveFailed";
-          }
-          if (drafts2.get(skin) === draft) drafts2.delete(skin);
-          if (restore) setUndo(null);
-          else if (JSON.stringify(previous) !== JSON.stringify(role)) setUndo(previous);
-          setDraft(role);
-          const links = readLinks();
-          const chat = links.get(skin);
-          if (!chat?.id) return "role.local";
-          const list = services.sessions?.list?.getSnapshot?.();
-          if (list?.phase && list.phase !== "ready" || !list?.byId?.[chat.id]) {
-            markSync(skin, chat.id, true);
-            return "";
-          }
-          await syncLinked(skin, chat, role);
-          return "role.saved";
-        });
-        setStatus(result);
-      } catch {
-        setStatus(readLinks().get(skin)?.needsSync ? "" : "role.syncFailed");
-      }
-    }
-    const changed = author && draft.approved && !approved;
-    const badge = invalid ? "role.required" : status2 === "role.dirty" || status2 === "role.saveFailed" ? "role.dirty" : status2 === "role.syncFailed" ? "role.pending" : "";
-    return h(
-      "details",
-      { className: "dp-lines dp-persona", name: "dp-installed", onKeyDown: (event) => {
-        if (event.key === "Enter" && (event.ctrlKey || event.metaKey) && !event.isComposing && event.target?.hasAttribute("data-role-field")) {
-          event.preventDefault();
-          if (!busy && !invalid && !event.repeat) saveRole(draft);
-        }
-      } },
-      h("summary", null, t("role.title"), badge && h("span", { className: "dp-version" }, t(badge))),
-      manage,
-      h("p", { className: "dp-note" }, t("role.hint")),
-      author && h(
-        "details",
-        { key: author, className: "dp-review" },
-        h("summary", null, t(changed ? "role.updated" : "role.review")),
-        h("p", { className: "dp-note" }, t("role.reviewNote")),
-        changed && h("details", null, h("summary", null, t("role.previous")), h("pre", { className: "dp-prompt", dir: "auto" }, draft.approved)),
-        h("pre", { className: "dp-prompt", dir: "auto" }, author),
-        h("button", {
-          type: "button",
-          "data-action": "use-persona",
-          disabled: busy || invalid,
-          onClick: () => saveRole({ ...draft, prompt: author, approved: author })
-        }, t("role.accept"))
-      ),
-      field("name"),
-      invalid && h("span", { className: "dp-note", role: "status" }, t("role.required")),
-      field("address"),
-      h(
-        "div",
-        { className: "dp-prompt-field" },
-        h("div", { className: "dp-head" }, t("role.prompt"), h("small", { className: "dp-note" }, t(source))),
-        h("textarea", {
-          className: "dp-prompt",
-          "aria-label": t("role.prompt"),
-          "data-role-field": "prompt",
-          rows: large ? 16 : 5,
-          disabled: busy,
-          value: draft.prompt,
-          onChange: (e) => edit("prompt", e.target.value)
-        }),
-        h(
-          "div",
-          { className: "dp-head" },
-          h("small", { className: "dp-note" }, t("role.count", { count: [...draft.prompt].length })),
-          h("button", { type: "button", "aria-expanded": large, onClick: () => setLarge(!large) }, t(large ? "role.small" : "role.large"))
-        )
-      ),
-      h(
-        "div",
-        { className: "dp-actions" },
-        h("button", {
-          type: "button",
-          "data-action": "save-role",
-          disabled: busy || invalid,
-          "aria-keyshortcuts": "Control+Enter Meta+Enter",
-          title: t("role.shortcut"),
-          onClick: () => saveRole(draft)
-        }, t(status2 === "role.syncFailed" ? "role.retry" : "role.save")),
-        h("button", {
-          type: "button",
-          "data-action": "reset-role",
-          disabled: busy,
-          onClick: () => saveRole(approved ? { ...defaults, prompt: author, approved: author } : defaults)
-        }, t(approved ? "role.restoreAuthor" : "role.reset")),
-        (undo || drafts2.has(skin)) && h("button", { type: "button", "data-action": "undo-role", disabled: busy, onClick: () => {
-          if (drafts2.has(skin)) {
-            drafts2.delete(skin);
-            setDraft(readRole(skin, t));
-            setStatus("");
-          } else return saveRole(undo, true);
-        } }, t(drafts2.has(skin) ? "role.discard" : "role.undo"))
-      ),
-      status2 && h("span", { className: "dp-note", role: "status" }, t(status2 === "role.dirty" ? "role.draftHint" : status2))
-    );
-  }
-  function openMomentChat(skin, origin, valid, prompt) {
-    return serialized(async () => {
-      if (!prompt && !services.momentDock || pending.has(skin) || store.get().settings.skin !== skin || store.get().speechScope !== origin || !valid()) throw Error("chat.unavailable");
-      const token = {};
-      pending.set(skin, token);
-      try {
-        const opened = await openChat(skin, token, origin, "resume", void 0, valid);
-        const id = readLinks().get(skin)?.id;
-        if (!opened || !id || !valid() || boundPet(id) !== skin) throw Error("chat.failed");
-        if (prompt) {
-          const sessions = services.sessions;
-          const result = await bounded(sessions.using(id, { source: "workspaceOperation" }, (ref) => {
-            const session = ref?.binding?.session;
-            if (!valid() || sessions !== services.sessions || pending.get(skin) !== token || store.get().settings.skin !== skin || boundPet(id) !== skin || !session?.prompt) throw Error("chat.unavailable");
-            return session.prompt([{ type: "text", text: prompt() }], "queue");
-          }));
-          if (!result?.ok) throw Error("chat.failed");
-        }
-        return id;
-      } finally {
-        if (pending.get(skin) === token) pending.delete(skin);
-      }
-    });
-  }
-  async function openChat(skin, token, origin, mode, target, valid = () => true) {
-    const { sessions, workspace, projects } = services;
-    if (!sessions?.create || !sessions.using || !workspace?.openSession || !projects?.create) throw Error("chat.unavailable");
-    const bound = () => pending.get(skin) === token && services.sessions === sessions && services.workspace === workspace && services.projects === projects;
-    const active = () => valid() && bound() && store.get().speechScope === origin;
-    if (!active()) return false;
-    function snapshot() {
-      const list = sessions.list?.getSnapshot?.();
-      if (!list?.byId || list.phase && list.phase !== "ready") throw Error("chat.loading");
-      return list.byId;
-    }
-    snapshot();
-    const { workspaceId, sessionIds, history } = await petProject(projects, skin);
-    if (!active()) return false;
-    const rows = snapshot();
-    const usable = (id) => Object.hasOwn(rows, id) && rows[id] && !rows[id].archived && !rows[id].deleted && !rows[id].unavailable;
-    let links = readLinks();
-    let chat = links.get(skin);
-    const shared = (id) => [...links].some(([other, value]) => other !== skin && value.id === id);
-    if (mode === "resume" && chat?.id && chat.workspaceId === workspaceId && !shared(chat.id) && sessionIds.includes(chat.id) && rows[chat.id]?.unavailable && !rows[chat.id].archived && !rows[chat.id].deleted) {
-      await bounded(workspace.openSession(chat.id));
-      return true;
-    }
-    if (mode === "new" || chat?.detached) chat = null;
-    if (mode === "attach" || mode === "resume" && !links.get(skin)?.detached && (!chat || shared(chat.id))) {
-      const id = mode === "attach" ? target : history.find((id2) => sessionIds.includes(id2) && usable(id2) && !shared(id2));
-      if (mode === "attach" && (!history.includes(id) || !sessionIds.includes(id) || shared(id))) throw Error("chat.missing");
-      if (id) {
-        if (!usable(id)) throw Error("chat.missing");
-        let keepHost = true;
-        try {
-          keepHost = !window.localStorage.getItem(roleKey(skin));
-        } catch {
-        }
-        chat = { id, workspaceId, keepHost };
-        links.set(skin, chat);
-        save(links);
-      }
-    }
-    if (!chat || chat.workspaceId !== workspaceId || !sessionIds.includes(chat.id) || shared(chat.id) || !usable(chat.id)) {
-      const existing = /* @__PURE__ */ new Set([...Object.keys(rows), ...sessionIds]);
-      if (store.get().sessionId) existing.add(store.get().sessionId);
-      if (chat?.id) existing.add(chat.id);
-      const id = await bounded(sessions.create({ workspaceId }));
-      if (!bound()) return false;
-      links = readLinks();
-      if (typeof id !== "string" || !id || existing.has(id) || shared(id) || id === store.get().sessionId) throw Error("chat.failed");
-      chat = { id, workspaceId, needsTitle: true };
-      links.set(skin, chat);
-      save(links);
-    }
-    const previousTitle = rows[chat.id]?.title || rows[chat.id]?.displayTitle;
-    if (!chat.needsTitle && previousTitle && displayName(skin, previousTitle) !== previousTitle) {
-      try {
-        await bounded(sessions.using(
-          chat.id,
-          { source: "workspaceOperation" },
-          (ref) => ref.binding.session.rename(chatTitle(skin))
-        ));
-      } catch {
-      }
-    }
-    if (chat.needsTitle) {
-      try {
-        const title = chatTitle(skin);
-        const result = await bounded(sessions.using(
-          chat.id,
-          { source: "workspaceOperation" },
-          (ref) => ref.binding.session.rename(title)
-        ));
-        if (!result?.ok) throw Error();
-      } catch (error) {
-        throw error.message === "chat.timeout" ? error : Error("chat.title");
-      }
-      if (!bound()) return false;
-      const current = readLinks();
-      if (current.get(skin)?.id !== chat.id) return false;
-      current.set(skin, { id: chat.id, workspaceId });
-      save(current);
-    }
-    if (!active()) return false;
-    const sync = !chat.keepHost && await syncLinked(skin, chat, readRole(skin, services.t), true);
-    if (!active()) return false;
-    await bounded(workspace.openSession(chat.id));
-    if (sync?.modelUnavailable) throw Error("chat.modelUnavailable");
-    return true;
-  }
-  function PetChat({ skin, t, close: close2, resetVersion = 0 }) {
-    const snapshot = useSnapshot(["sessionId", "speechScope", "settings"]);
-    const [busy, setBusy] = React.useState(false);
-    const [error, setError] = React.useState("");
-    const [history, setHistory] = React.useState(null);
-    const [choice, setChoice] = React.useState("");
-    const links = readLinks();
-    const link2 = links.get(skin);
-    const other = snapshot.sessionId && [...links].some(([owner, chat]) => owner !== skin && chat.id === snapshot.sessionId);
-    const row = link2?.id && services.sessions?.list?.getSnapshot?.()?.byId?.[link2.id];
-    const here = !other && row && !row.archived && !row.deleted && !row.unavailable && link2.id === snapshot.sessionId && !link2.needsTitle;
-    async function enter(mode = "resume", target) {
-      if (pending.has(skin) || store.get().settings.skin !== skin) return;
-      const token = {};
-      pending.set(skin, token);
-      setBusy(true);
-      setError("");
-      try {
-        await serialized(async () => {
-          if (pending.get(skin) !== token || store.get().settings.skin !== skin) return;
-          if (mode === "detach") {
-            const current = readLinks();
-            current.set(skin, { id: "", workspaceId: "", detached: true });
-            save(current);
-            setHistory(null);
-            return;
-          }
-          if (mode === "list") {
-            const project = await petProject(services.projects, skin);
-            const list = services.sessions?.list?.getSnapshot?.();
-            const rows = list?.byId;
-            const options = project.history.filter((id) => project.sessionIds.includes(id) && rows?.[id] && !rows[id].archived && !rows[id].deleted);
-            if (!rows || list.phase && list.phase !== "ready" || options.some((id) => !rows[id])) throw Error("chat.loading");
-            const titles = options.map((id) => displayName(skin, rows[id].title || rows[id].displayTitle || id));
-            setChoice(options[0] || "");
-            setHistory(options.map((id, i) => ({
-              id,
-              title: titles.indexOf(titles[i]) === titles.lastIndexOf(titles[i]) ? titles[i] : titles[i] + " · " + id.slice(-8)
-            })));
-            return;
-          }
-          if (await openChat(skin, token, snapshot.speechScope, mode, target)) {
-            setHistory(null);
-            close2?.();
-          }
-        });
-      } catch (err) {
-        setError(["chat.timeout", "chat.modelUnavailable", "chat.host", "chat.directory", "chat.registry", "chat.denied", "chat.unavailable", "chat.loading", "chat.project", "chat.title", "chat.missing", "role.error"].includes(err?.message) ? err.message : "chat.failed");
-      } finally {
-        if (pending.get(skin) === token) pending.delete(skin);
-        setBusy(false);
-      }
-    }
-    const btn = (mode, label3, disabled = false) => h("button", {
-      type: "button",
-      disabled: busy || disabled,
-      "data-action": "chat-" + mode,
-      onClick: () => enter(mode, choice)
-    }, t("chat." + label3));
-    const manage = !close2 && h(
-      "details",
-      { className: "dp-review" },
-      h("summary", null, t("chat.manage")),
-      h("p", { className: "dp-note" }, t("chat.manageHint")),
-      h("div", { className: "dp-actions" }, btn("new", "new"), btn("list", "list"), link2?.id && btn("detach", "detach")),
-      history && (history.length ? h(
-        "div",
-        { className: "dp-actions" },
-        h(
-          "select",
-          { "aria-label": t("chat.list"), value: choice, onChange: (e) => setChoice(e.target.value) },
-          history.map(({ id, title: title2 }) => h("option", { key: id, value: id }, title2))
-        ),
-        btn("attach", "attach", !choice)
-      ) : h("span", { className: "dp-note" }, t("chat.empty")))
-    );
-    const gone = !!(row?.archived || row?.deleted);
-    const retry = link2?.id && (!row || row.unavailable);
-    const label2 = busy ? "chat.opening" : gone ? "chat.recreate" : retry ? "chat.tryAgain" : here ? "chat.here" : link2?.id ? "chat.resume" : link2?.detached ? "chat.create" : "chat.open";
-    const hint = gone || retry ? "chat.recoverHint" : other ? "chat.other" : volatileLinks ? "chat.temporary" : link2?.needsSync ? "chat.pending" : link2?.keepHost ? "chat.restored" : here ? "chat.activeHint" : link2?.id ? "chat.resumeHint" : "chat.hint";
-    const title = displayName(skin, row?.title || row?.displayTitle);
-    const description = hint === "chat.resumeHint" && title ? t("chat.readyHint", { name: title }) : t(hint);
-    const state = gone ? "chat.gone" : retry ? "chat.retry" : here ? "chat.viewing" : link2?.id ? "chat.ready" : "chat.none";
-    return h(
-      "div",
-      { className: "dp-chat-area" },
-      h(
-        "div",
-        { className: "dp-chat" },
-        h("button", { type: "button", "data-action": "pet-chat", disabled: busy, "aria-current": !!here, onClick: () => enter(), title: description }, t(label2)),
-        row?.unavailable && !row.archived && !row.deleted && h("button", { type: "button", disabled: busy, "data-action": "chat-replace", onClick: () => enter("new") }, t("chat.newInstead")),
-        (!close2 || error || other || volatileLinks || link2?.needsSync || retry || gone) && h(
-          "div",
-          { className: "dp-chat-copy", role: "status" },
-          !close2 && h("span", { "data-action": "chat-status" }, t(state), link2?.id && !retry && !gone && " · " + t(drafts2.has(skin) ? "role.dirty" : link2.needsSync || link2.needsTitle ? "chat.pending" : link2.keepHost ? "chat.restored" : "hub.roleOk")),
-          h("span", { className: "dp-note" }, error ? t(error) : description)
-        )
-      ),
-      !close2 && h(Persona, { key: "role-" + skin + "-" + resetVersion, skin, t, manage, link: link2 }),
-      !close2 && h(PetModels, { key: JSON.stringify([skin, link2?.id, resetVersion]), skin, t, sessionId: link2?.id, serialized })
-    );
-  }
-
-  // src/client/notifications.js
-  function clipSummary(raw, maxLen) {
-    if (typeof raw !== "string" || !raw.trim()) return "";
-    var lines = raw.replace(/\r\n/g, "\n").split("\n");
-    var kept = [];
-    var inFence = false;
-    for (var i = 0; i < lines.length; i++) {
-      var line = lines[i].trim();
-      if (line.indexOf("```") === 0 || line.indexOf("~~~") === 0) {
-        inFence = !inFence;
-        continue;
-      }
-      if (inFence || !line) continue;
-      if (/^\|[\s:|-]+\|$/.test(line)) continue;
-      line = line.replace(/^#{1,6}\s+/, "").replace(/^[-*+]\s+/, "").replace(/^\d+\.\s+/, "").replace(/!\[([^\]]*)\]\([^)]+\)/g, "$1").replace(/\[([^\]]+)\]\([^)]+\)/g, "$1").replace(/(\*\*|~~|\x60)(.+?)\1/g, "$2").replace(/(^|\s)(_{1,2}|\*)(\S.*?)(?:\2)(?=$|[\s.,!?。，！？])/g, "$1$3").replace(/\|/g, " ").replace(/\s+/g, " ").trim();
-      if (line) kept.push(line);
-    }
-    var text = kept.join(" ").trim();
-    if (!text) return "";
-    var limit = maxLen || 110;
-    return text.length > limit && [...text].length > limit ? [...text].slice(0, limit - 1).join("").trim() + "…" : text;
-  }
-  function sessionTitleOf(sessionId) {
-    if (!sessionId || !services.sessions || !services.sessions.list || typeof services.sessions.list.getSnapshot !== "function") {
-      return "";
-    }
-    try {
-      var snap = services.sessions.list.getSnapshot();
-      var row = snap && snap.byId ? snap.byId[sessionId] : null;
-      var title = row && typeof row.title === "string" ? row.title.trim() : "";
-      return title;
-    } catch (error) {
-      return "";
-    }
-  }
-  function isPageFocusedAndVisible() {
-    try {
-      var doc = window.document;
-      if (!doc) return false;
-      if (doc.hidden === true || doc.visibilityState === "hidden") return false;
-      if (typeof doc.hasFocus === "function") return doc.hasFocus();
-      return true;
-    } catch (error) {
-      return false;
-    }
-  }
-  function notificationAccess() {
-    const permission = window.Notification?.permission;
-    if (!window.Notification) return { label: "prefs.noNotify", hint: "notify.testUnsupported" };
-    if (permission === "denied") return { label: "prefs.notifyDenied", hint: "notify.testDenied" };
-    if (permission === "default") return { label: "prefs.notifyDefault", hint: "notify.permission" };
-    return { label: "prefs.notifyGranted" };
-  }
-  function requestNotificationPermission() {
-    try {
-      var N = window.Notification;
-      if (!N || typeof N.requestPermission !== "function") return;
-      if (N.permission === "default") {
-        return Promise.resolve(N.requestPermission()).catch(function() {
-        });
-      }
-    } catch (error) {
-    }
-  }
-  function focusAndOpenSession(sessionId) {
-    if (sessionId && services.workspace && typeof services.workspace.openSession === "function") {
-      try {
-        services.workspace.openSession(sessionId);
-      } catch (error) {
-      }
-    }
-    try {
-      if (typeof window.focus === "function") window.focus();
-    } catch (error) {
-    }
-    try {
-      if (typeof window.fetch === "function") {
-        window.fetch(routeBase() + "/reveal", { method: "POST" }).catch(function() {
-        });
-      }
-    } catch (error) {
-    }
-  }
-  var liveToasts = /* @__PURE__ */ new Set();
-  var slimeIcon = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(
-    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64"><ellipse cx="32" cy="32" rx="28" ry="30" fill="#5FC8A8"/><g fill="#12332B"><circle cx="22" cy="31" r="5"/><circle cx="42" cy="31" r="5"/></g><path d="M26 42Q32 48 38 42" stroke="#12332B" stroke-width="3" fill="none"/><ellipse cx="21" cy="14" rx="6" ry="4" fill="white" opacity=".65"/></svg>'
-  );
-  function showSystemNotification(title, body, sessionId, onResult) {
-    var report = typeof onResult === "function" ? onResult : function() {
-    };
-    try {
-      let done = function(code) {
-        if (timer !== null) window.clearTimeout(timer);
-        timer = null;
-        report(code);
-      };
-      var N = window.Notification;
-      if (!N) return report("unsupported");
-      if (N.permission === "denied") return report("denied");
-      if (N.permission === "default") {
-        if (!onResult || typeof N.requestPermission !== "function") return report("denied");
-        Promise.resolve(N.requestPermission()).then(function(perm) {
-          if (perm === "granted" && N.permission === "granted") showSystemNotification(title, body, sessionId, report);
-          else report("denied");
-        }).catch(function() {
-          report("denied");
-        });
-        return;
-      }
-      const id = boundPet(sessionId) || store.get().settings.skin;
-      const meta = skinMeta(id);
-      const name = companionName(id);
-      const icon = meta?.thumbUrl || meta?.poses?.["idle-calm"]?.body;
-      const heading2 = title === name ? title : name + " · " + title;
-      const options = { body };
-      if (icon && /^\/(?!\/)/.test(icon)) options.icon = icon;
-      else if (meta?.kind === "slime") options.icon = slimeIcon;
-      var toast = new N(heading2, options);
-      liveToasts.add(toast);
-      var timer = null;
-      toast.onshow = function() {
-        done("ok");
-      };
-      toast.onclick = function() {
-        liveToasts.delete(toast);
-        done("ok");
-        try {
-          toast.close();
-        } catch (error) {
-        }
-        focusAndOpenSession(sessionId);
-      };
-      toast.onclose = function() {
-        liveToasts.delete(toast);
-        if (timer !== null) done("timeout");
-      };
-      toast.onerror = function() {
-        liveToasts.delete(toast);
-        done("onerror");
-      };
-      if (typeof window.setTimeout === "function") {
-        timer = window.setTimeout(function() {
-          timer = null;
-          liveToasts.delete(toast);
-          report("timeout");
-        }, 6e3);
-      }
-    } catch (error) {
-      report("error:" + String(error && error.message || error));
-    }
-  }
-  function sendTestNotification(t, setStatus) {
-    store.put({ notifyError: null });
-    setStatus(t("notify.pending"));
-    showSystemNotification(
-      t("notify.testTitle"),
-      t("notify.testBody"),
-      null,
-      function(code) {
-        if (typeof setStatus !== "function") return;
-        if (code === "ok") setStatus(t("notify.testSent"));
-        else if (code === "denied") setStatus(t("notify.testDenied"));
-        else if (code === "timeout") setStatus(t("notify.timeout"));
-        else if (code === "unsupported") setStatus(t("notify.testUnsupported"));
-        else setStatus(t("notify.testError") + " (" + code + ")");
-      }
-    );
-  }
-  var notifyFromSession = null;
-  function observeCompletions(sessions) {
-    var list = sessions && sessions.list;
-    if (!list || typeof list.subscribe !== "function" || typeof list.getSnapshot !== "function") return;
-    var running = /* @__PURE__ */ new Set();
-    function sync() {
-      var snap = list.getSnapshot();
-      if (!snap || !snap.byId || snap.phase === "pending") return;
-      var next = /* @__PURE__ */ new Set();
-      var ids = snap.ids || Object.keys(snap.byId);
-      for (var i = 0; i < ids.length; i++) {
-        var id = ids[i];
-        var row = snap.byId[id];
-        if (!row || row.origin === "subagent" || row.delegationDepth > 0) continue;
-        if (row.running) next.add(id);
-        else if (row.running === false && running.has(id) && notifyFromSession) {
-          running.delete(id);
-          notifyFromSession(id);
-        }
-      }
-      running = next;
-    }
-    sync();
-    return list.subscribe(sync);
-  }
-  function completedTurn(id, source = sessionEvents(id)) {
-    var snap = source && typeof source.getSnapshot === "function" && source.getSnapshot();
-    var entries = snap && snap.entries;
-    var kind = null;
-    var turn;
-    var summary = "";
-    for (var i = entries ? entries.length - 1 : -1; i >= 0; i--) {
-      var ev = entries[i].event || entries[i];
-      if (ev.type === "turn/start" || ev.type === "user/message") break;
-      if (ev.type === "turn/end") {
-        if (kind) break;
-        turn = ev.data && ev.data.turn;
-        kind = ev.data && ev.data.reason && ev.data.reason.kind;
-        if (kind !== "completed" && kind !== "error" && kind !== "max-tokens") return null;
-      }
-      if (ev.type === "assistant/message") {
-        var content = ev.data && ev.data.message && ev.data.message.content;
-        summary = replyText(content);
-        if (summary) break;
-      }
-    }
-    return kind ? { sessionId: id, turn, kind, summary } : null;
-  }
-  function startNotifyPoller(t) {
-    if (typeof window.fetch !== "function" || typeof window.setInterval !== "function") {
-      return function() {
-      };
-    }
-    var stopped = false;
-    var cursor = null;
-    var delay = 1500;
-    var leader = false;
-    var channel, election, relinquish;
-    var fallback = false;
-    var handledLocally = /* @__PURE__ */ new Map();
-    function connection2(offline) {
-      fallback = offline;
-      const next = offline ? Math.min(3e4, delay * 2) : 1500;
-      if (delay !== next) {
-        delay = next;
-        if (timerId !== null) {
-          window.clearInterval(timerId);
-          timerId = window.setInterval(poll, delay);
-        }
-      }
-      store.put({ notifyOffline: offline });
-    }
-    notifyFromSession = function(id) {
-      if (stopped || !enabled || !leader || !fallback) return;
-      var event;
-      try {
-        event = completedTurn(id);
-      } catch (error) {
-        return;
-      }
-      if (!event) return;
-      handledLocally.set(id, { turn: event.turn, at: Date.now() });
-      if (handledLocally.size > 20) handledLocally.delete(handledLocally.keys().next().value);
-      handleEvent(event);
-    };
-    var generation = 0;
-    var inFlight = false;
-    var enabled = store.get().settings.notifyOnComplete;
-    var unsubscribe = store.subscribe(function() {
-      var next = store.get().settings.notifyOnComplete;
-      if (next === enabled) return;
-      enabled = next;
-      connection2(false);
-      cursor = null;
-      handledLocally.clear();
-      syncTimer();
-    });
-    function handleEvent(ev) {
-      if (!ev || typeof ev !== "object") return;
-      var settings = store.get().settings;
-      if (!settings || settings.notifyOnComplete === false) return;
-      var sameActiveSession = ev.sessionId && store.get().sessionId === ev.sessionId;
-      if (!settings.notifyWhenFocused && isPageFocusedAndVisible() && sameActiveSession) {
-        return;
-      }
-      var title = sessionTitleOf(ev.sessionId) || t("notify.defaultTitle");
-      var summary = clipSummary(ev.summary, 110);
-      var fallbackBody = ev.kind === "error" ? t("notify.errorBody") : ev.kind === "max-tokens" ? t("notify.truncatedBody") : t("notify.doneBody");
-      if (window.Notification && window.Notification.permission === "default") {
-        store.put({ notifyError: t("notify.permission") });
-        return;
-      }
-      showSystemNotification(title, summary || fallbackBody, ev.sessionId || null, function(code) {
-        if (stopped) return;
-        var key3 = code === "denied" ? "testDenied" : code === "unsupported" ? "testUnsupported" : code === "timeout" ? "timeout" : "testError";
-        store.put({ notifyError: code === "ok" ? null : t("notify." + key3) });
-      });
-    }
-    function poll() {
-      if (stopped || !leader || inFlight) return;
-      var settings = store.get().settings;
-      if (!settings || settings.notifyOnComplete === false) return;
-      inFlight = true;
-      var requestGeneration = generation;
-      var url = routeBase() + "/notify" + (cursor === null ? "" : "?since=" + encodeURIComponent(String(cursor)));
-      var options = { headers: { accept: "application/json" }, cache: "no-store" };
-      if (window.AbortSignal && window.AbortSignal.timeout) options.signal = window.AbortSignal.timeout(6e3);
-      window.fetch(url, options).then(function(resp) {
-        if (!resp.ok) return null;
-        return resp.json();
-      }).then(function(data) {
-        if (stopped || requestGeneration !== generation) return;
-        if (!data || data.ready === false || !Number.isFinite(data.seq) || !Array.isArray(data.events)) return connection2(true);
-        connection2(false);
-        var firstSync = cursor === null;
-        cursor = data.seq;
-        channel?.postMessage({ cursor });
-        if (firstSync) return;
-        for (var i = 0; i < data.events.length; i++) {
-          var ev = data.events[i];
-          var local = ev && handledLocally.get(ev.sessionId);
-          if (local && (local.turn != null && ev.turn != null ? local.turn === ev.turn : Math.abs((ev.at || Date.now()) - local.at) < 5e3)) {
-            handledLocally.delete(ev.sessionId);
-            continue;
-          }
-          handleEvent(ev);
-        }
-      }).catch(function() {
-        if (!stopped && requestGeneration === generation) connection2(true);
-      }).then(function() {
-        if (requestGeneration === generation) inFlight = false;
-      });
-    }
-    var timerId = null;
-    function start() {
-      leader = true;
-      timerId = window.setInterval(poll, delay);
-      poll();
-    }
-    function leave() {
-      leader = false;
-      generation++;
-      inFlight = false;
-      if (timerId !== null) window.clearInterval?.(timerId);
-      timerId = null;
-      election?.abort();
-      relinquish?.();
-      election = relinquish = null;
-      channel?.close();
-      channel = null;
-    }
-    function syncTimer() {
-      leave();
-      if (!enabled || stopped) return;
-      if (!window.navigator?.locks?.request || !window.BroadcastChannel) return start();
-      const name = "desk-pet:notify:" + routeBase();
-      const controller = election = new AbortController();
-      try {
-        channel = new window.BroadcastChannel(name);
-        channel.onmessage = ({ data }) => {
-          if (controller.signal.aborted) return;
-          if (!leader && Number.isSafeInteger(data?.cursor)) cursor = data.cursor;
-          if (leader && data?.hello && cursor !== null) channel.postMessage({ cursor });
-          if (leader && data?.focus && !isPageFocusedAndVisible() && !inFlight) syncTimer();
-        };
-        channel.postMessage({ hello: true, focus: isPageFocusedAndVisible() });
-        window.navigator.locks.request(name, { signal: controller.signal }, () => {
-          if (controller.signal.aborted) return;
-          return new Promise((resolve) => {
-            relinquish = resolve;
-            start();
-          });
-        }).catch(() => {
-          if (!controller.signal.aborted) {
-            leave();
-            start();
-          }
-        });
-      } catch {
-        leave();
-        start();
-      }
-    }
-    function requestFocus() {
-      if (!leader) channel?.postMessage({ focus: true });
-    }
-    function restore(event) {
-      if (event.persisted) syncTimer();
-    }
-    window.addEventListener?.("focus", requestFocus);
-    window.addEventListener?.("pagehide", leave);
-    window.addEventListener?.("pageshow", restore);
-    syncTimer();
-    return function() {
-      stopped = true;
-      notifyFromSession = null;
-      liveToasts.clear();
-      unsubscribe();
-      leave();
-      window.removeEventListener?.("focus", requestFocus);
-      window.removeEventListener?.("pagehide", leave);
-      window.removeEventListener?.("pageshow", restore);
-    };
-  }
-
-  // src/client/policy.js
-  function toolPose(name) {
-    const normalized = String(name || "").replace(/([a-z])([A-Z])/g, "$1_$2");
-    return /(^|[._:/-])(read|search|find|list|fetch|glob|grep|lookup|browse|view|open|ls|cat)([._:/-]|$)/i.test(normalized) ? "reading" : "executing";
-  }
-  function priorityPose(...candidates) {
-    let best = null;
-    for (const key3 of candidates) {
-      if (actions[key3] && (!best || actions[key3].priority > actions[best].priority)) best = key3;
-    }
-    return best;
-  }
-  function activityPose(level, mode, running) {
-    if (mode === "working" || mode === "idle" && running) {
-      return level === "critical" || level === "anxious" ? "working-stressed" : "working-calm";
-    }
-    return mode === "idle" ? "idle-" + level : mode;
-  }
-
   // src/client/personality.js
   var profiles = {
     playful: {
@@ -2847,11 +5525,11 @@ var deskPet = (() => {
   }
   function idleChoices(skin, profile, standard, animated, routines2) {
     const defaults = skin.id === "slime" ? ["stretch", "peek"] : profile.choices;
-    return (standard ? defaults : skin.motion?.pastimes || defaults).filter((key3) => {
-      if (key3 === "peek" || key3 === "stretch") return animated;
-      if (skin.poses?.[key3]?.body) return true;
+    return (standard ? defaults : skin.motion?.pastimes || defaults).filter((key5) => {
+      if (key5 === "peek" || key5 === "stretch") return animated;
+      if (skin.poses?.[key5]?.body) return true;
       if (standard) return false;
-      return skin.poses?.[skin.motion?.bindings?.[key3]]?.body || skin.motion?.pastimes?.includes(key3) && skin.poses?.["idle-calm"]?.body || animated && routines2 && skin.motion?.reactions?.[key3]?.some((row) => row.loop.some((k) => skin.poses?.[k]?.body));
+      return skin.poses?.[skin.motion?.bindings?.[key5]]?.body || skin.motion?.pastimes?.includes(key5) && skin.poses?.["idle-calm"]?.body || animated && routines2 && skin.motion?.reactions?.[key5]?.some((row) => row.loop.some((k) => skin.poses?.[k]?.body));
     });
   }
   function usePastime(skin, enabled, session, ref, accent2, animated) {
@@ -2879,10 +5557,10 @@ var deskPet = (() => {
           const preferred = hour < 6 || hour >= 22 ? "reading" : hour < 11 ? "stretch" : hour < 14 ? "idle-full" : "peek";
           const recent2 = previous.current.get(skin.id) || [];
           const timed = dayCycle && choices.includes(preferred) && !recent2.includes(preferred);
-          const key3 = rotateChoice(timed ? [preferred] : choices, recent2);
+          const key5 = rotateChoice(timed ? [preferred] : choices, recent2);
           previous.current.set(skin.id, recent2);
-          setActivity({ key: key3, skin, session });
-          if (key3 === "stretch" || key3 === "peek") animation = accent2(ref, key3);
+          setActivity({ key: key5, skin, session });
+          if (key5 === "stretch" || key5 === "peek") animation = accent2(ref, key5);
           end = window.setTimeout(reset, profile.duration);
         }, profile.interval * (1 + Math.random() * 0.6));
       }
@@ -2920,16 +5598,16 @@ var deskPet = (() => {
   function phrase(skin, event, lang = services.language(), bundle) {
     const { settings, speechScope: speechScope2 } = store.get();
     const { recent: recent2 } = conversation(speechScope2);
-    const key3 = settings.skin + ":" + lang + ":" + event;
+    const key5 = settings.skin + ":" + lang + ":" + event;
     const hour = (/* @__PURE__ */ new Date()).getHours();
     const slot = hour < 6 || hour >= 22 ? 0 : hour < 11 ? 1 : hour < 14 ? 2 : hour < 18 ? 3 : 4;
     const timed = settings.dayCycle && event === "hello" ? (lang === "zh" ? ["夜深了，早点休息。", "早安！", "午安，记得吃饭。", "下午好！", "晚上好！"] : ["Rest well tonight.", "Good morning!", "Time for lunch!", "Good afternoon!", "Good evening!"])[slot] : "";
-    const history = recent2.get(key3) || [];
+    const history = recent2.get(key5) || [];
     const last = history[0];
-    const custom = customLines(settings.lines[key3]);
+    const custom = customLines(settings.lines[key5]);
     const lines = custom.length ? custom : bundle?.[lang] ? [bundle[lang]] : timed && timed !== last ? [timed] : [].concat(skin?.speech?.[lang]?.[event] || preset2(skin, event, lang)).filter(Boolean);
     const line = rotateChoice(lines, history);
-    recent2.set(key3, history);
+    recent2.set(key5, history);
     return line;
   }
   function Bubble({ text, style }) {
@@ -3304,13 +5982,13 @@ var deskPet = (() => {
         var pose = Object.hasOwn(outcomes, reason) ? outcomes[reason] : null;
         const reaction = pose && cueFor(pose, sessionId);
         if (pose === "celebrating" && store.get().settings.chatter) {
-          const owner = boundPet(sessionId) || membership?.owner;
-          if (owner || membership?.pending) {
+          const owner2 = boundPet(sessionId) || membership?.owner;
+          if (owner2 || membership?.pending) {
             const turn = completedTurn(sessionId, source);
             const skin = store.get().settings.skin;
             const excerpt = turn?.kind === "completed" && (ev.data?.turn == null || turn.turn === ev.data.turn) ? clipSummary(turn.summary, 42) : "";
-            reaction.reply = owner === skin ? excerpt : "";
-            if (!owner) membership.pending.then((id) => {
+            reaction.reply = owner2 === skin ? excerpt : "";
+            if (!owner2) membership.pending.then((id) => {
               if (store.get().reaction !== reaction || store.get().settings.skin !== skin || store.get().sessionId !== sessionId) return;
               store.put({ reaction: { ...reaction, reply: id ? id === skin ? excerpt : "" : void 0 } });
             });
@@ -3373,10 +6051,10 @@ var deskPet = (() => {
       function checkOwner() {
         if (store.get().settings.chatter && !boundPet(sessionId) && !membership.checked) {
           membership.checked = true;
-          membership.pending = sessionOwner(sessionId).then((owner) => {
-            membership.owner = owner;
+          membership.pending = sessionOwner(sessionId).then((owner2) => {
+            membership.owner = owner2;
             membership.pending = null;
-            return owner;
+            return owner2;
           });
         }
       }
@@ -3526,6 +6204,418 @@ var deskPet = (() => {
     publishNone();
   }
 
+  // src/client/stage.js
+  var drafts3 = /* @__PURE__ */ new Map();
+  function valid({ id, skin }) {
+    const state = store.get();
+    return !!id && state.sessionId === id && state.settings.skin === skin && !state.desktopId && companionSession(skin) === id;
+  }
+  function StageButton({ id }) {
+    const { settings } = useSnapshot(["settings", "sessionId", "desktopId", "chatRevision"]);
+    const stage = { id, skin: settings.skin };
+    if (!valid(stage) || typeof window.HTMLDialogElement?.prototype?.showModal !== "function") return null;
+    return h(ModeButton, {
+      action: "enter-stage",
+      settings,
+      skin: stage.skin,
+      t: services.t,
+      name: companionName(stage.skin),
+      onClick: () => {
+        if (valid(stage)) store.put({ stage });
+      }
+    });
+  }
+  function transcript(entries) {
+    const rows = [];
+    for (let i = (entries?.length || 0) - 1; i >= 0 && rows.length < 40; i--) {
+      const event = entries[i]?.event || entries[i];
+      if (!["user/message", "assistant/message"].includes(event?.type)) continue;
+      const text = replyText(event.data?.message?.content || event.data?.content);
+      if (text) rows.push({ mine: event.type === "user/message", text });
+    }
+    return rows.reverse();
+  }
+  var css2 = `
+.dpet-stage{box-sizing:border-box;position:fixed;inset:0;margin:auto;width:96vw;height:94vh;max-width:none;max-height:none;border:1px solid #8394bb44;border-radius:20px;padding:0;background:var(--dsw-alias-bg-layer-1,Canvas);color:var(--dsw-alias-label-primary,CanvasText);font:14px/1.55 system-ui;overflow:hidden;pointer-events:auto}
+.dpet-stage[open]{display:grid;grid-template-rows:auto minmax(0,1fr)}
+.dpet-stage::backdrop{background:#10183180}
+.dpet-stage *{box-sizing:border-box;min-width:0}
+.dpet-stage header,.dpet-stage footer,.dpet-stage nav{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:12px 16px}
+.dpet-stage header{border-bottom:1px solid #8394bb44}
+.dpet-stage strong{margin-right:auto;overflow-wrap:anywhere}
+.dpet-stage button,.dpet-stage textarea{font:inherit;color:inherit;background:transparent;border:1px solid #8394bb66;padding:6px 12px;border-radius:10px}
+.dpet-stage button{cursor:pointer}
+.dpet-stage button:disabled{opacity:.45;cursor:default}
+.dpet-stage button:hover,.dpet-stage button[aria-pressed=true]{background:#798eff25}
+.dpet-stage .dp-send:enabled{background:#405bce;color:white}
+.dpet-stage main{display:grid;grid-template-columns:48% minmax(0,1fr);min-height:0}
+.dpet-stage figure{margin:0;position:relative;min-height:0;display:grid;place-items:center;background:radial-gradient(ellipse,#86c8ff36,transparent),linear-gradient(145deg,#7589ff22,#ba94fc18)}
+.dpet-stage article{display:grid;grid-template-rows:minmax(0,1fr) auto;min-height:0}
+.dpet-stage section{overflow:auto;padding:16px;overscroll-behavior:contain}
+.dpet-stage p{white-space:pre-wrap;overflow-wrap:anywhere;background:#8997b51a;padding:10px 14px;border-radius:14px;width:fit-content;max-width:94%;margin:0 0 14px}
+.dpet-stage p[data-mine=true]{margin-left:auto;background:#688bff27}
+.dpet-stage footer{border-top:1px solid #8394bb44}
+.dpet-stage textarea{width:100%;resize:none}
+.dpet-stage .dp-stop{color:inherit;background:#df434320;border-color:#df434395}
+.dpet-stage footer details{width:100%;font-size:13px}
+.dpet-stage summary{cursor:pointer}
+.dpet-stage footer label{display:flex;align-items:center;gap:10px;justify-content:space-between;margin:8px 0}
+.dpet-stage select,.dpet-stage input{max-width:65%;font:inherit}
+.dpet-stage small{width:100%;opacity:.8}
+.dpet-stage footer{max-height:42vh;overflow:auto}
+.dpet-stage figure{overflow:hidden}
+.dpet-stage figure span{position:absolute;bottom:4%;left:50%;transform:translateX(-50%);background:var(--dsw-alias-bg-layer-1,Canvas);border-radius:20px;padding:4px 12px}
+.dpet-stage[data-large=true]{width:100vw;height:100vh;border:0;border-radius:0}
+.dpet-stage[data-large=true] main{grid-template-columns: minmax(0,1fr) min(34vw,440px)}
+@media(max-width:700px){.dpet-stage main,.dpet-stage[data-large=true] main{grid-template-columns:1fr;grid-template-rows:32% minmax(0,1fr)}.dpet-stage[data-large=true] main{grid-template-rows:45% minmax(0,1fr)}.dpet-stage footer,.dpet-stage header{padding:7px;gap:5px}.dpet-stage button{padding:5px 8px}}
+`;
+  function Stage({ stage }) {
+    const { skin, id } = stage, t = services.t;
+    const { settings, running, activity, chatRevision } = useSnapshot(["settings", "running", "activity", "chatRevision"]);
+    const modal = React.useRef(), figure = React.useRef(), log = React.useRef(), gaze = React.useRef(null);
+    const sending = React.useRef(false);
+    const held = React.useRef(null);
+    const [size, resize] = React.useState(192), [large, enlarge] = React.useState(false);
+    const draftKey = JSON.stringify([skin, id]);
+    const [rows, setRows] = React.useState([]), [draft, setDraft] = React.useState(() => drafts3.get(draftKey) || ""), [error, warn] = React.useState("");
+    function edit(text) {
+      if (text) drafts3.set(draftKey, text);
+      else drafts3.delete(draftKey);
+      setDraft(text);
+    }
+    const [busy, lock] = React.useState(false);
+    const close2 = () => {
+      if (store.get().stage === stage) store.put({ stage: null });
+    };
+    const meta = skinMeta(skin), art = appearance(meta, settings);
+    const label2 = companionName(skin);
+    const name = skin === "deepseek" && label2 === "Deepseek" ? "DeepSeek" : label2;
+    const voice = useStageVoice({
+      t,
+      profile: settings.voices?.[skin],
+      lang: services.language(),
+      warn,
+      edit,
+      send,
+      source: () => sessionEvents(id),
+      draft: () => drafts3.get(draftKey) || "",
+      running: () => store.get().running || sending.current,
+      valid: () => store.get().stage === stage && valid(stage)
+    });
+    const listen = voice.phase === "listening", talk = voice.phase === "speaking";
+    const last = rows.slice().reverse().find((row) => !row.mine)?.text;
+    React.useEffect(() => {
+      if (!valid(stage)) return close2();
+      const element = modal.current;
+      element.showModal();
+      const observer = new ResizeObserver(([entry]) => {
+        const { width, height } = entry.contentRect;
+        resize(Math.max(32, Math.floor(Math.min(width, height) * 0.93)));
+      });
+      observer.observe(figure.current);
+      return () => {
+        observer.disconnect();
+        element.close();
+      };
+    }, []);
+    React.useEffect(() => {
+      if (!valid(stage)) return close2();
+      const source = sessionEvents(id);
+      if (!source?.getSnapshot) {
+        warn("stage.unavailable");
+        return;
+      }
+      let raf;
+      function read2() {
+        raf = 0;
+        const node = log.current;
+        const follow = node && node.scrollHeight - node.clientHeight - node.scrollTop < 48;
+        setRows(transcript(source.getSnapshot()?.entries));
+        if (follow) requestAnimationFrame(() => {
+          if (log.current) log.current.scrollTop = log.current.scrollHeight;
+        });
+      }
+      read2();
+      const off = source.subscribe?.(() => {
+        if (!raf) raf = requestAnimationFrame(read2);
+      });
+      return () => {
+        if (raf) cancelAnimationFrame(raf);
+        off?.();
+      };
+    }, [chatRevision, id]);
+    async function send(raw = draft, allowed = () => !voice.phase) {
+      const text = raw.trim();
+      if (!text || store.get().running || !sessionEvents(id)?.getSnapshot || sending.current || !allowed() || !valid(stage)) return false;
+      sending.current = true;
+      lock(true);
+      warn("");
+      let expired = false;
+      try {
+        const api = services.sessions;
+        const result = await bounded(api.using(id, { source: "workspaceOperation" }, (ref) => {
+          if (expired || !allowed() || store.get().stage !== stage || !valid(stage) || api !== services.sessions) throw Error();
+          return ref.binding.session.prompt([{ type: "text", text }], "queue");
+        }));
+        if (!result?.ok) throw Error();
+        if (drafts3.get(draftKey) === raw) edit("");
+        return true;
+      } catch {
+        warn("stage.sendFailed");
+        return false;
+      } finally {
+        expired = true;
+        sending.current = false;
+        lock(false);
+      }
+    }
+    const pose = listen ? "waiting" : talk ? "idle-calm" : running || voice.phase === "waiting" ? activity === "reading" ? "reading" : "thinking" : "idle-calm";
+    const button2 = (key5, onClick, props = {}) => h("button", { type: "button", onClick, ...props }, t("stage." + key5));
+    function press(e) {
+      if (held.current !== null || voice.phase || e.repeat) return;
+      if (e.type === "pointerdown") {
+        if (e.button !== 0 || !e.isPrimary) return;
+        e.currentTarget.setPointerCapture(e.pointerId);
+      } else if (![" ", "Enter"].includes(e.key)) return;
+      e.preventDefault();
+      held.current = e.pointerId ?? e.key;
+      voice.begin("hold");
+    }
+    function release(e) {
+      if (held.current !== (e.pointerId ?? e.key)) return;
+      held.current = null;
+      if (e.type === "pointercancel" || e.type === "lostpointercapture") voice.stop();
+      else voice.finishInput();
+    }
+    React.useEffect(() => {
+      if (!voice.holding) held.current = null;
+    }, [voice.holding]);
+    const animated = behavior(settings, "animations");
+    return h(
+      "dialog",
+      {
+        className: "dpet-stage",
+        ref: modal,
+        "data-large": large,
+        "aria-label": t("stage.open"),
+        onCancel: (e) => {
+          e.preventDefault();
+          close2();
+        },
+        onKeyDown: (e) => e.stopPropagation(),
+        onPointerMove: (e) => {
+          const b = figure.current.getBoundingClientRect();
+          const clamp = (v) => Math.min(1, Math.max(-1, v));
+          gaze.current = { x: clamp((e.clientX - b.left - b.width / 2) * 2 / size), y: clamp((e.clientY - b.top - b.height / 2) * 2 / size) };
+        },
+        onPointerLeave: () => {
+          gaze.current = null;
+        }
+      },
+      h("style", null, css2),
+      h("header", null, h("strong", null, name), button2(large ? "split" : "large", () => enlarge(!large)), h(ModeButton, { action: "stage-close", back: true, skin, settings, t, name, onClick: close2 })),
+      h(
+        "main",
+        null,
+        h(
+          "figure",
+          { ref: figure },
+          h(
+            "div",
+            {
+              className: "dsh-desk-pet",
+              "data-pet": "calm",
+              "data-pet-pose": pose,
+              "data-pet-skin-kind": skinKindOf(skin),
+              "data-pet-animated": String(animated),
+              "data-pet-motion": settings.motionStyle,
+              style: { position: "relative", width: size, height: size, ...motionStyle(meta) }
+            },
+            art?.rig ? h(RigArt, {
+              key: art.id,
+              meta: art,
+              size,
+              pose,
+              animated,
+              recordedOnly: settings.recordedOnly,
+              quality: settings.rigQuality,
+              stage: true,
+              voice: voice.pulse,
+              attentive: behavior(settings, "pointerReaction"),
+              gaze,
+              autonomous: behavior(settings, "autonomous"),
+              decorations: settings.decorations
+            }) : h(skinKindOf(skin) === "layers" ? WhaleArt : PetArt, { skin, pose, size, level: "calm" })
+          ),
+          h("span", { role: "status" }, t(voice.phase ? "stage." + voice.phase : "pose." + pose))
+        ),
+        h(
+          "article",
+          null,
+          h("section", { ref: log, role: "log" }, rows.length ? rows.map((row, i) => h("p", { key: i, "data-mine": row.mine }, row.text)) : t("stage.start")),
+          h(
+            "footer",
+            null,
+            h("textarea", {
+              value: draft + voice.partial,
+              rows: 2,
+              disabled: busy || !!voice.phase,
+              placeholder: t("stage.input"),
+              "aria-label": t("stage.input"),
+              onChange: (e) => edit(e.target.value),
+              onKeyDown: (e) => {
+                if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+                  e.preventDefault();
+                  send();
+                }
+              }
+            }),
+            voice.mic && voice.hold && (!voice.phase || voice.holding) && h(
+              "button",
+              {
+                type: "button",
+                key: "hold",
+                "data-action": "voice-hold",
+                disabled: !voice.holding && (busy || running || !!draft),
+                style: { touchAction: "none", userSelect: "none" },
+                onPointerDown: press,
+                onPointerUp: release,
+                onPointerCancel: release,
+                onLostPointerCapture: release,
+                onKeyDown: press,
+                onKeyUp: release,
+                onBlur: () => {
+                  if (typeof held.current === "string") {
+                    held.current = null;
+                    voice.stop();
+                  }
+                },
+                onContextMenu: (e) => e.preventDefault()
+              },
+              t(voice.holding ? voice.phase === "listening" ? "mic.release" : "stage.processing" : "mic.press")
+            ),
+            voice.phase ? h(
+              React.Fragment,
+              null,
+              voice.local && (listen || voice.monitoring) && h("meter", { ref: voice.meter, min: 0, max: 100, "aria-label": t("mic.level"), style: { width: 70 } }),
+              listen && !voice.loop && !voice.holding && button2("finishInput", voice.finishInput, { "data-action": "voice-finish" }),
+              button2(voice.loop ? "hangup" : voice.holding || listen || voice.phase === "processing" ? "cancel" : "stop", voice.stop, { "data-action": "voice-stop", className: "dp-stop" }),
+              voice.loop && talk && button2(voice.streaming ? "skip" : "interrupt", voice.interrupt, { "data-action": "voice-interrupt" })
+            ) : h(
+              React.Fragment,
+              null,
+              voice.mic && button2("mic", () => voice.begin("mic"), { disabled: busy }),
+              voice.tts && button2("read", () => voice.begin("read", last), { disabled: !last || busy }),
+              voice.mic && voice.tts && button2("loop", () => voice.begin("loop"), { "data-action": "voice-loop", disabled: busy || running }),
+              button2("send", () => send(), { disabled: busy || running || !draft.trim() || !sessionEvents(id)?.getSnapshot, className: "dp-send" })
+            ),
+            !voice.phase && h(VoiceSetup, { key: skin, skin, t, disabled: busy }),
+            h("small", { role: "status" }, t(error || (voice.monitoring ? "mic.monitor" : voice.loop ? "stage.autoHint" : voice.holding ? "mic.holdHint" : "stage.hint")))
+          )
+        )
+      )
+    );
+  }
+
+  // src/client/moment-dock.js
+  var updates = /* @__PURE__ */ new Set();
+  var temporary = /* @__PURE__ */ new Map();
+  function access(id, value) {
+    return new Promise((resolve, reject) => {
+      const request = window.indexedDB.open("dsh-desk-pet.moments", 1);
+      request.onupgradeneeded = () => request.result.createObjectStore("cards");
+      request.onerror = () => reject(request.error);
+      request.onsuccess = () => {
+        const db = request.result;
+        try {
+          const tx = db.transaction("cards", value === void 0 ? "readonly" : "readwrite");
+          const cards = tx.objectStore("cards");
+          const op = value === void 0 ? cards.get(id) : value === null ? cards.delete(id) : cards.put(value, id);
+          tx.oncomplete = () => resolve(op.result);
+          tx.onabort = () => reject(tx.error);
+        } catch (error) {
+          reject(error);
+        } finally {
+          db.close();
+        }
+      };
+    });
+  }
+  async function publishMoment(id, card) {
+    let saved = true;
+    try {
+      await access(id, card);
+      temporary.delete(id);
+    } catch {
+      saved = false;
+      temporary.set(id, card);
+    }
+    for (const update of updates) update(id, card);
+    return saved;
+  }
+  function MomentDock({ sessionId }) {
+    return sessionId ? h(React.Fragment, null, h(StageButton, { id: sessionId }), h(Card, { key: sessionId, id: sessionId })) : null;
+  }
+  function Card({ id }) {
+    const [photo, setPhoto] = React.useState(null);
+    const [large, expand] = React.useState(false);
+    const [error, fail] = React.useState(false);
+    React.useEffect(() => {
+      let current = true;
+      function update(key5, value) {
+        if (id !== key5) return;
+        current = false;
+        fail(false);
+        expand(false);
+        setPhoto(value);
+      }
+      updates.add(update);
+      if (temporary.has(id)) update(id, temporary.get(id));
+      else access(id).then((value) => {
+        if (current) setPhoto(value);
+      }, () => {
+      });
+      return () => {
+        current = false;
+        updates.delete(update);
+      };
+    }, [id]);
+    const t = services.t;
+    if (photo?.ai !== true || typeof photo?.url !== "string" || !/^data:image\/png;base64,iVBORw0KGgo/.test(photo.url)) return null;
+    const style = { cursor: "pointer", background: "transparent", border: 0, color: "inherit", padding: 0 };
+    async function remove() {
+      try {
+        await access(id, null);
+        temporary.delete(id);
+      } catch {
+        if (!temporary.has(id)) {
+          fail(true);
+          return;
+        }
+        temporary.set(id, null);
+      }
+      for (const update of updates) update(id, null);
+    }
+    return h(
+      "div",
+      { "data-companion-photo": photo.skin, style: { display: "flex", alignItems: "center", gap: 12, padding: "8px 12px", flexWrap: "wrap" } },
+      h(
+        "button",
+        { type: "button", style, "aria-expanded": large, "aria-label": t(large ? "photo.small" : "photo.large"), onClick: () => expand(!large) },
+        h("img", { src: photo.url, alt: photo.line, style: { display: "block", borderRadius: 10, width: large ? "min(320px,60vw,40vh)" : "104px", height: "auto" } })
+      ),
+      h(
+        "div",
+        { style: { flex: "1 1 130px", fontSize: 13, overflowWrap: "anywhere" } },
+        h("strong", null, photo.name),
+        h("div", { style: { margin: "4px 0" } }, photo.line),
+        h("a", { href: photo.url, download: photo.skin + "-moment.png" }, t("photo.save")),
+        h("button", { type: "button", style: { ...style, marginLeft: 14 }, onClick: remove }, t("photo.remove")),
+        error && h("div", { role: "alert" }, t("photo.removeFailed"))
+      )
+    );
+  }
+
   // src/client/original-clock.js
   function sampleOriginal(box, pose, quality, quiet) {
     if (!box?.getAnimations || quality === "high") return;
@@ -3559,1225 +6649,6 @@ var deskPet = (() => {
     }
   }
 
-  // src/client/recorded.js
-  var sheets = /* @__PURE__ */ new Map();
-  function acquireSheet(url, size = 192, expected = 0, output = size) {
-    const cacheKey = output + "|" + url;
-    let entry = sheets.get(cacheKey);
-    if (!entry) {
-      const image = new Image();
-      entry = { image, refs: 0, bitmap: null };
-      sheets.set(cacheKey, entry);
-      image.src = url;
-      entry.ready = (async () => {
-        await image.decode();
-        if (!entry.refs) return;
-        if (image.naturalWidth !== 15 * size || image.naturalHeight % size || image.naturalHeight < size || image.naturalHeight > 12 * size || expected && image.naturalHeight !== expected * size / 15) throw Error("Invalid animation sheet");
-        entry.frames = image.naturalHeight / size * 15;
-        let bitmap = image;
-        if (window.createImageBitmap && expected !== 15) {
-          try {
-            bitmap = output < size ? await window.createImageBitmap(image, {
-              resizeWidth: output * 15,
-              resizeHeight: output * entry.frames / 15,
-              resizeQuality: "medium"
-            }) : await window.createImageBitmap(image);
-          } catch {
-          }
-        }
-        entry.image = null;
-        if (!entry.refs) {
-          bitmap.close?.();
-          return;
-        }
-        entry.bitmap = bitmap;
-      })();
-    }
-    entry.refs++;
-    let released = false;
-    return {
-      ready: entry.ready,
-      get bitmap() {
-        return entry.bitmap;
-      },
-      get frames() {
-        return entry.frames;
-      },
-      release() {
-        if (released) return;
-        released = true;
-        if (--entry.refs) return;
-        sheets.delete(cacheKey);
-        entry.image?.removeAttribute("src");
-        entry.bitmap?.close?.();
-        entry.bitmap = null;
-      }
-    };
-  }
-  function recordedPlayer(canvas, root, revision, failed, wake, variants2 = {}, size = 192) {
-    canvas.width = canvas.height = size;
-    const ctx = canvas.getContext("2d");
-    const previousFrame = document.createElement("canvas");
-    previousFrame.width = previousFrame.height = size;
-    const copy = previousFrame.getContext("2d");
-    let clip, lease, timeout, previous, elapsed = 0, lastIndex = -1, fade = 0, transition = 0.12, fading = false;
-    let spare, expiry, prefetch, lastQuality, lastMain;
-    const failures = /* @__PURE__ */ new Map();
-    let intro, requested, disposed = false;
-    function acquire(key3, kind = "") {
-      const name = recordedSheet(key3);
-      if (!name) throw Error("Unknown animation");
-      const file = kind ? name.replace(".webp", "." + kind + ".webp") : name;
-      const url = new URL("recorded/" + file, root);
-      url.searchParams.set("v", revision);
-      const source = kind === "hd" ? 256 : 192;
-      return acquireSheet(url.href, source, kind === "intro" ? 15 : 0, kind === "intro" ? source : Math.min(size, source));
-    }
-    function evict() {
-      clearTimeout(expiry);
-      clearTimeout(prefetch);
-      prefetch = null;
-      spare?.lease.release();
-      spare = null;
-    }
-    function keep(key3, entry) {
-      spare = { key: key3, lease: entry };
-      expiry = setTimeout(evict, 4e3);
-    }
-    function load(key3, kind) {
-      const active = lease = acquire(key3, kind);
-      function reject() {
-        if (disposed || lease !== active) return;
-        clearTimeout(timeout);
-        active.release();
-        lease = null;
-        if (kind === "hd") return load(key3, "");
-        failures.set(key3, Date.now() + 3e4);
-        intro?.release();
-        intro = null;
-        clip = null;
-        if (key3 === "Idle:0") failed({ type: "sheet" });
-        else wake();
-      }
-      timeout = setTimeout(reject, 5e3);
-      active.ready.then(() => {
-        if (lease !== active) return;
-        clearTimeout(timeout);
-        const started = !!intro?.bitmap && !first && previous === key3;
-        intro?.release();
-        intro = null;
-        if (!started || stalled) wake();
-      }, reject);
-    }
-    let stalled = false, first = false;
-    function select(key3, quality, main) {
-      intro?.release();
-      intro = null;
-      stalled = false;
-      first = true;
-      clearTimeout(prefetch);
-      prefetch = null;
-      const hit = spare?.key === key3 ? spare.lease : null;
-      if (hit) spare = null;
-      clearTimeout(timeout);
-      if (lease?.bitmap || hit || !main || quality === "eco") evict();
-      if (main && quality !== "eco" && lease?.bitmap) keep(clip, lease);
-      else lease?.release();
-      clip = key3;
-      lease = null;
-      if (hit) {
-        lease = hit;
-        if (!hit.bitmap) {
-          const retry = () => {
-            if (lease !== hit) return;
-            clearTimeout(timeout);
-            hit.release();
-            load(key3, "");
-          };
-          timeout = setTimeout(retry, 5e3);
-          hit.ready.then(() => {
-            if (lease !== hit) return;
-            clearTimeout(timeout);
-            wake();
-          }, retry);
-        }
-        return;
-      }
-      const kind = size === 256 && variants2.hd?.includes(key3) ? "hd" : "";
-      if (!variants2.intro?.includes(key3)) return load(key3, kind);
-      const row = intro = acquire(key3, "intro");
-      const begin = () => {
-        if (intro !== row || lease || disposed) return;
-        clearTimeout(timeout);
-        if (row.bitmap) wake();
-        else {
-          row.release();
-          intro = null;
-        }
-        load(key3, kind);
-      };
-      timeout = setTimeout(begin, 250);
-      row.ready.then(begin, begin);
-    }
-    function predict(key3, quality, main) {
-      const next = key3 === "Read:0" ? "Type:0" : key3 === "Type:0" ? "Read:0" : null;
-      if (size === 192 && !prefetch && !(failures.get(next) > Date.now()) && main && quality === "high" && next && spare?.key !== next) {
-        prefetch = setTimeout(() => {
-          evict();
-          const predicted = acquire(next);
-          keep(next, predicted);
-          predicted.ready.catch(() => {
-            if (spare?.lease === predicted) evict();
-          });
-        }, 650);
-      }
-    }
-    return {
-      get degraded() {
-        return requested !== clip;
-      },
-      get currentClip() {
-        return clip;
-      },
-      pause: evict,
-      frame(key3, dt, { quality, main, restart }) {
-        requested = key3;
-        if (failures.get(key3) > Date.now()) key3 = "Idle:0";
-        const policyChanged = quality !== lastQuality || main !== lastMain;
-        if (policyChanged) {
-          clearTimeout(prefetch);
-          prefetch = null;
-          if (!main || quality === "eco") evict();
-        }
-        if (clip !== key3) select(key3, quality, main);
-        const sheet = lease?.bitmap || intro?.bitmap;
-        if (!sheet) return null;
-        const changed = first || previous !== key3 || restart;
-        first = false;
-        if (policyChanged || changed) predict(key3, quality, main);
-        lastQuality = quality;
-        lastMain = main;
-        if (previous && changed) {
-          copy.clearRect(0, 0, size, size);
-          copy.drawImage(canvas, 0, 0);
-          const urgent = ["Grab:0", "Wait:0", "Oops:0", "Land:0", "Fall:0", "Rise:0"].includes(key3);
-          transition = Math.min(urgent ? 0.05 : 0.12, (lease?.frames || 180) / 300);
-          fade = Math.max(0, transition - Math.min(dt || 1 / 60, 1 / 30));
-        } else fade = Math.max(0, fade - dt);
-        elapsed = changed ? 0 : elapsed + dt * 30;
-        if (!lease?.bitmap && elapsed >= 15) {
-          elapsed = 15;
-          stalled = true;
-          return null;
-        }
-        if (lease?.bitmap) elapsed %= lease.frames;
-        const index = Math.floor(elapsed);
-        if (!changed && index === lastIndex && !fade && !fading) return;
-        previous = key3;
-        lastIndex = index;
-        fading = fade > 0;
-        ctx.clearRect(0, 0, size, size);
-        ctx.globalAlpha = 1 - fade / transition;
-        const tile = (sheet.width || 2880) / 15;
-        ctx.drawImage(sheet, index % 15 * tile, Math.floor(index / 15) * tile, tile, tile, 0, 0, size, size);
-        if (fade) {
-          ctx.globalCompositeOperation = "lighter";
-          ctx.globalAlpha = fade / transition;
-          ctx.drawImage(previousFrame, 0, 0);
-          ctx.globalCompositeOperation = "source-over";
-        }
-        ctx.globalAlpha = 1;
-        return fade > 0;
-      },
-      dispose() {
-        disposed = true;
-        intro?.release();
-        intro = null;
-        evict();
-        clearTimeout(timeout);
-        lease?.release();
-        lease = null;
-      }
-    };
-  }
-
-  // src/client/rig-motion.js
-  var basePose = {
-    "idle-calm": "idle-calm",
-    "idle-full": "idle-calm",
-    "idle-anxious": "thinking",
-    "idle-critical": "idle-calm",
-    thinking: "thinking",
-    "working-calm": "working-calm",
-    "working-stressed": "working-stressed",
-    executing: "working-calm",
-    waiting: "thinking",
-    sleeping: "sleeping",
-    reading: "reading",
-    compacting: "reading",
-    grabbed: "idle-calm",
-    rising: "idle-calm",
-    falling: "idle-calm",
-    landing: "idle-calm",
-    petted: "idle-calm",
-    celebrating: "idle-calm",
-    error: "idle-calm"
-  };
-  function clipFor(clips, pose) {
-    return clips[pose] || clips[basePose[pose]] || clips["idle-calm"];
-  }
-  var rates = { eco: [10, 24, 5], balanced: [15, 30, 10], high: [30, 60, 15] };
-  function frameRate(quality, pose, recorded, blending, steadyMs = 0, quiet = false) {
-    const index = blending ? 1 : pose === "sleeping" ? 2 : pose.startsWith("idle-") ? 0 : 1;
-    if (quiet && quality !== "high" && !blending && steadyMs >= 12e3) {
-      if (pose === "idle-calm") return 6;
-      if (["working-calm", "reading", "thinking"].includes(pose)) return 10;
-    }
-    if (quality === "balanced" && !blending && steadyMs >= 12e3) {
-      if (pose === "idle-calm") return 10;
-      if (!recorded && ["working-calm", "reading", "thinking"].includes(pose)) return 20;
-    }
-    return Math.min(recorded ? 30 : 60, (rates[quality] || rates.balanced)[index]);
-  }
-  function recordedSize(size, dpr, quality, hd) {
-    if (hd) return 256;
-    if (quality === "high") return 192;
-    return Math.min(192, Math.max(128, Math.ceil(size * dpr / 32) * 32));
-  }
-  function resolution(size, quality, dpr) {
-    const scale = quality === "high" ? 4 : quality === "eco" ? 1 : 2;
-    return Math.max(128, Math.min(512, Math.ceil(size * Math.max(scale, Math.min(2, dpr)) / 32) * 32));
-  }
-  function reactionFrames(pose, zone, repeat) {
-    const pat = {
-      tuft: "scaleY(.9) rotate(3deg)",
-      tail: "rotate(-8deg)",
-      hands: "translateY(-5%)",
-      cheek: "rotate(7deg) scaleX(.96)",
-      head: "scaleY(.92)"
-    };
-    const moves = {
-      "idle-full": ["scale(1.035, .97)", "scale(.99,1.02)"],
-      "idle-anxious": ["rotate(-3deg)", "rotate(2deg)"],
-      "idle-critical": ["translateX(-1.4%)", "translateX(1.4%)"],
-      waiting: ["rotate(5deg)", "rotate(3deg)"],
-      executing: ["translateY(-2%)", "translateY(0)"],
-      compacting: ["scaleX(.91)", "scaleX(1.02)"],
-      celebrating: ["translateY(-9%) rotate(5deg)", "translateY(-2%) rotate(-4deg)"],
-      error: ["rotate(-5deg) scaleY(.94)", "rotate(3deg) scaleY(.96)"],
-      petted: [pat[zone] || pat.head, repeat ? "rotate(-6deg)" : "scaleY(1.025)"],
-      grabbed: ["scale(.96,1.06)", "rotate(-4deg)"],
-      rising: ["scale(.95,1.06)"],
-      falling: ["scale(.94,1.08)"],
-      landing: ["scale(1.09,.86)", "scale(.98,1.03)"]
-    };
-    return moves[pose]?.map((transform) => ({ transform }));
-  }
-
-  // src/client/artwork.js
-  function heatLines(x) {
-    return h("path", {
-      className: "dsh-desk-pet__heat-lines",
-      transform: "translate(" + x + " 3)",
-      d: "M4 16C-1 10 9 9 4 4M10 13C6 8 14 7 9 1",
-      stroke: "#ed8466",
-      fill: "none",
-      strokeWidth: 1.7,
-      strokeLinecap: "round",
-      shapeRendering: "geometricPrecision"
-    });
-  }
-  function WorkingFx(props) {
-    var level = props.level || "calm";
-    var pose = props.pose || "";
-    if (props.effect === "none") return null;
-    if (props.effect) {
-      pose = { heart: "petted", surprise: "grabbed" }[props.effect] || "";
-      level = { stars: "full", steam: "critical", sweat: "anxious" }[props.effect] || "calm";
-    }
-    if (pose === "celebrating") level = "calm";
-    if (pose === "error") level = "anxious";
-    var shapes = [];
-    if (pose === "sleeping" || pose === "reading" || pose === "compacting") return null;
-    if (pose === "landing") return null;
-    if (pose === "rising" || pose === "falling") {
-      shapes.push(h("path", {
-        key: "air",
-        fill: "#89b8ef",
-        stroke: "#fff",
-        strokeWidth: 0.6,
-        transform: pose === "rising" ? "translate(0 100) scale(1 -1)" : void 0,
-        d: "M10 12 Q14 38 10 39 Q7 38 10 12 M16 22 Q19 38 16 38 Z M89 5 Q93 30 89 31 Q86 30 89 5 M95 21 Q97 34 94 35 Z"
-      }));
-    } else if (pose === "petted") {
-      shapes.push(h("path", {
-        key: "heart",
-        className: "dsh-desk-pet__fx-spark",
-        d: "M81 23 C67 14 77 8 81 14 C85 8 95 14 81 23",
-        fill: "#ff8199",
-        stroke: "#fff",
-        strokeWidth: 1
-      }));
-    } else if (pose === "grabbed") {
-      shapes.push(
-        h(
-          "g",
-          { key: "grab-1", className: "dsh-desk-pet__fx-spark" },
-          h("rect", { x: 10, y: 16, width: 3, height: 8, fill: "#FFE47A" }),
-          h("rect", { x: 7.5, y: 18.5, width: 8, height: 3, fill: "#FFE47A" })
-        ),
-        h(
-          "g",
-          { key: "grab-2", className: "dsh-desk-pet__fx-spark", style: { animationDelay: "300ms" } },
-          h("rect", { x: 86, y: 14, width: 2.5, height: 7, fill: "#8FE3FF" }),
-          h("rect", { x: 84, y: 16, width: 7, height: 2.5, fill: "#8FE3FF" })
-        ),
-        h(
-          "g",
-          { key: "grab-3", className: "dsh-desk-pet__fx-spark", style: { animationDelay: "600ms" } },
-          h("rect", { x: 8, y: 34, width: 3.5, height: 3.5, fill: "#FFE47A" }),
-          h("rect", { x: 88, y: 32, width: 3.5, height: 3.5, fill: "#8FE3FF" })
-        )
-      );
-    } else if (pose === "working-stressed") {
-      shapes.push(
-        h("path", {
-          key: "rush",
-          d: "M12 10L4 23H11L8 33L22 17H15L20 10Z",
-          fill: "#ffd45d",
-          stroke: "#aa4526",
-          strokeWidth: 1.6,
-          strokeLinejoin: "round",
-          shapeRendering: "geometricPrecision"
-        }),
-        h(
-          "g",
-          { key: "rush-drop", className: "dsh-desk-pet__fx-sweat" },
-          h("path", {
-            d: "M89 18C87 22 79 30 86 34C96 38 98 30 89 18Z",
-            fill: "#6cdaff",
-            stroke: "#24547a",
-            strokeWidth: 1.4,
-            shapeRendering: "geometricPrecision"
-          }),
-          h("circle", { cx: 87, cy: 30, r: 1.4, fill: "white" })
-        )
-      );
-    } else if (level === "calm" || level === "full") {
-      shapes.push(
-        h(
-          "g",
-          { key: "spark-1", className: "dsh-desk-pet__fx-spark" },
-          h("rect", { x: 11, y: 14, width: 3, height: 9, fill: "#FFD452" }),
-          h("rect", { x: 8, y: 17, width: 9, height: 3, fill: "#FFD452" }),
-          h("rect", { x: 11, y: 17, width: 3, height: 3, fill: "#FFF9D6" })
-        ),
-        h(
-          "g",
-          { key: "spark-r", className: "dsh-desk-pet__fx-spark", style: { animationDelay: "520ms" } },
-          h("rect", { x: 84, y: 18, width: 3, height: 9, fill: "#FFD452" }),
-          h("rect", { x: 81, y: 21, width: 9, height: 3, fill: "#FFD452" }),
-          h("rect", { x: 84, y: 21, width: 3, height: 3, fill: "#FFF9D6" })
-        )
-      );
-      if (level === "full") {
-        shapes.push(
-          h(
-            "g",
-            { key: "spark-2", className: "dsh-desk-pet__fx-spark", style: { animationDelay: "260ms" } },
-            h("rect", { x: 82, y: 6, width: 2.5, height: 7.5, fill: "#6ED0FF" }),
-            h("rect", { x: 79.5, y: 8.5, width: 7.5, height: 2.5, fill: "#6ED0FF" }),
-            h("rect", { x: 82, y: 8.5, width: 2.5, height: 2.5, fill: "#FFFFFF" })
-          ),
-          h(
-            "g",
-            { key: "spark-3", className: "dsh-desk-pet__fx-spark", style: { animationDelay: "720ms" } },
-            h("rect", { x: 6, y: 31, width: 4, height: 4, fill: "#FFD452" })
-          )
-        );
-      }
-    } else if (level === "anxious") {
-      shapes.push(
-        h(
-          "g",
-          { key: "sweat-1", className: "dsh-desk-pet__fx-sweat" },
-          h("rect", { x: 12, y: 18, width: 3, height: 3, fill: "#5CD3FF", stroke: "#1E3A5F", strokeWidth: 1 }),
-          h("rect", { x: 10.5, y: 21, width: 6, height: 6, fill: "#5CD3FF", stroke: "#1E3A5F", strokeWidth: 1 }),
-          h("rect", { x: 12, y: 22.5, width: 2, height: 2, fill: "#FFFFFF" })
-        ),
-        h(
-          "g",
-          { key: "sweat-2", className: "dsh-desk-pet__fx-sweat", style: { animationDelay: "400ms" } },
-          h("rect", { x: 84, y: 24, width: 2.5, height: 2.5, fill: "#5CD3FF", stroke: "#1E3A5F", strokeWidth: 1 }),
-          h("rect", { x: 83, y: 26.5, width: 5, height: 5, fill: "#5CD3FF", stroke: "#1E3A5F", strokeWidth: 1 }),
-          h("rect", { x: 84, y: 27.5, width: 1.8, height: 1.8, fill: "#FFFFFF" })
-        )
-      );
-    } else {
-      shapes.push(
-        h(
-          "g",
-          { key: "steam-1", className: "dsh-desk-pet__fx-steam" },
-          heatLines(13),
-          h("rect", { x: 14, y: 10, width: 10, height: 6, fill: "#FFFFFF", stroke: "#D9534F", strokeWidth: 1.2 }),
-          h("rect", { x: 17, y: 7, width: 6, height: 4, fill: "#FFFFFF" })
-        ),
-        h(
-          "g",
-          { key: "steam-2", className: "dsh-desk-pet__fx-steam", style: { animationDelay: "340ms" } },
-          heatLines(75),
-          h("rect", { x: 75, y: 8, width: 11, height: 6, fill: "#FFF0EC", stroke: "#D9534F", strokeWidth: 1.2 }),
-          h("rect", { x: 78, y: 5, width: 6, height: 4, fill: "#FFF0EC" })
-        ),
-        h(
-          "g",
-          { key: "heat-1", className: "dsh-desk-pet__fx-spark" },
-          h("rect", { x: 7, y: 26, width: 4, height: 4, fill: "#FF6B57" }),
-          h("rect", { x: 88, y: 24, width: 4, height: 4, fill: "#FFBE3B" })
-        )
-      );
-    }
-    return h(
-      "svg",
-      {
-        className: "dsh-desk-pet__fx",
-        "data-pet-fx": level,
-        "data-explicit": props.effect || void 0,
-        viewBox: "0 0 100 100",
-        focusable: "false",
-        role: "presentation",
-        shapeRendering: "crispEdges",
-        style: {
-          position: "absolute",
-          left: 0,
-          top: 0,
-          width: "100%",
-          height: "100%",
-          overflow: "visible",
-          pointerEvents: "none",
-          zIndex: 5
-        }
-      },
-      shapes
-    );
-  }
-  var LAYER_STYLE = {
-    position: "absolute",
-    left: 0,
-    top: 0,
-    display: "block",
-    width: "100%",
-    height: "100%",
-    objectFit: "contain",
-    userSelect: "none",
-    pointerEvents: "none",
-    // Keep 256px 2x-supersampled sprite crisp across 32px–128px.
-    imageRendering: "auto"
-  };
-  var boundary = "0% 41%,16% 41%,22% 31%,22% 4%,70% 4%,70% 24%,83% 41%,100% 41%";
-  var characterClip = "polygon(" + boundary + ",100% 100%,0% 100%)";
-  var accentClip = "polygon(" + boundary + ",100% 0%,0% 0%)";
-  var typingHands = {
-    "ai-deepseek": [[206, 424, 20], [244, 431, 25]],
-    "ai-grok": [[212, 410, 18], [251, 417, 23]],
-    "ai-kimi": [[224, 390, 18], [259, 396, 23]],
-    "ai-doubao": [[236, 398, 18], [282, 410, 26]],
-    "ai-minimax": [[256, 410, 31], [297, 403, 18]],
-    "ai-glm": [[209, 400, 17], [242, 410, 22]],
-    "ai-claude": [[213, 389, 17], [245, 395, 23]],
-    "ai-chatgpt": [[211, 433, 18], [245, 436, 22]],
-    "ai-gemini": [[221, 405, 20], [251, 409, 22]],
-    "ai-qwen": [[204, 429, 19], [241, 433, 24]]
-  };
-  function WhaleArt(props) {
-    var pose = props.pose || "idle-calm";
-    var level = props.level || "calm";
-    var size = props.size;
-    var failed = React.useState(null);
-    var layers = props.draft?.poses[pose] || layersOf(props.skin, pose, props.literal);
-    var broken = failed[0] && failed[0].list === skinState.list ? failed[0].urls : [];
-    if (layers && broken.includes(layers.body)) layers = layersOf(props.skin, "idle-calm", true);
-    const meta = props.draft || skinMeta(props.skin);
-    const actual = Object.keys(meta?.poses || {}).find((key3) => meta.poses[key3] === layers);
-    const chibi = isChibiCompanion(meta);
-    const companion = !chibi && isStoreCompanion(meta);
-    const hasRushArt = chibi && actual === "working-stressed" && layers.fxL && layers.fxL !== meta.poses["working-calm"]?.fxL && !broken.includes(layers.fxL);
-    const atDesk = companion && actual && layers.body === meta.poses["working-calm"]?.body;
-    const seated = companion && (atDesk || actual === "idle-calm" || actual === "reading");
-    const typing = atDesk && (actual.startsWith("working-") || actual === "executing");
-    const clip = meta?.motion?.strips?.[actual];
-    const effect = store.get().settings.effectOverrides[props.skin]?.[props.event || pose] || props.reactionEffect || meta?.motion?.effects?.[props.event || pose];
-    const corners = meta?.motion?.whaleCorners || (meta?.builtin && ["deepseek", "whale", "whale-hoodie"].includes(meta.id) ? ["petted", "celebrating"] : null);
-    const separate = corners?.includes(actual);
-    const donor = effect === "heart" ? "petted" : effect === "stars" ? "celebrating" : !effect && separate ? actual : null;
-    const accent2 = corners?.includes(donor) && meta.poses[donor]?.body;
-    const confetti = !effect && actual === "celebrating" && layers?.fxL && !broken.includes(layers.fxL);
-    function layerImg(key3, className, src, zIndex) {
-      if (!src || broken.includes(src)) return null;
-      if (effect && (meta?.motion?.decorations?.[actual]?.includes(key3) || actual === "celebrating" && (key3 === "fxL" || key3 === "fxR"))) return null;
-      const strip = clip?.layer === key3;
-      const image = h("img", {
-        onError: function() {
-          failed[1](function(prev) {
-            return { list: skinState.list, urls: (prev?.list === skinState.list ? prev.urls : []).concat(src) };
-          });
-        },
-        key: key3,
-        className,
-        "data-decoration": meta?.motion?.decorations?.[actual]?.includes(key3) ? "true" : void 0,
-        src,
-        alt: "",
-        width: size,
-        height: size,
-        draggable: false,
-        style: { ...LAYER_STYLE, zIndex, ...separate && key3 === "body" ? { clipPath: characterClip } : {}, ...strip ? {
-          width: clip.frames * 100 + "%",
-          maxWidth: "none",
-          objectFit: "fill",
-          ...Number.isInteger(props.frame) ? {
-            animation: "none",
-            transform: "translateX(" + -100 * props.frame / clip.frames + "%)"
-          } : { animation: "dsh-strip " + clip.frames / clip.fps + "s steps(" + clip.frames + ",end) infinite" }
-        } : {} }
-      });
-      if (!strip) return image;
-      return h("span", {
-        key: key3 + src,
-        className: "dsh-desk-pet__strip",
-        "data-confetti": actual === "celebrating" && (key3 === "fxL" || key3 === "fxR") ? "true" : void 0,
-        style: { ...LAYER_STYLE, overflow: "hidden", zIndex }
-      }, image);
-    }
-    if (!layers?.body || broken.includes(layers.body)) {
-      return h(PetArt, { level, pose, size, preview: props.preview });
-    }
-    const sprites = spriteLayers.map(([key3, css, z]) => layerImg(key3, "dsh-desk-pet__" + css, layers[key3], z));
-    return h(
-      "div",
-      {
-        className: "dsh-desk-pet__sprite-box",
-        "data-standing": companion || chibi || void 0,
-        "data-chibi": chibi || void 0,
-        "data-temper": companion ? meta.motion?.personality : void 0,
-        "data-at-desk": atDesk || void 0,
-        "data-seated": seated || void 0,
-        style: { position: "relative", width: "100%", height: "100%", isolation: "isolate" }
-      },
-      seated ? [
-        h("span", { key: "lap", className: "dsh-companion-lap", style: LAYER_STYLE }, layerImg("base", "", layers.body, 2)),
-        h("span", { key: "upper", className: "dsh-companion-upper", style: LAYER_STYLE }, sprites),
-        typing && typingHands[meta.id]?.map(([x, y, r], i) => {
-          const radius = r / 5.12 + "%";
-          const mask = "radial-gradient(ellipse " + radius + " " + radius + " at " + x / 5.12 + "% " + y / 5.12 + "%,black 65%,transparent 100%)";
-          return h("span", { key: "hand" + i, className: "dsh-companion-hand", style: {
-            ...LAYER_STYLE,
-            maskImage: mask,
-            WebkitMaskImage: mask
-          } }, layerImg("hand" + i, i ? "dsh-tap-right" : "dsh-tap-left", layers.body, 2));
-        })
-      ] : sprites,
-      accent2 && !confetti ? h("img", {
-        src: accent2,
-        alt: "",
-        draggable: false,
-        "data-decoration": "true",
-        "data-explicit": effect || void 0,
-        className: "dsh-desk-pet__accent",
-        style: { ...LAYER_STYLE, clipPath: accentClip, zIndex: 5 }
-      }) : (
-        // Hand-drawn reactions already carry their own heart, sparkle or tears.
-        effect ? h(WorkingFx, { effect }) : hasRushArt || meta?.motion?.decorations?.[actual]?.some((key3) => layers[key3]) || (pose === "petted" || pose === "celebrating" || pose === "error") && meta?.poses?.[pose] && !Object.values(meta.poses).some((other) => other !== layers && other.body === layers.body) ? null : h(WorkingFx, { level, pose })
-      )
-    );
-  }
-  var PALETTE = {
-    calm: { body: "#5FC8A8", deep: "#2F8F76", eye: "#12332B", blush: "#FF9EB5" },
-    full: { body: "#9BD05A", deep: "#5F8F2E", eye: "#233312", blush: "#FFA8BE" },
-    anxious: { body: "#F0B44E", deep: "#A97722", eye: "#3A2A0C", blush: "#FF9E80" },
-    critical: { body: "#EE7E6B", deep: "#A04134", eye: "#3C140F", blush: "#FF8A72" }
-  };
-  var BODY_PATH = "M50 13 C66 13 81 30 82 51 C83 73 68 87 50 87 C32 87 17 73 18 51 C19 30 34 13 50 13 Z";
-  var INNER_PATH = "M50 17 C64 17 77 32 78 51 C79 71 66 83 50 83 C34 83 21 71 22 51 C23 32 36 17 50 17 Z";
-  function gelProp(pose) {
-    function path2(d, fill, stroke) {
-      return h("path", {
-        d,
-        fill: fill || "none",
-        stroke: stroke || "#20395a",
-        strokeWidth: 2.4,
-        strokeLinejoin: "round",
-        strokeLinecap: "round"
-      });
-    }
-    var gold = "#ffca46";
-    switch (pose) {
-      case "reading":
-        return h(
-          "g",
-          null,
-          path2("M50 69 Q40 62 26 64 V83 Q40 81 50 87 Q60 81 74 83 V64 Q60 62 50 69Z", "#ec8260"),
-          path2("M50 69 V86 M32 70 L43 72 M57 72 L68 70", null, "#fff5de")
-        );
-      case "executing":
-        return h(
-          "g",
-          null,
-          path2("M29 63 H71 L68 83 H32Z M24 84 H76", "#384968"),
-          path2("M40 69 L45 73 L40 77 M51 77 H59", null, "#97ffd2")
-        );
-      case "compacting":
-        return h(
-          "g",
-          null,
-          path2("M29 82 V60 H45 L50 65 H71 V82Z", gold),
-          path2("M29 84 L25 69 H75 L71 84Z", "#ffdf82"),
-          path2("M44 76 H56")
-        );
-      case "sleeping":
-        return path2("M71 26 H81 L71 36 H81 M79 6 H93 L79 20 H93", null, "#58679d");
-      case "petted":
-        return path2("M77 32 C49 15 72 4 77 16 C84 4 104 15 77 32Z", "#ff7899", "#ad3659");
-      case "celebrating":
-        return path2("M21 12 L24 21 L33 24 L24 27 L21 36 L18 27 L9 24 L18 21Z M78 4 L82 16 L94 20 L82 24 L78 36 L74 24 L62 20 L74 16Z", gold, "#b87714");
-      case "error":
-        return path2("M36 56 Q24 73 35 73 Q45 73 36 56 M64 56 Q53 73 65 73 Q76 73 64 56", "#8adfff", "#3075bd");
-      case "thinking":
-        return path2("M69 17 C69 4 90 5 86 17 Q85 21 78 24 V27 M78 33 V34", null, "#6653b3");
-      case "waiting":
-        return path2("M77 8 V24 M77 31 V33", null, "#c07111");
-      case "falling":
-        return path2("M16 12 V33 M10 22 V36 M84 11 V30 M90 21 V34", null, "#89b8ef");
-      case "rising":
-        return path2("M16 88 V67 M10 78 V64 M84 89 V70 M90 79 V66", null, "#89b8ef");
-      case "grabbed":
-        return path2("M16 31 L8 24 M23 24 L19 13 M84 31 L92 24 M77 24 L81 13", null, "#e88423");
-      case "working-calm":
-      case "working-stressed":
-        return h(
-          "g",
-          null,
-          path2("M31 69 H69 L75 84 H25Z", pose === "working-calm" ? "#badeff" : "#ffac8a"),
-          path2("M34 75 H66 M38 80 H62")
-        );
-      default:
-        return null;
-    }
-  }
-  function PetArt(props) {
-    var level = props.level;
-    var size = props.size;
-    var gradient = props.preview ? "dsh-desk-pet-preview-" + props.size + "-" + (typeof props.preview === "string" ? props.preview : props.pose || "thumbnail") + "-" : "dsh-desk-pet-";
-    var tone = PALETTE[level] || PALETTE.calm;
-    var bubbles = level === "critical" ? 4 : level === "anxious" ? 2 : 0;
-    var dots = [];
-    for (var i = 0; i < bubbles; i++) {
-      dots.push(
-        h("circle", {
-          key: "bubble-" + i,
-          className: "dsh-desk-pet__bubble",
-          cx: 22 + i * 16,
-          cy: 38 - i % 2 * 10,
-          r: 1.8 + i % 3 * 0.6,
-          fill: "#FFFFFF",
-          opacity: 0.5,
-          style: { animationDelay: i * 240 + "ms" }
-        })
-      );
-    }
-    var pose = props.pose;
-    var asleep = pose === "sleeping";
-    var pleased = pose === "petted" || pose === "celebrating";
-    var happy = pleased || asleep || pose !== "error" && (level === "calm" || level === "full");
-    return h(
-      "svg",
-      {
-        viewBox: "0 0 100 100",
-        width: size,
-        height: size,
-        focusable: "false",
-        role: "presentation",
-        style: { display: "block", overflow: "visible" }
-      },
-      h(
-        "defs",
-        { key: "defs" },
-        // Vertical transparency: the crown is see-through, the base is solid.
-        h(
-          "linearGradient",
-          { id: gradient + "body", x1: "0", y1: "0", x2: "0", y2: "1" },
-          h("stop", { offset: "0%", stopColor: tone.body, stopOpacity: 0.34 }),
-          h("stop", { offset: "42%", stopColor: tone.body, stopOpacity: 0.62 }),
-          h("stop", { offset: "78%", stopColor: tone.body, stopOpacity: 0.88 }),
-          h("stop", { offset: "100%", stopColor: tone.body, stopOpacity: 1 })
-        ),
-        h(
-          "radialGradient",
-          { id: gradient + "sheen", cx: "34%", cy: "24%", r: "72%" },
-          h("stop", { offset: "0%", stopColor: "#FFFFFF", stopOpacity: 0.5 }),
-          h("stop", { offset: "45%", stopColor: "#FFFFFF", stopOpacity: 0.06 }),
-          h("stop", { offset: "100%", stopColor: "#000000", stopOpacity: 0.1 })
-        ),
-        h(
-          "linearGradient",
-          { id: gradient + "base", x1: "0", y1: "0", x2: "0", y2: "1" },
-          h("stop", { offset: "0%", stopColor: tone.deep, stopOpacity: 0 }),
-          h("stop", { offset: "100%", stopColor: tone.deep, stopOpacity: 0.34 })
-        )
-      ),
-      // Contact shadow: grounds the blob on whatever it stands on.
-      !["grabbed", "rising", "falling"].includes(pose) && h("ellipse", { className: "dsh-desk-pet__shadow", cx: 50, cy: 90, rx: 24, ry: 3.2, fill: "#000000", opacity: 0.14 }),
-      h("path", {
-        className: "dsh-desk-pet__blob",
-        d: BODY_PATH,
-        fill: "url(#" + gradient + "body)"
-      }),
-      // A darker base so the bottom reads heavier, matching the opacity ramp.
-      h("path", { d: BODY_PATH, fill: "url(#" + gradient + "base)" }),
-      h("path", { d: BODY_PATH, fill: "url(#" + gradient + "sheen)" }),
-      h("path", {
-        d: INNER_PATH,
-        fill: "none",
-        stroke: "#FFFFFF",
-        strokeOpacity: 0.4,
-        strokeWidth: 1.6
-      }),
-      dots,
-      // Highlight across the crown, the classic gel tell.
-      h("ellipse", {
-        className: "dsh-desk-pet__gloss",
-        cx: 35,
-        cy: 30,
-        rx: 9,
-        ry: 5.5,
-        fill: "#FFFFFF",
-        opacity: 0.35,
-        transform: "rotate(-18 35 30)"
-      }),
-      // Blush.
-      h("ellipse", { cx: 30, cy: 61, rx: 6.4, ry: 3.6, fill: tone.blush, opacity: 0.5 }),
-      h("ellipse", { cx: 70, cy: 61, rx: 6.4, ry: 3.6, fill: tone.blush, opacity: 0.5 }),
-      asleep || pleased ? h("path", {
-        d: asleep ? "M32 51 Q39 56 46 51 M54 51 Q61 56 68 51" : "M32 52 Q39 41 46 52 M54 52 Q61 41 68 52",
-        stroke: tone.eye,
-        strokeWidth: 3,
-        fill: "none",
-        strokeLinecap: "round"
-      }) : h(
-        "g",
-        { key: "face", className: "dsh-desk-pet__face" },
-        h("ellipse", { cx: 39, cy: 50, rx: 6.2, ry: 7, fill: tone.eye }),
-        h("ellipse", { cx: 61, cy: 50, rx: 6.2, ry: 7, fill: tone.eye }),
-        h("circle", { cx: 36.8, cy: 47, r: 2.2, fill: "#FFFFFF", opacity: 0.95 }),
-        h("circle", { cx: 58.8, cy: 47, r: 2.2, fill: "#FFFFFF", opacity: 0.95 }),
-        h("circle", { cx: 41.4, cy: 53.4, r: 1, fill: "#FFFFFF", opacity: 0.6 }),
-        h("circle", { cx: 63.4, cy: 53.4, r: 1, fill: "#FFFFFF", opacity: 0.6 })
-      ),
-      happy ? h("path", {
-        d: "M43.5 64 Q50 70.5 56.5 64",
-        stroke: tone.eye,
-        strokeWidth: 2.4,
-        strokeLinecap: "round",
-        fill: "none"
-      }) : level === "anxious" ? h("path", {
-        d: "M44 65 Q47 62.5 50 65 Q53 67.5 56 65",
-        stroke: tone.eye,
-        strokeWidth: 2,
-        strokeLinecap: "round",
-        fill: "none"
-      }) : h("path", {
-        d: "M44.5 66 Q50 62.5 55.5 66",
-        stroke: tone.eye,
-        strokeWidth: 2.2,
-        strokeLinecap: "round",
-        fill: "none"
-      }),
-      gelProp(pose),
-      level === "critical" ? h("path", { d: "M70 30 q4 6 0 8 q-4 -2 0 -8 Z", fill: "#BFE8FF", opacity: 0.85 }) : null
-    );
-  }
-
-  // src/client/rig-art.js
-  var bundledBytes = /* @__PURE__ */ new Map();
-  function modelBytes(url, signal, shared) {
-    async function read2(signal2) {
-      const response = await fetch(url, { signal: signal2, redirect: "error", mode: "same-origin" });
-      if (!response.ok) throw Error("Model unavailable");
-      return response.arrayBuffer();
-    }
-    if (!shared) return read2(signal);
-    const key3 = url.href;
-    let item = bundledBytes.get(key3);
-    if (!item) {
-      const controller = new AbortController();
-      item = { controller, refs: 0 };
-      bundledBytes.set(key3, item);
-      item.ready = read2(controller.signal).catch((error) => {
-        if (bundledBytes.get(key3) === item) bundledBytes.delete(key3);
-        throw error;
-      });
-    }
-    clearTimeout(item.timer);
-    item.refs++;
-    signal.addEventListener("abort", () => {
-      if (--item.refs) return;
-      item.timer = setTimeout(() => {
-        if (bundledBytes.get(key3) !== item) return;
-        bundledBytes.delete(key3);
-        item.controller.abort();
-      }, 500);
-    }, { once: true });
-    return item.ready;
-  }
-  function mountRig(canvas, meta, current, base = routeBase()) {
-    const rig = meta.rig;
-    const abort = new AbortController();
-    const { signal } = abort;
-    let player, raf, timer, last = 0, disposed = false, started = false;
-    let steadySince = 0, nextFrame = 0, lastClip, lastPose, lastPat, lastReplay, shown = false, deadline;
-    let tilt, offset, grace, expiry, problem;
-    let gazeX = 0, gazeY = 0, nextGlance = 0, glanceUntil = 0, look = 0;
-    let moodUntil = 0, mood = "";
-    function report(mode, reason) {
-      if (canvas.dataset.mode === mode && problem === reason) return;
-      problem = reason;
-      canvas.dataset.mode = mode;
-      current.current.status?.(mode, reason);
-    }
-    function show(live) {
-      if (shown === live && canvas.style.opacity) return;
-      shown = live;
-      canvas.style.opacity = live ? "1" : "0";
-      if (canvas.previousElementSibling) canvas.previousElementSibling.style.visibility = live ? "hidden" : "visible";
-    }
-    const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)");
-    function stopClock() {
-      clearTimeout(timer);
-      cancelAnimationFrame(raf);
-    }
-    function dispose() {
-      if (disposed) return;
-      disposed = true;
-      clearTimeout(deadline);
-      clearTimeout(grace);
-      abort.abort();
-      stopClock();
-      document.removeEventListener("visibilitychange", schedule);
-      reduced?.removeEventListener?.("change", schedule);
-      canvas.removeEventListener("webglcontextlost", failed);
-      show(false);
-      player?.dispose();
-      if (rig.recorded && !canvas.isConnected) canvas.width = canvas.height = 0;
-      if (!rig.recorded && player && !canvas.isConnected) {
-        const gl = canvas.getContext("webgl2") || canvas.getContext("webgl");
-        gl?.getExtension("WEBGL_lose_context")?.loseContext();
-      }
-    }
-    function failed(event) {
-      if (disposed) return;
-      event?.preventDefault?.();
-      current.current.failed?.(event?.type === "webglcontextlost" ? "context" : event?.type === "sheet" ? "sheet" : "fallback");
-      canvas.dataset.state = "poster";
-      dispose();
-    }
-    function releaseSheet() {
-      if (rig.recorded && player) {
-        player.dispose();
-        player = null;
-        started = false;
-      }
-    }
-    function schedule() {
-      stopClock();
-      last = 0;
-      nextFrame = 0;
-      steadySince = 0;
-      clearTimeout(grace);
-      if (disposed) return;
-      if (document.hidden || reduced?.matches || !current.current.animated) {
-        expiry = 0;
-        show(false);
-        releaseSheet();
-        report("static");
-        return;
-      }
-      if (current.current.suspended) {
-        player?.pause?.();
-        if (rig.recorded && player) {
-          expiry || (expiry = performance.now() + 1500);
-          grace = setTimeout(releaseSheet, Math.max(0, expiry - performance.now()));
-        }
-        return;
-      }
-      expiry = 0;
-      if (current.current.frozen && shown) return;
-      if (!started) {
-        started = true;
-        report("loading");
-        deadline = setTimeout(failed, 15e3);
-        init().then(() => clearTimeout(deadline), () => {
-          if (!disposed) failed();
-        });
-      }
-      if (!player) return;
-      raf = requestAnimationFrame(tick);
-    }
-    function tick(now2) {
-      if (disposed) return;
-      const pose = current.current.pose;
-      const clip = clipFor(rig.clips, pose);
-      const pat = pose === "petted" ? current.current.reaction : null;
-      const replay = current.current.replay;
-      const restart = lastPose === pose && (!!pat && pat !== lastPat || replay !== lastReplay);
-      const changed = restart || clip !== lastClip || pose !== lastPose;
-      if (changed || now2 >= nextFrame - 1) {
-        try {
-          const { quality, attentive, gaze, autonomous } = current.current;
-          const dt = last ? Math.min(0.25, (now2 - last) / 1e3) : 0;
-          const target = attentive && pose === "idle-calm" ? gaze?.current : null;
-          if (!nextGlance) nextGlance = now2 + 12e3 + Math.random() * 12e3;
-          if (now2 >= nextGlance) {
-            look = Math.random() > 0.5 ? 0.6 : -0.6;
-            glanceUntil = now2 + 1200 + Math.random() * 900;
-            nextGlance = now2 + 18e3 + Math.random() * 18e3;
-          }
-          if (changed && ["error", "celebrating"].includes(lastPose)) {
-            mood = lastPose;
-            moodUntil = now2 + 2300;
-          }
-          const idle = pose === "idle-calm";
-          const residual = idle && now2 < moodUntil ? (mood === "error" ? 0.45 : -0.35) * (moodUntil - now2) / 2300 : 0;
-          const glance = autonomous && idle && !target && now2 < glanceUntil;
-          const ease = 1 - Math.exp(-dt * 7);
-          gazeX += ((target?.x ?? (glance ? look : 0)) - gazeX) * ease;
-          gazeY += ((target?.y ?? (["reading", "working-calm", "executing"].includes(pose) ? 0.5 : residual)) - gazeY) * ease;
-          const blending = player.frame(clip, dt, { x: gazeX, y: gazeY, pose, quality, restart, main: current.current.main, zone: pat?.zone });
-          if (rig.recorded && blending === null) return;
-          lastPat = pat;
-          lastReplay = replay;
-          if (!steadySince || changed || blending || glance || target && (Math.abs(target.x - gazeX) > 0.03 || Math.abs(target.y - gazeY) > 0.03)) steadySince = now2;
-          const fps = frameRate(
-            quality,
-            pose,
-            rig.recorded,
-            blending === true,
-            current.current.main ? now2 - steadySince : 0,
-            !!current.current.lastInput && now2 - current.current.lastInput.current >= 3e4
-          );
-          if (rig.recorded) {
-            if (canvas.dataset.clip !== player.currentClip) canvas.dataset.clip = player.currentClip;
-            const x = Math.round(gazeX * 200), y = Math.round(gazeY * 90);
-            if (tilt !== x || offset !== y) {
-              tilt = x;
-              offset = y;
-              canvas.style.transform = "rotate(" + x / 100 + "deg) translateY(" + y / 100 + "%)";
-            }
-          }
-          const interval = 1e3 / fps;
-          nextFrame = (changed || now2 - nextFrame >= interval ? now2 : nextFrame) + interval;
-          lastPose = pose;
-          lastClip = clip;
-          last = now2;
-          if (blending !== null) {
-            if (canvas.dataset.state !== "ready") canvas.dataset.state = "ready";
-            show(true);
-            if (current.current.frozen) return;
-            report(rig.recorded ? "recorded" : rig.type, player.degraded ? "sheet" : void 0);
-          }
-        } catch {
-          failed();
-          return;
-        }
-      }
-      const delay = nextFrame - performance.now() - 12;
-      if (delay > 10) timer = setTimeout(() => {
-        raf = requestAnimationFrame(tick);
-      }, delay);
-      else raf = requestAnimationFrame(tick);
-    }
-    async function init() {
-      if (!["live2d", "glb"].includes(rig.type)) throw Error("Unknown renderer");
-      const root = new URL(base + "/", location.origin);
-      if (root.origin !== location.origin) throw Error("Unexpected mount");
-      if (meta.id === "deepseek-live2d" && rig.recorded) {
-        player = recordedPlayer(canvas, root, meta.revision, failed, schedule, rig.sheets, canvas.width);
-        return;
-      }
-      const module = import(new URL("runtime/" + rig.type + ".mjs", root).href);
-      const files = /* @__PURE__ */ new Map();
-      const queue = rig.files.slice();
-      async function worker() {
-        while (queue.length && !disposed) {
-          const file = queue.shift();
-          const url = new URL("model/" + meta.id + "/" + file, root);
-          url.searchParams.set("v", meta.revision);
-          files.set(file, await modelBytes(url, signal, meta.builtin && meta.id === "deepseek-live2d"));
-        }
-      }
-      const [runtime] = await Promise.all([module, ...Array.from({ length: Math.min(4, queue.length) }, worker)]);
-      if (disposed) return;
-      player = await runtime.create(canvas, rig, files);
-      if (disposed) {
-        player.dispose();
-        return;
-      }
-      schedule();
-    }
-    show(false);
-    canvas.dataset.state = "loading";
-    canvas.addEventListener("webglcontextlost", failed);
-    document.addEventListener("visibilitychange", schedule);
-    reduced?.addEventListener?.("change", schedule);
-    schedule();
-    return { schedule, dispose };
-  }
-  var marks = { waiting: "?", executing: "›_", compacting: "⇥⇤", celebrating: "✦", error: "!", "idle-full": "♪" };
-  function RigEffects({ event, level, effect }) {
-    const mark = !effect && marks[event];
-    return h(
-      "div",
-      { style: { position: "absolute", inset: 0, pointerEvents: "none" } },
-      h(WorkingFx, { pose: event, level, effect }),
-      mark && h(
-        "svg",
-        { viewBox: "0 0 100 100", style: { position: "absolute", inset: 0, width: "100%", height: "100%" } },
-        h("text", {
-          x: 85,
-          y: 22,
-          textAnchor: "middle",
-          fill: event === "error" ? "#dc4860" : "#4065ba",
-          stroke: "#fff",
-          strokeWidth: 3,
-          paintOrder: "stroke",
-          fontSize: 16,
-          fontWeight: 900
-        }, mark)
-      )
-    );
-  }
-  function RigArt(props) {
-    const { meta, pose, event = pose, size = 128, quality = "balanced", animated, main, reaction } = props;
-    const ref = React.useRef(null), owner = React.useRef(null), current = React.useRef();
-    const shell = React.useRef(null), gesture = React.useRef(null);
-    const [fallback, setFallback] = React.useState(null);
-    const [retry, setRetry] = React.useState(0);
-    const [paused, setPaused] = React.useState(() => !!window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches);
-    const local = meta.builtin && ["deepseek-live2d", "deepseek-3d"].includes(meta.id);
-    const forced = local && meta.rig.type === "live2d" && props.recordedOnly && !meta.rig.recorded;
-    const recorded = !!(forced || meta.rig.recorded || fallback?.mode === "recorded");
-    const layers = fallback?.mode === "layers";
-    const dpr = window.devicePixelRatio || 1;
-    const hd = recorded && main && quality === "high" && size * dpr > 192 && meta.rig.sheets?.hd?.length;
-    const target = recorded ? recordedSize(size, dpr, quality, hd) : resolution(size, quality, dpr);
-    const [stable, setStable] = React.useState(target);
-    React.useEffect(() => {
-      if (recorded || stable === target) return;
-      const timer = setTimeout(() => setStable(target), 160);
-      return () => clearTimeout(timer);
-    }, [target, recorded, stable]);
-    const pixels = recorded ? target : stable;
-    const active = animated && !paused;
-    const [dormant, setDormant] = React.useState(false);
-    const warm = main && local && meta.rig.type === "live2d" && !recorded && quality !== "eco";
-    React.useEffect(() => {
-      if (layers || fallback?.mode === "poster") return;
-      let timer;
-      const sync = () => {
-        clearTimeout(timer);
-        if (!document.hidden && !props.suspended) setDormant(false);
-        else timer = setTimeout(() => {
-          if (document.hidden || props.suspended) setDormant(true);
-        }, warm ? 6e4 : 15e3);
-      };
-      document.addEventListener("visibilitychange", sync);
-      sync();
-      return () => {
-        clearTimeout(timer);
-        document.removeEventListener("visibilitychange", sync);
-      };
-    }, [recorded, layers, fallback?.mode, warm, props.suspended]);
-    const retired = dormant || !recorded && !active;
-    const status2 = (mode, reason) => {
-      if (main) store.put({ rigStatus: { id: meta.id, mode, reason: reason || fallback?.reason || (meta.rig.recorded && mode === "recorded" ? "missing" : null) } });
-    };
-    const isolated = fallback?.reason === "sheet" && fallback.pose !== pose;
-    React.useEffect(() => {
-      if (isolated) setFallback(null);
-    }, [isolated]);
-    current.current = { ...props, status: status2, failed: (reason) => {
-      const mode = !local ? "poster" : meta.rig.type === "live2d" && !recorded ? "recorded" : "layers";
-      setFallback({ mode, reason, pose });
-    } };
-    React.useEffect(() => {
-      const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)");
-      const update = () => setPaused(!!reduced?.matches);
-      update();
-      reduced?.addEventListener?.("change", update);
-      return () => reduced?.removeEventListener?.("change", update);
-    }, []);
-    React.useEffect(() => {
-      if (!["context", "sheet"].includes(fallback?.reason) || retry || !active || props.suspended) return;
-      const timer = setTimeout(() => {
-        setRetry(1);
-        setFallback(null);
-      }, fallback.reason === "sheet" ? 3e4 : 2e3);
-      return () => clearTimeout(timer);
-    }, [fallback, retry, active, props.suspended]);
-    React.useEffect(() => {
-      if (layers || fallback?.mode === "poster") {
-        status2(active ? fallback.mode : "static");
-        return;
-      }
-      if (retired) {
-        status2("static");
-        return;
-      }
-      const instance = mountRig(ref.current, { ...meta, rig: { ...meta.rig, recorded } }, current);
-      owner.current = instance;
-      return () => {
-        owner.current = null;
-        instance.dispose();
-      };
-    }, [meta.id, meta.revision, recorded, pixels, fallback, retry, retired, layers && active]);
-    React.useEffect(() => owner.current?.schedule(), [animated, props.suspended, pose, quality, props.frozen, props.replay, pose === "petted" ? reaction : null]);
-    React.useEffect(() => {
-      if (!active || !shell.current?.animate || fallback?.mode === "poster" || layers) return;
-      const moves = reactionFrames(event, reaction?.zone, reaction?.repeat);
-      if (!moves) return;
-      const animation = shell.current.animate([{ transform: "none" }, ...moves, { transform: "none" }], {
-        duration: event === "landing" ? 260 : event === "celebrating" ? 650 : 480,
-        easing: "ease-in-out",
-        iterations: event === "celebrating" || event === "idle-critical" || reaction?.repeat && event === "petted" ? 2 : 1
-      });
-      gesture.current = animation;
-      return () => {
-        animation.cancel();
-        gesture.current = null;
-      };
-    }, [event, active, layers, props.replay, event === "petted" ? reaction : null]);
-    React.useEffect(() => {
-      const motion = gesture.current;
-      if (!motion) return;
-      if (props.frozen || props.suspended) motion.pause();
-      else if (motion.playState === "paused") motion.play();
-    }, [props.frozen, props.suspended, event, props.replay, active, layers]);
-    const style = { position: "absolute", inset: 0, width: "100%", height: "100%", pointerEvents: "none" };
-    if (layers && active) return h(WhaleArt, { skin: "deepseek", pose, event, size, level: props.level, reactionEffect: props.effect });
-    return h(
-      "div",
-      { ref: shell, "data-pet-paused": props.frozen ? "true" : void 0, style: { position: "relative", width: "100%", height: "100%", transformOrigin: "50% 88%" }, "data-rig": meta.rig.type },
-      h("img", { src: meta.thumbUrl, alt: "", draggable: false, style }),
-      !retired && !layers && fallback?.mode !== "poster" && h("canvas", {
-        ref,
-        key: [meta.id, meta.revision, recorded, pixels, retry].join("/"),
-        width: pixels,
-        height: pixels,
-        style: { ...style, opacity: 0, transformOrigin: "50% 88%" },
-        "aria-hidden": true
-      }),
-      active && !props.suspended && fallback?.mode !== "poster" && props.decorations && h(RigEffects, { event, level: props.level, effect: props.effect })
-    );
-  }
-
   // src/client/sequence.js
   function playable(skin, list) {
     return (list || []).filter((k) => skin.kind === "slime" || skin.poses?.[k]?.body);
@@ -4807,20 +6678,20 @@ var deskPet = (() => {
     const { intro, loop, pick, end } = parts;
     const frames = [];
     for (let i = 0; i * clock2.ms < clock2.duration - 1e-3; i++) {
-      const key3 = intro[i] || (loop.length ? loop[(i - intro.length) % loop.length] : pick);
+      const key5 = intro[i] || (loop.length ? loop[(i - intro.length) % loop.length] : pick);
       const ms = Math.min(clock2.ms, clock2.duration - i * clock2.ms);
-      if (frames.length && frames.at(-1).key === key3) frames.at(-1).ms += ms;
-      else frames.push({ key: key3, ms });
+      if (frames.length && frames.at(-1).key === key5) frames.at(-1).ms += ms;
+      else frames.push({ key: key5, ms });
     }
-    for (const key3 of end || []) frames.push({ key: key3, ms: clock2.endMs });
+    for (const key5 of end || []) frames.push({ key: key5, ms: clock2.endMs });
     return frames;
   }
   function inspectMotion(motion, art, defaults) {
     const activities = motion.pastimes?.length ? motion.pastimes : defaults;
-    const routes = Object.entries(motion.reactions || {}).flatMap(([key3, items]) => items.map((item) => [key3, item]));
+    const routes = Object.entries(motion.reactions || {}).flatMap(([key5, items]) => items.map((item) => [key5, item]));
     const allSequences = [...Object.entries(motion.sequences || {}), ...routes];
-    const broken = allSequences.filter(([, seq]) => Object.values(seq).some((list) => Array.isArray(list) && list.some((key3) => !art[key3])));
-    const inactive = [...new Set(routes.map(([key3]) => key3).filter((key3) => idleActivities.includes(key3) && !activities.includes(key3)))];
+    const broken = allSequences.filter(([, seq]) => Object.values(seq).some((list) => Array.isArray(list) && list.some((key5) => !art[key5])));
+    const inactive = [...new Set(routes.map(([key5]) => key5).filter((key5) => idleActivities.includes(key5) && !activities.includes(key5)))];
     return { allSequences, broken, inactive };
   }
   function useSequence(skin, pose, snapshot, enabled, pastime2) {
@@ -4857,14 +6728,14 @@ var deskPet = (() => {
       const clock2 = timing(pose, seq, skin.motion, pastime2 === pose ? personality(skin).duration : null, { intro, loop });
       let timer, i = 0;
       function step() {
-        let key3, ms = clock2.ms;
+        let key5, ms = clock2.ms;
         if (i < ending.length) {
-          key3 = ending[i];
+          key5 = ending[i];
           ms = Math.min(1e3 / old.seq.fps, 800 / ending.length);
-        } else if (i < ending.length + intro.length) key3 = intro[i - ending.length];
-        else if (loop.length) key3 = loop[(i - ending.length - intro.length) % loop.length];
-        else key3 = pick;
-        setFrame(key3 ? { pose, sessionId, skin, key: key3, bundle, pat, event } : null);
+        } else if (i < ending.length + intro.length) key5 = intro[i - ending.length];
+        else if (loop.length) key5 = loop[(i - ending.length - intro.length) % loop.length];
+        else key5 = pick;
+        setFrame(key5 ? { pose, sessionId, skin, key: key5, bundle, pat, event } : null);
         i++;
         if (i <= ending.length + intro.length || loop.length > 1) timer = window.setTimeout(step, ms);
       }
@@ -4917,13 +6788,13 @@ var deskPet = (() => {
     const pose = (k) => t("pose." + k);
     const phaseTitle = (k) => t("seq." + k);
     const phases = ["start", "loop", "end", "variants", ...event === "petted" ? ["repeat"] : []];
-    const valid = normalizeMotion({ sequences: meta.sequences }).sequences;
+    const valid2 = normalizeMotion({ sequences: meta.sequences }).sequences;
     return h(
       "details",
       { name: "dp-making", className: "dp-community", onToggle: (e) => {
         if (!e.currentTarget.open) reset();
       } },
-      h("summary", null, t("seq.title") + " · " + Object.keys(valid || {}).length),
+      h("summary", null, t("seq.title") + " · " + Object.keys(valid2 || {}).length),
       h(
         "fieldset",
         { disabled: locked, style: { border: 0, minWidth: 0, padding: 0, margin: 0 } },
@@ -4943,10 +6814,10 @@ var deskPet = (() => {
           }, (k) => k ? pose(k) : t("seq.add")),
           h("label", null, source.fps + " fps ", h("input", { type: "range", min: 1, max: 12, value: source.fps, onChange: (e) => change2({ fps: Number(e.target.value) }) }))
         ),
-        frames.map((key3, i) => h(
+        frames.map((key5, i) => h(
           "div",
           { key: i, className: "dp-actions" },
-          h("span", { style: { flex: 1 } }, i + 1 + " · " + pose(key3) + (art[key3] ? "" : " ⚠")),
+          h("span", { style: { flex: 1 } }, i + 1 + " · " + pose(key5) + (art[key5] ? "" : " ⚠")),
           ...[-1, 1].map((dir) => h("button", { key: dir, type: "button", disabled: i + dir < 0 || i + dir >= frames.length, onClick: () => shift(i, i + dir) }, dir < 0 ? "↑" : "↓")),
           h("button", { type: "button", onClick: () => change2({ [phase]: frames.filter((_, n) => i !== n) }) }, "×")
         )),
@@ -5033,32 +6904,32 @@ var deskPet = (() => {
     const entries = [];
     let total = 0;
     const strips = {};
-    const paths = /* @__PURE__ */ new Map();
+    const paths2 = /* @__PURE__ */ new Map();
     async function add(file, stem) {
-      if (art && Object.keys(art).length && paths.has(file)) return paths.get(file);
+      if (art && Object.keys(art).length && paths2.has(file)) return paths2.get(file);
       const ext = file.name.match(/\.(png|webp|gif)$/i)?.[1].toLowerCase();
       total += file.size;
       if (!ext || file.size > 4 * 1048576 || total > 32 * 1048576) throw Error("skin.limits");
       const path2 = stem + "." + ext;
       const bytes = new Uint8Array(await file.arrayBuffer());
       if (!matchesArtwork(path2, bytes)) throw Error("maker.format");
-      paths.set(file, path2);
+      paths2.set(file, path2);
       entries.push([path2, bytes]);
       return path2;
     }
-    for (const key3 of poseKeys) {
-      if (!files[key3]) continue;
-      poses[key3] = { body: await add(files[key3], key3) };
-      const item = art[key3];
-      if (item?.clip) strips[key3] = item.clip;
+    for (const key5 of poseKeys) {
+      if (!files[key5]) continue;
+      poses[key5] = { body: await add(files[key5], key5) };
+      const item = art[key5];
+      if (item?.clip) strips[key5] = item.clip;
       for (const [layer, file] of Object.entries(item?.layers || {})) {
         if (!/^[a-zA-Z0-9_-]+$/.test(layer) || layer === "body") throw Error("maker.format");
-        poses[key3][layer] = await add(file, key3 + "-" + layer);
+        poses[key5][layer] = await add(file, key5 + "-" + layer);
       }
     }
-    for (const key3 of required) if (!poses[key3]) {
-      poses[key3] = poses["idle-calm"];
-      if (strips["idle-calm"]) strips[key3] = strips["idle-calm"];
+    for (const key5 of required) if (!poses[key5]) {
+      poses[key5] = poses["idle-calm"];
+      if (strips["idle-calm"]) strips[key5] = strips["idle-calm"];
     }
     const cover = preview || art["idle-calm"]?.still;
     const name = { zh: zh.trim() || en.trim() || id, en: en.trim() || zh.trim() || id };
@@ -5109,19 +6980,19 @@ var deskPet = (() => {
     ["work", /工作|\bwork\b/i]
   ];
   function interests(text) {
-    return topics.filter(([, pattern]) => pattern.test(text)).map(([key3]) => key3);
+    return topics.filter(([, pattern]) => pattern.test(text)).map(([key5]) => key5);
   }
   function takeMoment(previous, date = /* @__PURE__ */ new Date(), random = Math.random, profile = "playful", topic, id, role = "", pastimes = []) {
     const hour = date.getHours();
     const period = hour < 6 ? 3 : hour < 11 ? 0 : hour < 17 ? 1 : hour < 20 ? 2 : 3;
     const late = hour < 6 || hour >= 22;
     const recent2 = Array.isArray(previous) ? previous : [previous];
-    const fit = (key4) => {
-      if (key4 === "music" && late) return "score";
-      if (key4 === "stars" && period < 2) return "book";
-      if (period === 3 && ["clouds", "work", "snack", "plants"].includes(key4)) return null;
-      if (late && ["code", "bubbles", "tea"].includes(key4)) return null;
-      return key4;
+    const fit = (key6) => {
+      if (key6 === "music" && late) return "score";
+      if (key6 === "stars" && period < 2) return "book";
+      if (period === 3 && ["clouds", "work", "snack", "plants"].includes(key6)) return null;
+      if (late && ["code", "bubbles", "tea"].includes(key6)) return null;
+      return key6;
     };
     const eligible = (keys) => keys.map(fit).filter((k) => k && !recent2.includes(k));
     const routine = eligible(routines.get(id)?.[period].split(" ") || []);
@@ -5132,12 +7003,12 @@ var deskPet = (() => {
     const hint = eligible([topic])[0];
     const related = !!hint && random() < 0.7;
     const pool = [...hobbies, ...hobbies, ...routine, ...routine, ...personal, ...general, ...style, ...routine.slice().reverse()];
-    const key3 = related ? hint : pool[Math.floor(random() * pool.length)] || "dream";
-    return { key: key3, period, time: date.toTimeString().slice(0, 5), related };
+    const key5 = related ? hint : pool[Math.floor(random() * pool.length)] || "dream";
+    return { key: key5, period, time: date.toTimeString().slice(0, 5), related };
   }
 
   // src/client/photo-props.js
-  function drawActivity(ctx, key3, oval) {
+  function drawActivity(ctx, key5, oval) {
     const rect = (x, y, w, h2, r, color) => {
       ctx.beginPath();
       ctx.roundRect(x, y, w, h2, r);
@@ -5146,7 +7017,7 @@ var deskPet = (() => {
     };
     const shadow = () => oval(68, 474, 53, 8, "#58374138");
     ctx.save();
-    if (key3 === "shells") {
+    if (key5 === "shells") {
       shadow();
       for (const [x, y, r, c] of [[48, 448, 34, "#fff0c8"], [89, 457, 25, "#ffad97"]]) {
         ctx.save();
@@ -5159,7 +7030,7 @@ var deskPet = (() => {
         rect(-r * 0.38, r * 0.24, r * 0.76, 9, 4, c);
         ctx.restore();
       }
-    } else if (key3 === "plants") {
+    } else if (key5 === "plants") {
       shadow();
       for (const [x, y] of [[48, 378], [82, 348]]) {
         rect(x - 3, y, 6, 440 - y, 2, "#397858");
@@ -5169,7 +7040,7 @@ var deskPet = (() => {
       }
       rect(30, 421, 72, 52, 12, "#c26a50");
       rect(24, 416, 84, 16, 6, "#f49969");
-    } else if (key3 === "bubbles") {
+    } else if (key5 === "bubbles") {
       for (const [x, y, r] of [[65, 357, 38], [109, 280, 19], [46, 234, 14], [648, 185, 35], [603, 122, 12]]) {
         const gleam = ctx.createLinearGradient(x - r, y - r, x + r, y + r);
         gleam.addColorStop(0, "#ffffffe0");
@@ -5181,7 +7052,7 @@ var deskPet = (() => {
         ctx.stroke();
         oval(x - r * 0.34, y - r * 0.45, r * 0.23, r * 0.14, "white");
       }
-    } else if (key3 === "music" || key3 === "score") {
+    } else if (key5 === "music" || key5 === "score") {
       shadow();
       rect(63, 383, 7, 89, 3, "#533b51");
       rect(15, 354, 103, 77, 5, "#584555");
@@ -5191,16 +7062,16 @@ var deskPet = (() => {
         oval(x, y, 5, 4, "#443951");
         rect(x + 3, y - 21, 2, 21, 1, "#443951");
       }
-    } else if (key3 === "code" || key3 === "work") {
+    } else if (key5 === "code" || key5 === "work") {
       shadow();
       rect(16, 392, 104, 74, 7, "#323853");
       rect(22, 398, 92, 62, 4, "#1b2843");
       for (let i = 0; i < 5; i++) rect(30 + i % 2 * 10, 407 + i * 10, 25 + i * 8, 4, 2, i % 2 ? "#86e3b6" : "#ffc478");
       rect(10, 464, 116, 8, 4, "#d6e1ee");
-    } else if (key3 === "tea" || key3 === "snack" || key3 === "morning") {
+    } else if (key5 === "tea" || key5 === "snack" || key5 === "morning") {
       shadow();
       oval(64, 465, 53, 10, "#fff3d9");
-      if (key3 === "snack") {
+      if (key5 === "snack") {
         rect(30, 424, 68, 39, 6, "#fff3cd");
         rect(30, 440, 68, 6, 2, "#ef8977");
         rect(28, 417, 72, 11, 5, "#fffaf0");
@@ -5212,7 +7083,7 @@ var deskPet = (() => {
         oval(56, 411, 33, 8, "#fbebcc");
         oval(56, 411, 27, 5, "#ab6336");
       }
-    } else if (key3 === "sketch" || key3 === "book") {
+    } else if (key5 === "sketch" || key5 === "book") {
       shadow();
       for (let i = 0; i < 3; i++) {
         const x = 18 + i * 4, y = 454 - i * 17;
@@ -5254,8 +7125,8 @@ var deskPet = (() => {
     }
   }
   var recent = /* @__PURE__ */ new Map();
-  function remember(id, key3) {
-    recent.set(id, [key3, ...(recent.get(id) || []).filter((k) => k !== key3)].slice(0, 2));
+  function remember(id, key5) {
+    recent.set(id, [key5, ...(recent.get(id) || []).filter((k) => k !== key5)].slice(0, 2));
   }
   function newScene(id, previous, native = false) {
     const prefs = photoSettings(id);
@@ -5289,7 +7160,7 @@ var deskPet = (() => {
     canvas.width = 720;
     canvas.height = 640;
     const ctx = canvas.getContext("2d");
-    const { period, time, key: key3 } = moment;
+    const { period, time, key: key5 } = moment;
     const [top, bottom, roof] = [
       ["#86caeb", "#ffe5ae", "#928eae"],
       ["#62b9ec", "#ddf5ff", "#7196b0"],
@@ -5329,7 +7200,7 @@ var deskPet = (() => {
     ctx.fillStyle = "#d6a985";
     ctx.fillRect(0, 449, 720, 81);
     if (!svg) oval(360, 476, 174, 15, "#573b6238");
-    const pose = moments[key3][0];
+    const pose = moments[key5][0];
     async function image(src) {
       if (!src.startsWith("data:image/svg+xml;") && new URL(src, document.baseURI).origin !== location.origin) throw Error("local artwork only");
       const img = new Image();
@@ -5353,7 +7224,7 @@ var deskPet = (() => {
         ctx.drawImage(img, 0, 0, img.width / frames, img.height, 130, 65, 460, 460);
       });
     }
-    drawActivity(ctx, key3 === "code" && skinMeta(id)?.builtin ? "tea" : key3, oval);
+    drawActivity(ctx, key5 === "code" && skinMeta(id)?.builtin ? "tea" : key5, oval);
     let reference;
     if (moment.prefs.mode === "custom" && moment.prefs.source) {
       const crop = document.createElement("canvas");
@@ -5383,14 +7254,14 @@ var deskPet = (() => {
     const sent = React.useRef(null);
     const mounted = React.useRef(null);
     async function send(photo) {
-      const valid = () => mounted.current === photo.scene;
+      const valid2 = () => mounted.current === photo.scene;
       setStatus("photo.sending");
       try {
-        const session = await openMomentChat(id, photo.origin, valid);
+        const session = await openMomentChat(id, photo.origin, valid2);
         const saved = await publishMoment(session, { ai: true, skin: id, name: photo.name, line: photo.line, url: photo.url });
-        if (valid()) setStatus(saved ? "photo.sent" : "photo.temporary");
+        if (valid2()) setStatus(saved ? "photo.sent" : "photo.temporary");
       } catch {
-        if (valid()) setStatus("photo.failed");
+        if (valid2()) setStatus("photo.failed");
       }
     }
     React.useEffect(() => {
@@ -5538,8 +7409,10 @@ var deskPet = (() => {
       )
     );
   }
-  var fields = ["appearances", "personalities", "poseOverrides", "movement", "defaultActions", "effectOverrides", "lines"];
+  var fields = ["modeLabels", "voices", "appearances", "personalities", "poseOverrides", "movement", "defaultActions", "effectOverrides", "lines"];
   var sections = [
+    ["stage.voice", ["voices"]],
+    ["mode.title", ["modeLabels"]],
     ["rig.look", ["appearances"]],
     ["profile.title", ["personalities"]],
     ["hub.drawing", ["poseOverrides"]],
@@ -5549,11 +7422,11 @@ var deskPet = (() => {
     ["lines.title", ["lines"]]
   ];
   function companionPatch(settings, id, base = {}, selected = fields) {
-    const belongs = (key3) => key3 === id || key3.startsWith(id + ":");
+    const belongs = (key5) => key5 === id || key5.startsWith(id + ":");
     const out = {};
     for (const field of selected) {
-      const keep = Object.entries(base[field] || {}).filter(([key3]) => !belongs(key3));
-      const take = Object.entries(settings[field] || {}).filter(([key3, value]) => belongs(key3) && (field !== "defaultActions" || value === true));
+      const keep = Object.entries(base[field] || {}).filter(([key5]) => !belongs(key5));
+      const take = Object.entries(settings[field] || {}).filter(([key5, value]) => belongs(key5) && (field !== "defaultActions" || value === true));
       out[field] = Object.fromEntries([...keep, ...take]);
     }
     return out;
@@ -5563,18 +7436,18 @@ var deskPet = (() => {
     const after = companionPatch(normalized, id);
     const canonical = (value) => JSON.stringify(value, (_, v) => v && typeof v === "object" && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => a.localeCompare(b))) : v);
     return sections.flatMap(([title, keys]) => {
-      const changed = keys.filter((key3) => {
-        if (!Object.hasOwn(raw, key3)) return false;
-        const map = raw[key3];
+      const changed = keys.filter((key5) => {
+        if (!Object.hasOwn(raw, key5)) return false;
+        const map = raw[key5];
         if (!map || typeof map !== "object" || Array.isArray(map)) throw Error("backup");
         const items = Object.keys(map).filter((k) => k === id || k.startsWith(id + ":"));
-        if (key3 === "defaultActions" && map[id] === false) return !!before[key3][id];
+        if (key5 === "defaultActions" && map[id] === false) return !!before[key5][id];
         if (!items.length && Object.keys(map).length) return false;
-        if (items.length !== Object.keys(after[key3]).length || items.some((k) => canonical(map[k]) !== canonical(after[key3][k]))) throw Error("backup");
-        return canonical(before[key3]) !== canonical(after[key3]);
+        if (items.length !== Object.keys(after[key5]).length || items.some((k) => canonical(map[k]) !== canonical(after[key5][k]))) throw Error("backup");
+        return canonical(before[key5]) !== canonical(after[key5]);
       });
       if (!changed.length) return [];
-      const hasValues = changed.some((key3) => Object.keys(after[key3]).length);
+      const hasValues = changed.some((key5) => Object.keys(after[key5]).length);
       return [{ title, changed, hasValues }];
     });
   }
@@ -5622,8 +7495,22 @@ var deskPet = (() => {
     function applyBackup() {
       const selected = restore.single ? restore.sections.filter((s) => choices.includes(s.title)).flatMap((s) => s.changed) : null;
       if (selected && !selected.length && !include) return;
-      const finish = (failed) => {
-        const ok = writeSettings(restore.single ? companionPatch(restore, restore.skin, store.get().settings, selected) : { ...restore, skin: target, companionStats: store.get().settings.companionStats });
+      const finish = async (failed) => {
+        setWorking(true);
+        const patch = (voices2) => restore.single ? companionPatch(restore, restore.skin, { ...store.get().settings, voices: voices2 }, selected) : { ...restore, skin: target, companionStats: store.get().settings.companionStats };
+        let ok;
+        try {
+          const current = store.get().settings.voices;
+          const next = patch(current);
+          if (!next.voices || JSON.stringify(current) === JSON.stringify(next.voices)) {
+            delete next.voices;
+            ok = writeSettings(next);
+          } else ok = await saveVoicePatch(patch);
+        } catch {
+          setMsg("hub.backupFailed");
+          setWorking(false);
+          return;
+        }
         setRestore(null);
         setMsg(failed.length ? { failed } : ok ? "v.done" : "");
         setWorking(false);
@@ -5658,11 +7545,11 @@ var deskPet = (() => {
         }
         const rows = data.personal ?? [];
         if (!Array.isArray(rows) || new Set(rows.map((row) => row.id)).size !== rows.length) throw Error();
-        const entries = rows.map(({ id, role, model }) => {
+        const entries = rows.map(({ id, role, model: model2 }) => {
           if (single && id !== settings.skin || typeof id !== "string" || !/^[a-z0-9][a-z0-9_-]{0,47}$/.test(id)) throw Error();
-          if (role && (!["name", "address", "prompt"].every((key3) => typeof role[key3] === "string") || !role.name.trim())) throw Error();
-          if (model && (!["provider", "model"].every((key3) => typeof model[key3] === "string") || model.reasoningEffort != null && typeof model.reasoningEffort !== "string")) throw Error();
-          return { id, role: role && { name: role.name, address: role.address, prompt: role.prompt }, model: model && { provider: model.provider, model: model.model, reasoningEffort: model.reasoningEffort } };
+          if (role && (!["name", "address", "prompt"].every((key5) => typeof role[key5] === "string") || !role.name.trim())) throw Error();
+          if (model2 && (!["provider", "model"].every((key5) => typeof model2[key5] === "string") || model2.reasoningEffort != null && typeof model2.reasoningEffort !== "string")) throw Error();
+          return { id, role: role && { name: role.name, address: role.address, prompt: role.prompt }, model: model2 && { provider: model2.provider, model: model2.model, reasoningEffort: model2.reasoningEffort } };
         });
         if (request === readVersion.current) {
           setPrivate(entries);
@@ -5710,7 +7597,7 @@ var deskPet = (() => {
               "data-restore-field": title,
               checked: choices.includes(title),
               disabled: working,
-              onChange: (e) => setChoices(e.target.checked ? [...choices, title] : choices.filter((key3) => key3 !== title))
+              onChange: (e) => setChoices(e.target.checked ? [...choices, title] : choices.filter((key5) => key5 !== title))
             })
           ))
         ),
@@ -5718,7 +7605,7 @@ var deskPet = (() => {
           "details",
           { style: { width: "100%" } },
           h("summary", null, t("hub.review")),
-          privateData.map(({ id, role, model }) => h("pre", { key: id, className: "dp-prompt" }, [id, role?.name, role?.address, role?.prompt, model?.provider, model?.model, model?.reasoningEffort].filter(Boolean).join("\n"))),
+          privateData.map(({ id, role, model: model2 }) => h("pre", { key: id, className: "dp-prompt" }, [id, role?.name, role?.address, role?.prompt, model2?.provider, model2?.model, model2?.reasoningEffort].filter(Boolean).join("\n"))),
           h("label", { className: "dp-toggle" }, t("hub.trust"), h("input", { type: "checkbox", role: "switch", checked: include, disabled: working, "data-action": "include-private", onChange: (e) => setInclude(e.target.checked) }))
         ),
         button(t(include ? "hub.apply" : restore.single ? "hub.restorePicked" : "prefs.backupConfirm"), applyBackup, { disabled: working || !!(restore.single && (missing || !include && !choices.length)), "data-action": "restore-settings" }),
@@ -5726,7 +7613,7 @@ var deskPet = (() => {
       ),
       msg && h("p", { role: "status" }, msg.failed ? t("hub.partial") + " " + msg.failed.join(", ") : t(msg)),
       h("h4", null, t("v.diagnostics")),
-      h("div", { className: "dp-note" }, t("meta.title") + " 2.19.0 · " + t("prefs.diagnostic", {
+      h("div", { className: "dp-note" }, t("meta.title") + " 2.20.0-beta.8 · " + t("prefs.diagnostic", {
         name: skinText2(skin?.name) || snap.settings.skin,
         version: skin?.version || "—",
         count: skin?.kind === "slime" ? "SVG" : t("preview.coverage", { n: Object.keys(skin?.poses || {}).length, total: poseKeys.length }),
@@ -5735,8 +7622,8 @@ var deskPet = (() => {
       h("div", { className: "dp-note" }, t("skin.store") + " · " + (skins.offline || skins.error ? t("skin.cached") : t("prefs.catalogCount", { n: skins.catalog.length })) + " · " + t("notify.label") + " · " + (!snap.settings.notifyOnComplete ? t("prefs.notifyOff") : snap.notifyError || t(snap.notifyOffline ? "notify.offline" : permission.label))),
       skin?.needsRepair && h("p", { className: "dp-warning" }, t("skin.damaged")),
       report && skin && h("div", { className: "dp-note" }, t("hub.assets") + " · " + (skin.needsRepair ? t("skin.damaged") : skin.kind === "slime" ? "SVG" : Object.keys(skin.poses || {}).length + "/" + poseKeys.length) + " · " + t("hub.reactions") + " " + Object.values(skin.motion?.reactions || {}).flat().length + " · " + t("lines.title") + " " + Object.values(skin.speech || {}).reduce((sum, events) => sum + Object.values(events).flat().length, 0)),
-      audit?.broken.length > 0 && h("p", { className: "dp-warning" }, t("maker.missingFrame") + " " + audit.broken.map(([key3]) => t("pose." + key3)).join(" · ")),
-      audit?.inactive.length > 0 && h("p", { className: "dp-warning" }, t("hub.inactiveIdle") + " " + audit.inactive.map((key3) => t("pose." + key3)).join(" · ")),
+      audit?.broken.length > 0 && h("p", { className: "dp-warning" }, t("maker.missingFrame") + " " + audit.broken.map(([key5]) => t("pose." + key5)).join(" · ")),
+      audit?.inactive.length > 0 && h("p", { className: "dp-warning" }, t("hub.inactiveIdle") + " " + audit.inactive.map((key5) => t("pose." + key5)).join(" · ")),
       report && h(
         "div",
         { className: "dp-note", role: "status" },
@@ -5806,12 +7693,12 @@ var deskPet = (() => {
       const ticket = {};
       request.current = ticket;
       setAsking(true);
-      const valid = () => request.current === ticket && store.get().settings.skin === id;
+      const valid2 = () => request.current === ticket && store.get().settings.skin === id;
       try {
-        await openMomentChat(id, store.get().speechScope, valid, () => chatPhotoPrompt(id, t));
-        if (valid()) close2();
+        await openMomentChat(id, store.get().speechScope, valid2, () => chatPhotoPrompt(id, t));
+        if (valid2()) close2();
       } catch {
-        if (valid()) setPanel({ photoFor: id, fallback: true });
+        if (valid2()) setPanel({ photoFor: id, fallback: true });
       } finally {
         if (request.current === ticket) {
           request.current = null;
@@ -6801,8 +8688,8 @@ var deskPet = (() => {
   }
   function superseded() {
     try {
-      var owner = window[OWNER_KEY];
-      return typeof owner === "string" && owner.length > 0 && owner !== MODULE_TOKEN;
+      var owner2 = window[OWNER_KEY];
+      return typeof owner2 === "string" && owner2.length > 0 && owner2 !== MODULE_TOKEN;
     } catch (error) {
       return false;
     }
@@ -6858,7 +8745,20 @@ var deskPet = (() => {
     var setPosition = posPair[1];
     var dragTick = React.useState(0);
     var bumpDrag = dragTick[1];
-    var size = clampSize(snapshot.settings.size);
+    const requestedSize = clampSize(snapshot.settings.size);
+    const [viewport, setViewport] = React.useState(() => [window.innerWidth, window.innerHeight]);
+    React.useEffect(() => {
+      const update = () => setViewport([window.innerWidth, window.innerHeight]);
+      window.addEventListener("resize", update);
+      return () => window.removeEventListener("resize", update);
+    }, []);
+    const surface = snapshot.settings.snapToSurface && snapshot.anchor;
+    const size = Math.max(32, Math.floor(Math.min(
+      requestedSize,
+      viewport[0] - 16,
+      viewport[1] - 16,
+      surface && Number.isFinite(surface.top) ? Math.max(32, surface.top - 8) : Infinity
+    )));
     var skin = normalizeSkin(snapshot.settings.skin);
     var skinKind = skinKindOf(skin);
     const meta = skinMeta(skin);
@@ -7018,7 +8918,7 @@ var deskPet = (() => {
       };
     }, []);
     React.useEffect(function() {
-      if (inactive || snapshot.hide || superseded()) {
+      if (inactive || snapshot.hide || snapshot.stage || snapshot.desktopId || superseded()) {
         hoverRef.current = false;
         setHovered(false);
         return;
@@ -7082,9 +8982,9 @@ var deskPet = (() => {
           frameRef.current = 0;
         }
       };
-    }, [inactive, attentive, snapshot.hide]);
+    }, [inactive, attentive, snapshot.hide, snapshot.stage, snapshot.desktopId]);
     var dragging = dragRef.current !== null;
-    var hidden = !!snapshot.desktopId || !!snapshot.hide || hovered && !!passThrough !== ctrlDown && !dragging;
+    var hidden = !!snapshot.stage || !!snapshot.desktopId || !!snapshot.hide || hovered && !!passThrough !== ctrlDown && !dragging;
     var interactive = !hidden && (passThrough ? ctrlDown || dragging : true);
     function onPointerDown(event) {
       if (!interactive || dragRef.current || event.button !== 0) return;
@@ -7226,7 +9126,7 @@ var deskPet = (() => {
     const carrying = dragging && dragRef.current.moved;
     const state = usePetPose(snapshot, carrying || !!flight, petRef, inactive || hidden);
     const pose = flight ? flight.pose : state.pose;
-    useDesktop(snapshot, skin, pose, size, animated && !prefersReducedMotion(), meta?.revision);
+    useDesktop(snapshot, skin, pose, requestedSize, animated && !prefersReducedMotion(), meta?.revision);
     const pastime2 = state.pastime;
     useCompanionTime(skin, !!snapshot.settings.companionStats && !!position && !hidden && !inactive && !superseded());
     const chibi = isChibiCompanion(meta);
@@ -7318,8 +9218,8 @@ var deskPet = (() => {
       if (!cache || flight || carrying && !physics) return;
       const events = chibi ? Object.keys(meta.poses) : carrying ? ["rising", "falling", "landing"] : dragging ? ["petted", "grabbed"] : snapshot.running ? ["reading", "working-calm", "idle-calm"] : [];
       for (const event of events) {
-        const key3 = localPose(snapshot.settings, meta, event) || event;
-        const art2 = meta.poses[key3];
+        const key5 = localPose(snapshot.settings, meta, event) || event;
+        const art2 = meta.poses[key5];
         for (const src of chibi ? Object.values(art2 || {}) : [art2?.body, art2?.blink]) {
           if (!src || cache.has(src)) continue;
           const img = new window.Image();
@@ -7444,7 +9344,7 @@ var deskPet = (() => {
               decorations: snapshot.settings.decorations,
               effect: snapshot.settings.effectOverrides[skin]?.[pose] ?? bundle?.effect,
               reaction: snapshot.reaction,
-              animated: animated && !snapshot.hide && !snapshot.desktopId,
+              animated: animated && !snapshot.hide && !snapshot.desktopId && !snapshot.stage,
               suspended: inactive || hidden
             }) : h(WhaleArt, { reactionEffect: bundle?.effect, event: pose, pose: frame || pose, literal: !!frame, level, size, skin: art?.id || skin })
           ) : h(PetArt, { level, size, pose: frame || pose })
@@ -7479,6 +9379,7 @@ var deskPet = (() => {
           size
         })
       ),
+      snapshot.stage && h(Stage, { key: snapshot.stage.id, stage: snapshot.stage }),
       point && h(Quick, { point, close: () => setPoint(null) })
     );
   }
@@ -7493,6 +9394,8 @@ var deskPet = (() => {
     tools: "hub.stats"
   };
   var destinations = [
+    ["installed", ".dp-mode-labels", "mode.title mode.enter mode.exit stage.open"],
+    ["preferences", '[data-action="voice-setup"]', "stage.voice stage.language stage.voiceName stage.rate stage.volume stage.cloud stage.read mic.title mic.local mic.language mic.hold mic.barge"],
     ["installed", ".dp-persona", "role.title role.prompt role.address"],
     ["installed", ".dp-models", "model.title photo.mode photo.context"],
     ["installed", '[data-action="preview-toggle"]', "preview.open profile.title fx.title"],
@@ -7523,13 +9426,13 @@ var deskPet = (() => {
     const query = text.trim().toLowerCase();
     const matches = [];
     if (query) {
-      const index = [...destinations, ...Object.entries(groups).map(([key3, values]) => [
+      const index = [...destinations, ...Object.entries(groups).map(([key5, values]) => [
         "preferences",
-        '[data-group="' + key3 + '"]',
-        "group." + key3 + " " + values.split(" ").map((v) => v.includes(".") ? v : v + ".label").join(" ")
+        '[data-group="' + key5 + '"]',
+        "group." + key5 + " " + values.split(" ").map((v) => v.includes(".") ? v : v + ".label").join(" ")
       ])];
       for (const [tab, selector2, keys] of index) {
-        const labels = keys.split(" ").map((key3) => t(key3));
+        const labels = keys.split(" ").map((key5) => t(key5));
         const found = labels.filter((label2) => label2.toLowerCase().includes(query));
         if (found.length) matches.push({ tab, selector: selector2, advanced: keys.startsWith("create.advanced"), title: [.../* @__PURE__ */ new Set([labels[0], ...found])].join(" · ") });
       }
@@ -7596,65 +9499,65 @@ var deskPet = (() => {
     const [undo, setUndo] = React.useState(null);
     const lang = language || services.language();
     const prefix = skin.id + ":" + lang + ":";
-    const custom = (key3) => draft ? [].concat(draft[lang]?.[key3] || "").join("\n") : settings.lines[prefix + key3] || "";
+    const custom = (key5) => draft ? [].concat(draft[lang]?.[key5] || "").join("\n") : settings.lines[prefix + key5] || "";
     const idle = speechEvents.slice(5);
-    const modified = speechEvents.some((key3) => custom(key3).trim());
+    const modified = speechEvents.some((key5) => custom(key5).trim());
     function reset() {
       setLimited("");
-      setUndo({ prefix, values: draft ? draft[lang] : Object.fromEntries(Object.entries(settings.lines).filter(([key3]) => key3.startsWith(prefix))) });
+      setUndo({ prefix, values: draft ? draft[lang] : Object.fromEntries(Object.entries(settings.lines).filter(([key5]) => key5.startsWith(prefix))) });
       if (draft) return onEdit({ ...draft, [lang]: {} });
-      writeSettings({ lines: Object.fromEntries(Object.entries(settings.lines).filter(([key3]) => !key3.startsWith(prefix))) });
+      writeSettings({ lines: Object.fromEntries(Object.entries(settings.lines).filter(([key5]) => !key5.startsWith(prefix))) });
     }
     function restore() {
       if (draft) onEdit({ ...draft, [lang]: undo.values });
       else writeSettings({ lines: { ...settings.lines, ...undo.values } });
       setUndo(null);
     }
-    function change2(key3, input) {
+    function change2(key5, input) {
       setUndo(null);
       const value = limitLines(input);
-      setLimited(input === value ? "" : prefix + key3);
-      if (draft) return onEdit({ ...draft, [lang]: { ...draft[lang], [key3]: value.split("\n") } });
+      setLimited(input === value ? "" : prefix + key5);
+      if (draft) return onEdit({ ...draft, [lang]: { ...draft[lang], [key5]: value.split("\n") } });
       const lines = { ...settings.lines };
-      if (value) lines[prefix + key3] = value;
-      else delete lines[prefix + key3];
+      if (value) lines[prefix + key5] = value;
+      else delete lines[prefix + key5];
       writeSettings({ lines });
     }
-    function row(key3) {
-      const title = t((["hello", "peek", "stretch"].includes(key3) ? "lines." : "pose.") + key3);
-      const id = "dpet-line-" + key3;
-      const enabled = draft || !settings.basicMode && settings.animations && settings.routines && !settings.defaultActions[skin.id] && !settings.poseOverrides[skin.id]?.[key3];
-      const sets = (enabled && skin.motion?.reactions?.[key3] || []).map((row2) => row2[lang]).filter(Boolean);
-      const samples = custom(key3).trim() && !draft ? customLines(custom(key3)) : [.../* @__PURE__ */ new Set([...sets, ...custom(key3).trim() ? customLines(custom(key3)) : [].concat(skin.speech?.[lang]?.[key3] || preset2(skin, key3, lang))])];
+    function row(key5) {
+      const title = t((["hello", "peek", "stretch"].includes(key5) ? "lines." : "pose.") + key5);
+      const id = "dpet-line-" + key5;
+      const enabled = draft || !settings.basicMode && settings.animations && settings.routines && !settings.defaultActions[skin.id] && !settings.poseOverrides[skin.id]?.[key5];
+      const sets = (enabled && skin.motion?.reactions?.[key5] || []).map((row2) => row2[lang]).filter(Boolean);
+      const samples = custom(key5).trim() && !draft ? customLines(custom(key5)) : [.../* @__PURE__ */ new Set([...sets, ...custom(key5).trim() ? customLines(custom(key5)) : [].concat(skin.speech?.[lang]?.[key5] || preset2(skin, key5, lang))])];
       return h(
         "div",
-        { key: key3 },
+        { key: key5 },
         h(
           "div",
           { className: "dp-line" },
           h("label", { htmlFor: id }, title),
           h("textarea", {
             id,
-            rows: draft ? 2 : custom(key3).split("\n").length,
+            rows: draft ? 2 : custom(key5).split("\n").length,
             lang,
-            "data-line": key3,
-            placeholder: preset2(skin, key3, lang),
-            value: custom(key3),
-            onChange: (event) => change2(key3, event.target.value)
+            "data-line": key5,
+            placeholder: preset2(skin, key5, lang),
+            value: custom(key5),
+            onChange: (event) => change2(key5, event.target.value)
           }),
           h("button", {
             type: "button",
-            "data-preview-line": key3,
-            "aria-pressed": example === key3,
+            "data-preview-line": key5,
+            "aria-pressed": example === key5,
             "aria-label": t("lines.preview") + " · " + title,
-            onClick: () => setExample(example === key3 ? "" : key3)
+            onClick: () => setExample(example === key5 ? "" : key5)
           }, t("lines.preview"))
         ),
-        limited === prefix + key3 && h("small", { role: "status", className: "dp-note", "data-limit": key3 }, t("lines.limited")),
-        example === key3 && h(
+        limited === prefix + key5 && h("small", { role: "status", className: "dp-note", "data-limit": key5 }, t("lines.limited")),
+        example === key5 && h(
           "div",
           { className: "dp-example", role: "status", lang },
-          sets.length > 0 && h("div", { className: "dp-note" }, t(!draft && custom(key3).trim() ? "hub.localWins" : "hub.setWins")),
+          sets.length > 0 && h("div", { className: "dp-note" }, t(!draft && custom(key5).trim() ? "hub.localWins" : "hub.setWins")),
           samples.map((text, index) => h(Bubble, { key: index, text }))
         )
       );
@@ -7705,7 +9608,7 @@ var deskPet = (() => {
     return h(
       "select",
       { "aria-label": label2, "data-action": id, value, onChange: (e) => onChange(e.target.value) },
-      keys.map((key3) => h("option", { key: key3, value: key3 }, title(key3)))
+      keys.map((key5) => h("option", { key: key5, value: key5 }, title(key5)))
     );
   }
   function nextVersion(current) {
@@ -7715,7 +9618,7 @@ var deskPet = (() => {
   function Submission({ skin, pack, preview, t, catalog, target, account = "" }) {
     const settings = useSnapshot(["settings"]).settings;
     const [approvedLines, setApprovedLines] = React.useState(null);
-    const custom = !pack && Object.entries(settings.lines).some(([key3, line]) => key3.startsWith(skin.id + ":") && line.trim());
+    const custom = !pack && Object.entries(settings.lines).some(([key5, line]) => key5.startsWith(skin.id + ":") && line.trim());
     const personal = custom ? localSpeech(skin, settings.lines) : null;
     const content = JSON.stringify([skin.id, skin.version, skin.revision, skin.speech, skin.persona, personal]);
     const include = custom && approvedLines === content;
@@ -7747,25 +9650,25 @@ var deskPet = (() => {
     const [message, setMessage] = React.useState("");
     const [url, setUrl] = React.useState("");
     const name = fields2.github.trim();
-    const valid = login.test(name);
-    function change2(key3, value) {
-      setFields({ ...fields2, [key3]: value });
+    const valid2 = login.test(name);
+    function change2(key5, value) {
+      setFields({ ...fields2, [key5]: value });
       setConfirm(null);
       setMessage("");
       setUrl("");
     }
-    function field(key3, maxLength) {
+    function field(key5, maxLength) {
       return h(
         "label",
-        { key: key3 },
-        key3 === "id" ? "ID" : t("sub." + key3),
-        h(key3.startsWith("desc") ? "textarea" : "input", {
-          "data-submission": key3,
-          readOnly: key3 === "id" && !!previous,
-          value: fields2[key3],
+        { key: key5 },
+        key5 === "id" ? "ID" : t("sub." + key5),
+        h(key5.startsWith("desc") ? "textarea" : "input", {
+          "data-submission": key5,
+          readOnly: key5 === "id" && !!previous,
+          value: fields2[key5],
           maxLength,
           rows: 3,
-          onChange: (e) => change2(key3, e.target.value)
+          onChange: (e) => change2(key5, e.target.value)
         })
       );
     }
@@ -7774,7 +9677,7 @@ var deskPet = (() => {
       if (!previous && catalog.some((item) => item.id === fields2.id.trim())) return setMessage("sub.conflict");
       if (previous && previous.github?.toLowerCase() !== name.toLowerCase()) return setMessage("sub.owner");
       if (previous && fields2.version.trim().localeCompare(previous.version, "en", { numeric: true }) <= 0) return setMessage("sub.badVersion");
-      if (!valid || !fields2.rightsConfirmed || ["author", "zh", "en", "descZh", "descEn", "license"].some((k) => !fields2[k].trim()))
+      if (!valid2 || !fields2.rightsConfirmed || ["author", "zh", "en", "descZh", "descEn", "license"].some((k) => !fields2[k].trim()))
         return setMessage("sub.invalid");
       const checking = publish && !confirm;
       setBusy(true);
@@ -7898,7 +9801,7 @@ var deskPet = (() => {
           Object.keys(speech).length ? Object.entries(speech).map(([lang, lines]) => h(
             "div",
             { key: lang, lang },
-            Object.entries(lines).map(([key3, line]) => h("div", { key: key3 }, lang + " · " + key3 + " — " + [].concat(line).join(" · ")))
+            Object.entries(lines).map(([key5, line]) => h("div", { key: key5 }, lang + " · " + key5 + " — " + [].concat(line).join(" · ")))
           )) : t("sub.noLines")
         ),
         h("label", { className: "dp-consent" }, h("input", {
@@ -7929,8 +9832,8 @@ var deskPet = (() => {
             "div",
             { className: "dp-actions" },
             link(home + "/fork", t("sub.forkLink")),
-            valid && link("https://github.com/" + name + "/dsh-desk-pet-skins/upload/main", t("sub.upload")),
-            valid && link(home + "/compare/main..." + name + ":dsh-desk-pet-skins:main?expand=1&title=" + encodeURIComponent("companion: " + fields2.id + " v" + fields2.version), t("sub.compare"))
+            valid2 && link("https://github.com/" + name + "/dsh-desk-pet-skins/upload/main", t("sub.upload")),
+            valid2 && link(home + "/compare/main..." + name + ":dsh-desk-pet-skins:main?expand=1&title=" + encodeURIComponent("companion: " + fields2.id + " v" + fields2.version), t("sub.compare"))
           )
         )
       )
@@ -8074,7 +9977,7 @@ var deskPet = (() => {
     const clock2 = timing(event, current, meta.motion, idleActivities.includes(event) ? idleDuration(meta.personality) : null);
     const frames = playback({ intro: current.start || [], loop, end: current.end }, clock2);
     const missing = !loop.length || frames.some((f) => !art[f.key]);
-    const key3 = frames[step]?.key;
+    const key5 = frames[step]?.key;
     const [draft, setDraft] = React.useState(null);
     const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
     React.useEffect(() => {
@@ -8114,13 +10017,13 @@ var deskPet = (() => {
         }, t(step < 0 ? "hub.trySet" : "hub.stopSet")),
         h("span", { className: "dp-note" }, t(missing ? "maker.missingFrame" : clock2.compressed ? "hub.fit" : "hub.quickHint"))
       ),
-      key3 && draft?.poses[key3] && h(
+      key5 && draft?.poses[key5] && h(
         "div",
         { className: "dp-actions", "data-action": "reaction-sample" },
         h(
           "div",
           { "data-pet-pose": event, "data-pet-animated": String(!reduced), "data-pet-fx-enabled": String(!reduced), style: { position: "relative", width: 104, height: 104 } },
-          h(WhaleArt, { draft, pose: key3, event, size: 104, level: actions[event]?.level, reactionEffect: current.effect, frame: reduced ? 0 : null })
+          h(WhaleArt, { draft, pose: key5, event, size: 104, level: actions[event]?.level, reactionEffect: current.effect, frame: reduced ? 0 : null })
         ),
         h("span", { style: { overflowWrap: "anywhere", flex: 1 } }, current[services.language()] || current.zh || current.en)
       )
@@ -8135,7 +10038,7 @@ var deskPet = (() => {
     const options = groups2[event] || [];
     const i = Math.min(index, options.length - 1);
     const current = options[i];
-    const available = poseKeys.filter((key3) => art[key3]);
+    const available = poseKeys.filter((key5) => art[key5]);
     const idle = meta.pastimes || [];
     const activeIdle = idle.length ? idle : idleDefaults(meta.personality);
     const name = (k) => t(["stretch", "peek"].includes(k) ? "hub." + k : "pose." + k);
@@ -8151,7 +10054,7 @@ var deskPet = (() => {
       return h("label", null, title, h(
         "select",
         { "aria-label": title || t("seq.add"), value, "data-action": action, disabled: locked, onChange: (e) => change2(e.target.value) },
-        values.map((key3) => h("option", { key: key3, value: key3 }, label2(key3)))
+        values.map((key5) => h("option", { key: key5, value: key5 }, label2(key5)))
       ));
     }
     return h(
@@ -8159,22 +10062,22 @@ var deskPet = (() => {
       { name: "dp-making", className: "dp-community dp-reactions", onToggle: (e) => setOpen(e.currentTarget.open) },
       h("summary", null, t("hub.reactions")),
       h("p", { className: "dp-note" }, t("hub.idleHint")),
-      h("div", { className: "dp-actions" }, idleActivities.map((key3) => h("label", { key: key3 }, h("input", {
+      h("div", { className: "dp-actions" }, idleActivities.map((key5) => h("label", { key: key5 }, h("input", {
         type: "checkbox",
-        checked: idle.includes(key3),
-        "data-idle": key3,
+        checked: idle.includes(key5),
+        "data-idle": key5,
         disabled: locked,
-        onChange: (e) => setMeta({ ...meta, pastimes: e.target.checked ? [...idle, key3] : idle.filter((k) => k !== key3) })
-      }), name(key3)))),
+        onChange: (e) => setMeta({ ...meta, pastimes: e.target.checked ? [...idle, key5] : idle.filter((k) => k !== key5) })
+      }), name(key5)))),
       h("p", { className: "dp-note" }, t("hub.reactionHint")),
       h(
         "div",
         { className: "dp-maker-meta" },
-        select(t("bind.event"), reactionEvents, event, (key3) => {
-          setEvent(key3);
+        select(t("bind.event"), reactionEvents, event, (key5) => {
+          setEvent(key5);
           setIndex(0);
           setUndo(null);
-        }, (key3) => (idleActivities.includes(key3) ? t("hub.idleOnly") + " · " : "") + name(key3), "reaction-event"),
+        }, (key5) => (idleActivities.includes(key5) ? t("hub.idleOnly") + " · " : "") + name(key5), "reaction-event"),
         current && select(t("hub.reactions"), options.map((_, n) => String(n)), String(i), (v) => setIndex(Number(v)), (v) => t("hub.route", { n: Number(v) + 1 }), "reaction-choice")
       ),
       h(
@@ -8209,13 +10112,13 @@ var deskPet = (() => {
             "div",
             { className: "dp-actions", key: phase },
             h("span", null, t("seq." + phase)),
-            list.map((key3, n) => h("button", {
+            list.map((key5, n) => h("button", {
               type: "button",
               key: n,
               disabled: locked || phase === "loop" && list.length === 1,
               title: t("hub.removeFrame"),
               onClick: () => update({ [phase]: list.filter((_, j) => j !== n) })
-            }, name(key3) + (art[key3] ? "" : " ⚠") + " ×")),
+            }, name(key5) + (art[key5] ? "" : " ⚠") + " ×")),
             list.length < 24 && select("", ["", ...available], "", (v) => v && update({ [phase]: list.concat(v) }), (k) => k ? name(k) : t("seq.add"), "reaction-" + phase)
           );
         }),
@@ -8299,15 +10202,15 @@ var deskPet = (() => {
       }
       return cache.get(src);
     }
-    for (const [key3, { body, ...rest }] of Object.entries(skin.poses)) {
+    for (const [key5, { body, ...rest }] of Object.entries(skin.poses)) {
       const file = await load(body);
       if (!decoded.has(file)) decoded.set(file, await framesFrom([file], bounds2));
       const item = { ...decoded.get(file) };
       item.file = file;
-      item.clip = skin.motion?.strips?.[key3];
+      item.clip = skin.motion?.strips?.[key5];
       item.layers = {};
       for (const [layer, src] of Object.entries(rest)) item.layers[layer] = await load(src);
-      art[key3] = item;
+      art[key5] = item;
     }
     const motion = skin.motion || {};
     return { art, draft: skin.speech || {}, meta: {
@@ -8356,12 +10259,12 @@ var deskPet = (() => {
     });
     return connection;
   }
-  async function draftStore(value, key3 = "current", createOnly = false) {
+  async function draftStore(value, key5 = "current", createOnly = false) {
     const db = await open();
     return new Promise((resolve, reject) => {
       const tx = db.transaction("draft", value === void 0 ? "readonly" : "readwrite");
       const store2 = tx.objectStore("draft");
-      const request = value === void 0 ? store2.get(key3) : value === null ? store2.delete(key3) : createOnly ? store2.add(value, key3) : store2.put(value, key3);
+      const request = value === void 0 ? store2.get(key5) : value === null ? store2.delete(key5) : createOnly ? store2.add(value, key5) : store2.put(value, key5);
       const timer = value !== void 0 && window.setTimeout?.(() => {
         try {
           tx.abort();
@@ -8495,11 +10398,11 @@ var deskPet = (() => {
     React.useEffect(() => {
       if (!expanded || !available || storage === "loading") return;
       let active = true;
-      Promise.all(slots.filter((key3) => key3 !== slot).map(async (key3) => {
-        const saved = unsaved.get(key3) || await draftStore(void 0, key3);
+      Promise.all(slots.filter((key5) => key5 !== slot).map(async (key5) => {
+        const saved = unsaved.get(key5) || await draftStore(void 0, key5);
         const label2 = saved?.meta?.label || saved?.meta?.zh || saved?.meta?.en || saved?.meta?.id;
         const cover = saved?.art?.["idle-calm"];
-        return [key3, saved ? { label: label2, savedAt: saved.savedAt, file: cover?.still || cover?.file } : null];
+        return [key5, saved ? { label: label2, savedAt: saved.savedAt, file: cover?.still || cover?.file } : null];
       })).then((entries) => {
         if (active) setDirectory(Object.fromEntries(entries));
       }).catch(() => {
@@ -8519,10 +10422,10 @@ var deskPet = (() => {
         const recovery = unsaved.get(slot);
         const data = recovery || saved;
         if (data) {
-          const restored = Object.fromEntries(Object.entries(data.art).map(([key3, item]) => [key3, view(item)]));
+          const restored = Object.fromEntries(Object.entries(data.art).map(([key5, item]) => [key5, view(item)]));
           baseline.current = { meta: data.meta, draft: data.draft, art: restored };
           setSavedAt(saved?.savedAt || 0);
-          setAdvanced(data.advanced ?? (Object.keys(data.art).some((key3) => key3 !== "idle-calm") || !!(data.meta.persona || data.meta.sequences || data.meta.reactions || data.meta.motion || !data.meta.id)));
+          setAdvanced(data.advanced ?? (Object.keys(data.art).some((key5) => key5 !== "idle-calm") || !!(data.meta.persona || data.meta.sequences || data.meta.reactions || data.meta.motion || !data.meta.id)));
           setMeta(data.meta);
           setDraft(data.draft);
           setArt(restored);
@@ -8549,7 +10452,7 @@ var deskPet = (() => {
       };
     }, []);
     function snapshot() {
-      const items = Object.fromEntries(Object.entries(art).map(([key3, item]) => [key3, { ...item, url: void 0 }]));
+      const items = Object.fromEntries(Object.entries(art).map(([key5, item]) => [key5, { ...item, url: void 0 }]));
       return { advanced, meta, draft, art: items, savedAt: Date.now() };
     }
     async function duplicate() {
@@ -8608,19 +10511,19 @@ var deskPet = (() => {
     const locked = busy || working || !ready;
     const { allSequences, broken, inactive } = inspectMotion(meta, art, idleDefaults(meta.personality));
     const incomplete = locked || !meta.id || invalidId || !art["idle-calm"] || !!batch || broken.length > 0;
-    function replaced(prev, key3) {
-      if (!prev.motion?.whaleCorners?.includes(key3)) return prev;
-      return { ...prev, motion: { ...prev.motion, whaleCorners: prev.motion.whaleCorners.filter((k) => k !== key3) } };
+    function replaced(prev, key5) {
+      if (!prev.motion?.whaleCorners?.includes(key5)) return prev;
+      return { ...prev, motion: { ...prev.motion, whaleCorners: prev.motion.whaleCorners.filter((k) => k !== key5) } };
     }
-    function remove(key3) {
+    function remove(key5) {
       setBatch(null);
       const copy = { ...art };
-      URL.revokeObjectURL(copy[key3].url);
-      urls.current.delete(copy[key3].url);
-      delete copy[key3];
-      setMeta((prev) => ({ ...replaced(prev, key3), preview: key3 === "idle-calm" ? void 0 : prev.preview }));
-      if (Object.values(meta.bindings || {}).includes(key3)) {
-        const bindings = Object.fromEntries(Object.entries(meta.bindings).filter(([, target]) => target !== key3));
+      URL.revokeObjectURL(copy[key5].url);
+      urls.current.delete(copy[key5].url);
+      delete copy[key5];
+      setMeta((prev) => ({ ...replaced(prev, key5), preview: key5 === "idle-calm" ? void 0 : prev.preview }));
+      if (Object.values(meta.bindings || {}).includes(key5)) {
+        const bindings = Object.fromEntries(Object.entries(meta.bindings).filter(([, target]) => target !== key5));
         setMeta((prev) => ({ ...prev, bindings }));
       }
       setArt(copy);
@@ -8632,8 +10535,8 @@ var deskPet = (() => {
         sequences[event] = Object.fromEntries(Object.entries(seq).map(([phase, list]) => [phase, Array.isArray(list) ? list.filter((k) => art[k]) : list]));
       }
       const reactions = {};
-      for (const [key3, items] of Object.entries(meta.reactions || {})) {
-        reactions[key3] = items.map((item) => ({ ...item, ...Object.fromEntries(["start", "loop", "end"].map((phase) => [phase, (item[phase] || []).filter((k) => art[k])])) })).filter((item) => item.loop.length);
+      for (const [key5, items] of Object.entries(meta.reactions || {})) {
+        reactions[key5] = items.map((item) => ({ ...item, ...Object.fromEntries(["start", "loop", "end"].map((phase) => [phase, (item[phase] || []).filter((k) => art[k])])) })).filter((item) => item.loop.length);
       }
       const repaired = { ...meta, sequences, reactions };
       setRepairUndo({ meta, repaired });
@@ -8655,7 +10558,7 @@ var deskPet = (() => {
         setAdvanced(true);
         setMeta(data.meta);
         setDraft(data.draft);
-        setArt(Object.fromEntries(Object.entries(data.art).map(([key3, item]) => [key3, view(item)])));
+        setArt(Object.fromEntries(Object.entries(data.art).map(([key5, item]) => [key5, view(item)])));
         setCopying(false);
       } catch {
         setError("maker.error");
@@ -8694,20 +10597,20 @@ var deskPet = (() => {
       try {
         const next = { ...art };
         let updated = { ...meta, bindings: { ...meta.bindings } };
-        for (const { file, key: key3 } of batch) {
+        for (const { file, key: key5 } of batch) {
           const item = await framesFrom([file], bounds);
           if (item.clip) item.clip.fps = fps;
-          next[key3] = item;
-          updated = replaced(updated, key3);
-          updated.bindings[key3] = "";
-          if (key3 === "idle-calm") updated.preview = void 0;
+          next[key5] = item;
+          updated = replaced(updated, key5);
+          updated.bindings[key5] = "";
+          if (key5 === "idle-calm") updated.preview = void 0;
         }
         if (new Set(Object.values(next).map((item) => item.size)).size !== 1) throw Error("maker.canvas");
-        for (const { key: key3 } of batch) {
-          next[key3] = view(next[key3]);
-          if (art[key3]) {
-            URL.revokeObjectURL(art[key3].url);
-            urls.current.delete(art[key3].url);
+        for (const { key: key5 } of batch) {
+          next[key5] = view(next[key5]);
+          if (art[key5]) {
+            URL.revokeObjectURL(art[key5].url);
+            urls.current.delete(art[key5].url);
           }
         }
         setArt(next);
@@ -8720,20 +10623,20 @@ var deskPet = (() => {
         setWorking(false);
       }
     }
-    async function choose(key3, files) {
+    async function choose(key5, files) {
       if (!files.length || locked) return;
       setBatch(null);
       setWorking(true);
       try {
         const item = await framesFrom(files, bounds);
-        if (Object.entries(art).some(([id, old]) => id !== key3 && old.size !== item.size)) throw Error("maker.canvas");
+        if (Object.entries(art).some(([id, old]) => id !== key5 && old.size !== item.size)) throw Error("maker.canvas");
         if (item.clip) item.clip.fps = fps;
-        if (art[key3]) {
-          URL.revokeObjectURL(art[key3].url);
-          urls.current.delete(art[key3].url);
+        if (art[key5]) {
+          URL.revokeObjectURL(art[key5].url);
+          urls.current.delete(art[key5].url);
         }
-        setMeta((prev) => ({ ...replaced(prev, key3), preview: key3 === "idle-calm" ? void 0 : prev.preview, bindings: { ...prev.bindings, [key3]: "" } }));
-        setArt({ ...art, [key3]: view(item) });
+        setMeta((prev) => ({ ...replaced(prev, key5), preview: key5 === "idle-calm" ? void 0 : prev.preview, bindings: { ...prev.bindings, [key5]: "" } }));
+        setArt({ ...art, [key5]: view(item) });
         setError("");
       } catch (err) {
         setError(err.message === "skin.limits" ? err.message : "maker.canvas");
@@ -8748,10 +10651,10 @@ var deskPet = (() => {
       try {
         for (const [, seq] of allSequences) {
           for (const list of Object.values(seq)) {
-            if (Array.isArray(list) && list.some((key3) => !art[key3])) throw Error("maker.missingFrame");
+            if (Array.isArray(list) && list.some((key5) => !art[key5])) throw Error("maker.missingFrame");
           }
         }
-        const files = Object.fromEntries(Object.entries(art).map(([key3, item]) => [key3, item.file]));
+        const files = Object.fromEntries(Object.entries(art).map(([key5, item]) => [key5, item.file]));
         const zip2 = await makeSkinPack({ ...meta, files, art, speech: draft });
         if (save2 === "submit") return setSubmission(zip2);
         if (!save2) return install(zip2);
@@ -8766,17 +10669,17 @@ var deskPet = (() => {
         setWorking(false);
       }
     }
-    const stills = Object.fromEntries(Object.entries(art).map(([key3, item]) => [key3, { body: item.url }]));
+    const stills = Object.fromEntries(Object.entries(art).map(([key5, item]) => [key5, { body: item.url }]));
     const shown = [meta.bindings?.[effectEvent], effectEvent, actions[effectEvent].fallback, "idle-calm"].find((k) => stills[k]);
-    function slotName(key3, i) {
+    function slotName(key5, i) {
       const title = t("hub.slot") + " " + (i + 1);
-      const info = directory[key3];
-      if (key3 === slot) return title + (meta.label ? " · " + meta.label : "");
+      const info = directory[key5];
+      if (key5 === slot) return title + (meta.label ? " · " + meta.label : "");
       if (info === void 0) return title;
       return title + " · " + (info ? info.label || t("hub.used") : t("hub.free"));
     }
-    const fast = [...new Set(allSequences.filter(([key3, seq]) => timing(key3, seq, meta.motion, idleActivities.includes(key3) ? idleDuration(meta.personality) : null).compressed).map(([key3]) => key3))];
-    const labels = (keys) => keys.map((key3) => t("pose." + key3)).join(" · ");
+    const fast = [...new Set(allSequences.filter(([key5, seq]) => timing(key5, seq, meta.motion, idleActivities.includes(key5) ? idleDuration(meta.personality) : null).compressed).map(([key5]) => key5))];
+    const labels = (keys) => keys.map((key5) => t("pose." + key5)).join(" · ");
     return h(
       "details",
       { ref: maker, name: "dp-import", className: "dp-maker dp-create", open: keepOpen || void 0, onToggle: (e) => {
@@ -8825,18 +10728,18 @@ var deskPet = (() => {
         "details",
         { className: "dp-community" },
         h("summary", null, t("hub.organize") + (savedAt ? " · " + new Date(savedAt).toLocaleString() : "")),
-        h("div", { className: "dp-drafts" }, slots.map((key3, i) => {
-          const current = key3 === slot;
-          const info = current ? { file: art["idle-calm"]?.still || art["idle-calm"]?.file, savedAt, label: meta.label || meta.zh || meta.en || meta.id } : directory[key3];
+        h("div", { className: "dp-drafts" }, slots.map((key5, i) => {
+          const current = key5 === slot;
+          const info = current ? { file: art["idle-calm"]?.still || art["idle-calm"]?.file, savedAt, label: meta.label || meta.zh || meta.en || meta.id } : directory[key5];
           return h(
             "button",
             {
-              key: key3,
+              key: key5,
               type: "button",
               disabled: current || locked || status2 === "draft.saving",
               "aria-current": current ? "true" : void 0,
-              "data-slot": key3,
-              onClick: () => status2 === "draft.error" ? setDiscard(key3) : switchSlot(key3)
+              "data-slot": key5,
+              onClick: () => status2 === "draft.error" ? setDiscard(key5) : switchSlot(key5)
             },
             h(DraftThumb, { file: info?.file }),
             h("span", null, i + 1 + " · " + (info?.label || t(info ? "hub.used" : "hub.free"))),
@@ -8942,7 +10845,7 @@ var deskPet = (() => {
           } })
         ),
         art["idle-calm"] && h("img", { src: art["idle-calm"].url, alt: t("create.preview"), className: "dp-quick-preview" }),
-        h("p", { className: "dp-note" }, t(Object.keys(art).some((key3) => key3 !== "idle-calm") ? "create.keep" : "create.fallback")),
+        h("p", { className: "dp-note" }, t(Object.keys(art).some((key5) => key5 !== "idle-calm") ? "create.keep" : "create.fallback")),
         h("small", { className: "dp-note" }, t("create.drop")),
         broken.length > 0 && h("p", { role: "alert" }, t("maker.missingFrame") + " · " + t("create.advanced")),
         h("button", {
@@ -8961,18 +10864,18 @@ var deskPet = (() => {
         h(
           "div",
           { className: "dp-maker-meta" },
-          ["id", "zh", "en"].map((key3) => h(
+          ["id", "zh", "en"].map((key5) => h(
             "label",
-            { key: key3 },
-            key3 === "id" ? "ID" : t("maker." + key3),
+            { key: key5 },
+            key5 === "id" ? "ID" : t("maker." + key5),
             h("input", {
               type: "text",
               maxLength: 48,
-              value: meta[key3],
+              value: meta[key5],
               disabled: locked,
-              "aria-invalid": key3 === "id" && (taken || invalidId),
-              placeholder: key3 === "id" ? "my-pet" : "",
-              onChange: (e) => setMeta({ ...meta, [key3]: e.target.value })
+              "aria-invalid": key5 === "id" && (taken || invalidId),
+              placeholder: key5 === "id" ? "my-pet" : "",
+              onChange: (e) => setMeta({ ...meta, [key5]: e.target.value })
             })
           )),
           h("label", null, t("profile.title"), h(
@@ -8998,7 +10901,7 @@ var deskPet = (() => {
           batch && h(
             "div",
             null,
-            batch.map(({ key: key3, file }) => h("div", { key: key3 }, file.name + " → " + t("pose." + key3) + (art[key3] ? " · " + t("create.replace") : ""))),
+            batch.map(({ key: key5, file }) => h("div", { key: key5 }, file.name + " → " + t("pose." + key5) + (art[key5] ? " · " + t("create.replace") : ""))),
             h("button", { type: "button", disabled: locked, "data-action": "batch-apply", onClick: applyBatch }, t("v.confirm")),
             h("button", { type: "button", disabled: locked, onClick: () => {
               setBatch(null);
@@ -9014,44 +10917,44 @@ var deskPet = (() => {
           t("hub.rate") + " · " + fps + " fps",
           h("input", { type: "range", min: 1, max: 24, value: fps, onChange: (e) => setFps(Number(e.target.value)) })
         ),
-        h("div", { className: "dp-maker-grid" }, poseKeys.map((key3) => {
-          const title = t("pose." + key3);
-          const source2 = [meta.bindings?.[key3], key3, actions[key3].fallback, "idle-calm"].find((k) => art[k]);
+        h("div", { className: "dp-maker-grid" }, poseKeys.map((key5) => {
+          const title = t("pose." + key5);
+          const source2 = [meta.bindings?.[key5], key5, actions[key5].fallback, "idle-calm"].find((k) => art[k]);
           const image = art[source2];
-          const reuse = source2 && source2 !== key3 ? t("maker.reuse") + " · " + t("pose." + source2) : "";
+          const reuse = source2 && source2 !== key5 ? t("maker.reuse") + " · " + t("pose." + source2) : "";
           return h(
             "div",
-            { key: key3 },
+            { key: key5 },
             h(
               "button",
               {
                 type: "button",
                 disabled: locked,
-                "data-make": key3,
+                "data-make": key5,
                 "aria-label": t("maker.add") + " · " + title + (reuse ? " · " + reuse : ""),
                 onClick: (e) => e.currentTarget.nextElementSibling.click()
               },
               image ? h("img", { src: image.url, alt: "", width: 60, height: 60, style: { opacity: reuse ? 0.68 : 1 } }) : h("span", { style: { lineHeight: "60px", fontSize: 21 } }, "+"),
-              title + (key3 === "idle-calm" ? " *" : ""),
+              title + (key5 === "idle-calm" ? " *" : ""),
               h("small", { className: "dp-note" }, reuse || " ")
             ),
             h("input", { type: "file", hidden: true, multiple: true, accept: ".png,.webp,.gif", onChange: (e) => {
-              choose(key3, Array.from(e.target.files || []).sort((a, b) => a.name.localeCompare(b.name, "en", { numeric: true })));
+              choose(key5, Array.from(e.target.files || []).sort((a, b) => a.name.localeCompare(b.name, "en", { numeric: true })));
               e.target.value = "";
             } }),
-            art[key3] && h("button", {
+            art[key5] && h("button", {
               type: "button",
               disabled: locked,
               "aria-label": t("maker.clear") + " · " + title,
-              onClick: () => remove(key3)
+              onClick: () => remove(key5)
             }, "×")
           );
         })),
-        Object.entries(art).filter(([, item]) => item.clip).map(([key3, item]) => h(
+        Object.entries(art).filter(([, item]) => item.clip).map(([key5, item]) => h(
           "label",
-          { className: "dp-head", key: key3 },
-          t("pose." + key3) + " · " + item.clip.frames + " × " + item.clip.fps + " fps",
-          h("input", { type: "range", min: 1, max: 24, value: item.clip.fps, disabled: locked, onChange: (e) => setArt({ ...art, [key3]: { ...item, clip: { ...item.clip, fps: Number(e.target.value) } } }) })
+          { className: "dp-head", key: key5 },
+          t("pose." + key5) + " · " + item.clip.frames + " × " + item.clip.fps + " fps",
+          h("input", { type: "range", min: 1, max: 24, value: item.clip.fps, disabled: locked, onChange: (e) => setArt({ ...art, [key5]: { ...item, clip: { ...item.clip, fps: Number(e.target.value) } } }) })
         )),
         broken.length > 0 && h(
           "div",
@@ -9068,27 +10971,27 @@ var deskPet = (() => {
             setRepairUndo(null);
           }
         }, t("hub.undoFix")),
-        warnings.length > 0 && h("p", { role: "status" }, t("v.warn") + " · " + warnings.map(([key3]) => t("pose." + key3)).join(", ")),
+        warnings.length > 0 && h("p", { role: "status" }, t("v.warn") + " · " + warnings.map(([key5]) => t("pose." + key5)).join(", ")),
         h("h4", null, t("hub.actions")),
         h(
           "details",
           { name: "dp-making", className: "dp-bindings" },
           h("summary", null, t("bind.title")),
           h("p", { className: "dp-note" }, t("bind.hint")),
-          h("div", { className: "dp-maker-meta" }, poseKeys.map((key3) => h(
+          h("div", { className: "dp-maker-meta" }, poseKeys.map((key5) => h(
             "label",
-            { key: key3 },
-            t("pose." + key3),
+            { key: key5 },
+            t("pose." + key5),
             h(
               "select",
               {
-                value: art[meta.bindings?.[key3]] ? meta.bindings[key3] : "",
+                value: art[meta.bindings?.[key5]] ? meta.bindings[key5] : "",
                 disabled: locked,
-                "data-bind": key3,
-                onChange: (e) => setMeta({ ...meta, bindings: { ...meta.bindings, [key3]: e.target.value } })
+                "data-bind": key5,
+                onChange: (e) => setMeta({ ...meta, bindings: { ...meta.bindings, [key5]: e.target.value } })
               },
               h("option", { value: "" }, t("bind.default")),
-              poseKeys.filter((k) => k !== key3 && art[k]).map((k) => h("option", { key: k, value: k }, t("pose." + k)))
+              poseKeys.filter((k) => k !== key5 && art[k]).map((k) => h("option", { key: k, value: k }, t("pose." + k)))
             )
           )))
         ),
@@ -9103,14 +11006,14 @@ var deskPet = (() => {
             h(
               "select",
               { "data-action": "effect-event", "aria-label": t("bind.event"), value: effectEvent, onChange: (e) => setEffectEvent(e.target.value) },
-              poseKeys.map((key3) => h("option", { key: key3, value: key3 }, t("pose." + key3)))
+              poseKeys.map((key5) => h("option", { key: key5, value: key5 }, t("pose." + key5)))
             ),
             h("select", { "data-action": "effect-kind", "aria-label": t("fx.title"), disabled: locked, value: effect, onChange: (e) => {
               const effects = { ...meta.effects };
               if (e.target.value) effects[effectEvent] = e.target.value;
               else delete effects[effectEvent];
               setMeta({ ...meta, effects });
-            } }, ["", ...petEffects].map((key3) => h("option", { key: key3, value: key3 }, t("fx." + (key3 || "auto"))))),
+            } }, ["", ...petEffects].map((key5) => h("option", { key: key5, value: key5 }, t("fx." + (key5 || "auto"))))),
             effect && h("button", { type: "button", disabled: locked, onClick: () => {
               const effects = { ...meta.effects };
               delete effects[effectEvent];
@@ -9155,7 +11058,7 @@ var deskPet = (() => {
         { className: "dp-note", hidden: !advanced, role: "status", "data-action": "maker-review" },
         t("hub.coverage") + " " + Object.keys(art).length + " / " + poseKeys.length + " · " + t("hub.reuse") + " " + (art["idle-calm"] ? poseKeys.length - Object.keys(art).length : 0),
         !meta.id && h("p", null, t("hub.needId")),
-        broken.length > 0 && h("p", { className: "dp-warning" }, t("maker.missingFrame") + " " + labels(broken.map(([key3]) => key3))),
+        broken.length > 0 && h("p", { className: "dp-warning" }, t("maker.missingFrame") + " " + labels(broken.map(([key5]) => key5))),
         inactive.length > 0 && h("p", { className: "dp-warning" }, t("hub.inactiveIdle") + " " + labels(inactive)),
         fast.length > 0 && h("p", null, t("hub.fit") + " " + labels(fast))
       ),
@@ -9192,17 +11095,17 @@ var deskPet = (() => {
     React.useEffect(() => {
       if (!opened || !stage.current) return;
       let outside = false;
-      const sync = () => setOffscreen(outside || !!document.hidden);
+      const sync3 = () => setOffscreen(outside || !!document.hidden);
       const observer = window.IntersectionObserver && new window.IntersectionObserver(([entry]) => {
         outside = !entry.isIntersecting;
-        sync();
+        sync3();
       });
       observer?.observe(stage.current);
-      document.addEventListener("visibilitychange", sync);
-      sync();
+      document.addEventListener("visibilitychange", sync3);
+      sync3();
       return () => {
         observer?.disconnect();
-        document.removeEventListener("visibilitychange", sync);
+        document.removeEventListener("visibilitychange", sync3);
       };
     }, [opened]);
     const [pose, setPose] = React.useState("idle-calm");
@@ -9273,13 +11176,13 @@ var deskPet = (() => {
     }
     if (!skin) return null;
     const layerSkin = skin.kind !== "slime";
-    const defined = (key3) => !layerSkin || !!skin.poses?.[key3]?.body;
+    const defined = (key5) => !layerSkin || !!skin.poses?.[key5]?.body;
     const alternatives = animated && !sequence?.loop?.some(defined) ? (sequence?.variants || []).filter(defined) : [];
     const weights = /* @__PURE__ */ new Map();
-    for (const key3 of alternatives) weights.set(key3, (weights.get(key3) || 0) + 1);
+    for (const key5 of alternatives) weights.set(key5, (weights.get(key5) || 0) + 1);
     const count = poseKeys.filter(defined).length;
-    const fallbackName = (key3) => {
-      const alternative = actions[key3].fallback;
+    const fallbackName = (key5) => {
+      const alternative = actions[key5].fallback;
       if (alternative && defined(alternative)) return t("pose." + alternative);
       return defined("idle-calm") ? t("pose.idle-calm") : t("skin.slime");
     };
@@ -9305,36 +11208,36 @@ var deskPet = (() => {
       setFrame({ skin: skin.id, pose, index });
       setPaused(true);
     }
-    function picture2(key3, size) {
+    function picture2(key5, size) {
       const playing = size === 128 && sample;
-      if (playing?.event) key3 = playing.event;
-      if (playing?.rest) key3 = "idle-calm";
-      const literal = playing?.key || localPose(settings, skin, key3);
-      const level = actions[key3].level || "calm";
-      const visualPose = isAICompanion(skin) && literal ? literal : key3;
+      if (playing?.event) key5 = playing.event;
+      if (playing?.rest) key5 = "idle-calm";
+      const literal = playing?.key || localPose(settings, skin, key5);
+      const level = actions[key5].level || "calm";
+      const visualPose = isAICompanion(skin) && literal ? literal : key5;
       const art = appearance(skin, settings, skins);
       if (art.rig && size === 128) return h(
         "div",
         { key: skin.id, style: { position: "relative", width: size, height: size } },
-        h(RigArt, { key: art.id + ":" + art.revision + ":" + settings.recordedOnly, recordedOnly: settings.recordedOnly, meta: art, size, level, pose: literal || key3, event: key3, decorations: settings.decorations, quality: settings.rigQuality, effect: settings.effectOverrides[skin.id]?.[key3] ?? playing?.bundle?.effect, animated, suspended: offscreen, frozen: paused, replay: run })
+        h(RigArt, { key: art.id + ":" + art.revision + ":" + settings.recordedOnly, recordedOnly: settings.recordedOnly, meta: art, size, level, pose: literal || key5, event: key5, decorations: settings.decorations, quality: settings.rigQuality, effect: settings.effectOverrides[skin.id]?.[key5] ?? playing?.bundle?.effect, animated, suspended: offscreen, frozen: paused, replay: run })
       );
       return h(
         "div",
         {
-          key: skin.id + key3 + (size === 128 ? run : ""),
+          key: skin.id + key5 + (size === 128 ? run : ""),
           "data-pet-pose": visualPose,
           "data-pet-skin": skin.id,
           "data-pet-motion": settings.motionStyle,
           "data-pet-fx-enabled": String(settings.decorations && animated),
-          "data-pet-frame": literal || key3,
+          "data-pet-frame": literal || key5,
           "data-pet-skin-kind": skin.kind,
           "data-pet-animated": String(size === 128 && animated),
-          "data-flight-preview": animated && size === 128 ? key3 : void 0,
+          "data-flight-preview": animated && size === 128 ? key5 : void 0,
           "data-pet-paused": paused || offscreen ? "true" : "false",
           "data-pet": level,
           style: { ...motionStyle(skin), width: size, height: size, position: "relative", flexShrink: 0 }
         },
-        h(layerSkin ? WhaleArt : PetArt, { level, reactionEffect: playing?.bundle?.effect, event: key3, pose: literal || key3, literal: !!literal, size, skin: art.id, preview: key3, frame: size === 128 ? frameIndex : null })
+        h(layerSkin ? WhaleArt : PetArt, { level, reactionEffect: playing?.bundle?.effect, event: key5, pose: literal || key5, literal: !!literal, size, skin: art.id, preview: key5, frame: size === 128 ? frameIndex : null })
       );
     }
     const control = {
@@ -9381,19 +11284,19 @@ var deskPet = (() => {
       writeSettings({ movement: map, personalities });
     }
     const tuning = movement(skin);
-    function setMovement(key3, value) {
+    function setMovement(key5, value) {
       const next = { ...settings.movement };
-      if (key3) next[skin.id] = { ...next[skin.id], [key3]: value };
+      if (key5) next[skin.id] = { ...next[skin.id], [key5]: value };
       else delete next[skin.id];
       writeSettings({ movement: next });
     }
-    function slider(key3, min, max, step2, scale) {
+    function slider(key5, min, max, step2, scale) {
       return h(
         "label",
         { className: "dp-size" },
-        t("motion." + key3),
-        h("input", { type: "range", min, max, step: step2, value: tuning[key3], "data-action": "motion-" + key3, onChange: (e) => setMovement(key3, Number(e.target.value)) }),
-        h("span", null, Math.round(tuning[key3] * scale) + "%")
+        t("motion." + key5),
+        h("input", { type: "range", min, max, step: step2, value: tuning[key5], "data-action": "motion-" + key5, onChange: (e) => setMovement(key5, Number(e.target.value)) }),
+        h("span", null, Math.round(tuning[key5] * scale) + "%")
       );
     }
     function restoreActions() {
@@ -9476,7 +11379,7 @@ var deskPet = (() => {
                 style: { ...control, flex: 1 },
                 onChange: (event) => selectPose(event.target.value)
               },
-              poseKeys.map((key3) => h("option", { key: key3, value: key3 }, t("pose." + key3) + (saved[key3] || fx[key3] ? " · " + t("bind.edited") : "")))
+              poseKeys.map((key5) => h("option", { key: key5, value: key5 }, t("pose." + key5) + (saved[key5] || fx[key5] ? " · " + t("bind.edited") : "")))
             ),
             h("button", { type: "button", style: button2, "aria-label": t("preview.next"), onClick: () => move(1) }, "›")
           ),
@@ -9538,7 +11441,7 @@ var deskPet = (() => {
             !groups2.length && weights.size > 1 && h(
               "div",
               { className: "dp-note", "data-action": "preview-choices" },
-              t(weights.size === alternatives.length ? "hub.rotate" : "hub.weighted") + " · " + [...weights].map(([key3, n]) => t("pose." + key3) + (n > 1 ? " ×" + n : "")).join(" / ")
+              t(weights.size === alternatives.length ? "hub.rotate" : "hub.weighted") + " · " + [...weights].map(([key5, n]) => t("pose." + key5) + (n > 1 ? " ×" + n : "")).join(" / ")
             ),
             selected && h(
               "div",
@@ -9666,35 +11569,35 @@ var deskPet = (() => {
           "div",
           { style: { flexBasis: "100%" } },
           h("div", { style: { marginBottom: 8 } }, t("preview.coverage", { n: count, total: poseKeys.length })),
-          count < poseKeys.length && h("p", { className: "dp-note" }, poseKeys.filter((key3) => !defined(key3)).map((key3) => t("pose." + key3) + " → " + t("pose." + (localPose(settings, skin, key3) || resolvePose(skin, key3, standard)))).join(" · ")),
+          count < poseKeys.length && h("p", { className: "dp-note" }, poseKeys.filter((key5) => !defined(key5)).map((key5) => t("pose." + key5) + " → " + t("pose." + (localPose(settings, skin, key5) || resolvePose(skin, key5, standard)))).join(" · ")),
           h(
             "div",
             { style: { display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(103px,1fr))", gap: 6 } },
-            poseKeys.map((key3) => {
-              const assigned = localPose(settings, skin, key3) || !standard && skin.motion?.bindings?.[key3];
-              const body = skin.poses?.[key3]?.body;
+            poseKeys.map((key5) => {
+              const assigned = localPose(settings, skin, key5) || !standard && skin.motion?.bindings?.[key5];
+              const body = skin.poses?.[key5]?.body;
               const shared = body && poseKeys.find((other) => skin.poses?.[other]?.body === body);
               return h(
                 "button",
                 {
-                  key: key3,
+                  key: key5,
                   type: "button",
-                  "data-compare": key3,
-                  "aria-pressed": pose === key3,
-                  title: t("trigger." + key3),
-                  onClick: () => selectPose(key3),
+                  "data-compare": key5,
+                  "aria-pressed": pose === key5,
+                  title: t("trigger." + key5),
+                  onClick: () => selectPose(key5),
                   style: {
                     ...button2,
                     padding: 4,
                     display: "flex",
                     alignItems: "center",
                     flexDirection: "column",
-                    boxShadow: pose === key3 ? "0 0 0 2px var(--dsw-alias-brand-primary, #4d6bfe)" : void 0
+                    boxShadow: pose === key5 ? "0 0 0 2px var(--dsw-alias-brand-primary, #4d6bfe)" : void 0
                   }
                 },
-                picture2(key3, 88),
-                t("pose." + key3),
-                assigned && defined(assigned) ? h("small", null, t("bind.show") + " · " + t("pose." + assigned)) : !defined(key3) ? h("small", null, t("preview.fallback") + " " + fallbackName(key3)) : shared && shared !== key3 ? h("small", null, t("preview.reuseFrom", { name: t("pose." + shared) })) : null
+                picture2(key5, 88),
+                t("pose." + key5),
+                assigned && defined(assigned) ? h("small", null, t("bind.show") + " · " + t("pose." + assigned)) : !defined(key5) ? h("small", null, t("preview.fallback") + " " + fallbackName(key5)) : shared && shared !== key5 ? h("small", null, t("preview.reuseFrom", { name: t("pose." + shared) })) : null
               );
             })
           )
@@ -9739,7 +11642,7 @@ var deskPet = (() => {
     motion: "M12 3l2.1 6.9L21 12l-6.9 2.1L12 21l-2.1-6.9L3 12l6.9-2.1z M19 2v5 M16.5 4.5h5",
     notifications: "M5 11a7 7 0 0 1 14 0l2 6H3z M10 20q2 2 4 0 M12 2v2"
   };
-  function glyph(icon) {
+  function glyph(icon2) {
     return h(
       "svg",
       {
@@ -9753,11 +11656,11 @@ var deskPet = (() => {
         strokeLinejoin: "round",
         "aria-hidden": true
       },
-      h("path", { d: icons[icon] })
+      h("path", { d: icons[icon2] })
     );
   }
-  function heading(icon, label2) {
-    return h("span", { className: "dp-heading" }, glyph(icon), label2);
+  function heading(icon2, label2) {
+    return h("span", { className: "dp-heading" }, glyph(icon2), label2);
   }
   function skinText(value) {
     if (!value) return "";
@@ -9925,14 +11828,14 @@ var deskPet = (() => {
         unavailable: t("skin.noPreview")
       });
     }
-    function action(label2, key3, onClick, id) {
+    function action(label2, key5, onClick, id) {
       return h("button", {
         type: "button",
-        "data-action": key3,
+        "data-action": key5,
         "data-skin": id,
         disabled: !!busy,
         onClick,
-        title: key3 === "reinstall" ? t("skin.redownloadHint") : void 0
+        title: key5 === "reinstall" ? t("skin.redownloadHint") : void 0
       }, label2);
     }
     function feedback() {
@@ -10034,7 +11937,7 @@ var deskPet = (() => {
             setSearch(e.target.value);
             setRemoving(null);
           } }),
-          selector(t("skin.order"), ["default", "active", "name"], sort, setSort, (key3) => t("hub." + key3), "local-order"),
+          selector(t("skin.order"), ["default", "active", "name"], sort, setSort, (key5) => t("hub." + key5), "local-order"),
           h("button", { type: "button", "aria-pressed": compact, onClick: () => setCompact(!compact) }, t("hub.compact"))
         ),
         !shown.length && h("span", { className: "dp-note" }, t("skin.empty")),
@@ -10160,7 +12063,7 @@ var deskPet = (() => {
               "div",
               { className: "dp-note", "data-action": "skin-overview" },
               t("profile." + (Object.hasOwn(settings.personalities, skin.id) ? settings.personalities[skin.id] : skinProfile(skin))) + " · " + (family && art.rig ? t("rig.info", { n: new Set(Object.values(art.rig.clips)).size }) : skin.kind === "slime" ? t("skin.slime") : t(Object.keys(settings.poseOverrides[skin.id] || {}).length || Object.keys(settings.effectOverrides[skin.id] || {}).length ? "pet.stats" : "pet.baseStats", {
-                n: poseKeys.filter((key3) => skin.poses?.[key3]?.body).length,
+                n: poseKeys.filter((key5) => skin.poses?.[key5]?.body).length,
                 total: poseKeys.length,
                 clips: Object.keys(skin.motion?.strips || {}).length,
                 custom: Object.keys(settings.poseOverrides[skin.id] || {}).length + Object.keys(settings.effectOverrides[skin.id] || {}).length
@@ -10169,6 +12072,8 @@ var deskPet = (() => {
             skin.minPluginVersion && h("span", { className: "dp-note" }, t("meta.title") + " ≥ " + skin.minPluginVersion)
           ),
           h(PetChat, { key: "chat-" + skin.id, skin: skin.id, t, resetVersion }),
+          h(ModeSettings, { key: "mode-" + skin.id + "-" + resetVersion, skin: skin.id, settings, t }),
+          h(VoiceSetup, { key: "voice-" + skin.id, skin: skin.id, t, disabled: busy, preferences: true }),
           h(PosePreview, {
             key: "preview-" + props.current + resetVersion,
             current: props.current,
@@ -10249,7 +12154,7 @@ var deskPet = (() => {
           "data-action": "favorite",
           "aria-label": t("skin.favorite") + " · " + skinText(item.name),
           "aria-pressed": favorite,
-          onClick: () => writeSettings({ favorites: favorite ? favorites2.filter((key3) => key3 !== id) : [...favorites2, id] })
+          onClick: () => writeSettings({ favorites: favorite ? favorites2.filter((key5) => key5 !== id) : [...favorites2, id] })
         }, favorite ? "★" : "☆"),
         h(
           "div",
@@ -10357,10 +12262,10 @@ var deskPet = (() => {
               style: { ...NUM_INPUT, width: "auto" },
               onChange: (event) => setFilter(event.target.value)
             },
-            ["all", "available", "updates", "favorites"].map((key3) => h(
+            ["all", "available", "updates", "favorites"].map((key5) => h(
               "option",
-              { key: key3, value: key3 },
-              t("skin." + key3) + (key3 === "updates" ? " (" + updates2.length + ")" : "")
+              { key: key5, value: key5 },
+              t("skin." + key5) + (key5 === "updates" ? " (" + updates2.length + ")" : "")
             ))
           )
         ),
@@ -10424,8 +12329,8 @@ var deskPet = (() => {
         return h(
           "div",
           { style: { display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(145px,1fr))", gap: "4px" } },
-          keys.map(function(key3) {
-            return h("span", { key: key3 }, t("pose." + key3), " ", h("code", null, key3));
+          keys.map(function(key5) {
+            return h("span", { key: key5 }, t("pose." + key5), " ", h("code", null, key5));
           })
         );
       }
@@ -10498,24 +12403,24 @@ var deskPet = (() => {
       inSkins && h(
         "div",
         { className: "dp-sections", role: "group", "aria-label": t("skin.sections") },
-        ["installed", "store", "import", "mine"].map((key3) => h(
+        ["installed", "store", "import", "mine"].map((key5) => h(
           "button",
           {
-            key: key3,
+            key: key5,
             type: "button",
-            "aria-pressed": key3 === tab[0],
-            "data-action": "tab-" + key3,
+            "aria-pressed": key5 === tab[0],
+            "data-action": "tab-" + key5,
             disabled: !!snapshot.busy,
-            onClick: () => show(key3, false),
-            "aria-label": t("skin." + key3)
+            onClick: () => show(key5, false),
+            "aria-label": t("skin." + key5)
           },
-          ["mine", "store"].includes(key3) ? h(
+          ["mine", "store"].includes(key5) ? h(
             "span",
             null,
-            h("span", { className: "dp-long" }, t("skin." + key3)),
-            h("span", { className: "dp-short" }, t("nav." + key3))
-          ) : t("skin." + key3),
-          key3 === "store" && updates2.length > 0 && h("span", { className: "dp-count" }, updates2.length)
+            h("span", { className: "dp-long" }, t("skin." + key5)),
+            h("span", { className: "dp-short" }, t("nav." + key5))
+          ) : t("skin." + key5),
+          key5 === "store" && updates2.length > 0 && h("span", { className: "dp-count" }, updates2.length)
         )),
         ["installed", "store"].includes(tab[0]) && h("button", {
           type: "button",
@@ -10572,27 +12477,27 @@ var deskPet = (() => {
         if (field === "anxious") return [thresholds.full + 1, thresholds.critical - 1];
         return [thresholds.anxious + 1, 99];
       }
-      function valid(field, value) {
+      function valid2(field, value) {
         const [min, max] = limits(field);
         return /^\d{1,2}$/.test(value) && Number(value) >= min && Number(value) <= max;
       }
       function finishThreshold(field, value) {
-        if (valid(field, value) && Number(value) !== thresholds[field]) {
+        if (valid2(field, value) && Number(value) !== thresholds[field]) {
           writeSettings({ thresholds: { ...thresholds, [field]: Number(value) } });
         }
         setEdit(null);
       }
-      const invalid = edit && !valid(edit.field, edit.value);
+      const invalid = edit && !valid2(edit.field, edit.value);
       const settings = snapshot.settings;
       function button2(action, label2, onClick) {
         return h("button", { type: "button", "data-action": action, onClick }, t(label2));
       }
-      function toggle(key3, label2 = key3 + ".label", hint = key3 + ".hint", extra = null) {
+      function toggle(key5, label2 = key5 + ".label", hint = key5 + ".hint", extra = null) {
         const name = t(label2);
-        const paused = pausedByFocus(settings, key3);
+        const paused = pausedByFocus(settings, key5);
         return h(
           "div",
-          { key: key3, className: "dp-item" },
+          { key: key5, className: "dp-item" },
           h(
             "label",
             { className: "dp-toggle", "data-paused": paused || void 0 },
@@ -10607,18 +12512,18 @@ var deskPet = (() => {
               type: "checkbox",
               role: "switch",
               "aria-label": name,
-              "data-setting": key3,
+              "data-setting": key5,
               disabled: paused,
-              checked: settings[key3],
+              checked: settings[key5],
               onChange: (event) => {
                 const checked = event.target.checked;
-                writeSettings(key3 === "snapToSurface" && checked ? { snapToSurface: true, x: null, y: null } : { [key3]: checked });
-                if (key3 === "notifyOnComplete") {
+                writeSettings(key5 === "snapToSurface" && checked ? { snapToSurface: true, x: null, y: null } : { [key5]: checked });
+                if (key5 === "notifyOnComplete") {
                   setNotifyMsg("");
                   store.put({ notifyError: null });
                   if (checked) Promise.resolve(requestNotificationPermission()).then(() => refreshLabels((n) => n + 1));
                 }
-                if (key3 === "chatter" && checked) testSpeech();
+                if (key5 === "chatter" && checked) testSpeech();
               }
             })
           ),
@@ -10639,21 +12544,21 @@ var deskPet = (() => {
         motion: t(settings.basicMode ? "prefs.still" : "motion." + (settings.animations ? settings.motionStyle : "still")),
         notifications: t(!settings.notifyOnComplete ? "prefs.notifyOff" : access2.hint ? access2.label : settings.notifyWhenFocused ? "prefs.notifyAll" : "prefs.notifyAway")
       };
-      function group(key3, action, ...items) {
+      function group(key5, action, ...items) {
         return h(
           "details",
           {
-            key: key3,
+            key: key5,
             className: "dp-group",
             name: "dp-preferences",
-            "data-group": key3,
-            open: key3 === "display",
+            "data-group": key5,
+            open: key5 === "display",
             onToggle: (e) => {
               const el = e.currentTarget;
               if (el.open && el.getBoundingClientRect().top < 0) el.querySelector("summary")?.scrollIntoView({ block: "nearest" });
             }
           },
-          h("summary", null, heading(key3, t("group." + key3)), summaries[key3] && h("span", { className: "dp-note" }, summaries[key3])),
+          h("summary", null, heading(key5, t("group." + key5)), summaries[key5] && h("span", { className: "dp-note" }, summaries[key5])),
           h(
             "div",
             { className: "dp-panel" },
@@ -10698,6 +12603,7 @@ var deskPet = (() => {
         tab[0] === "preferences" && h(
           "div",
           { className: "dp-settings-body" },
+          h(VoiceSetup, { t, skin: settings.skin, key: settings.skin, preferences: true }),
           h("div", { className: "dp-note dp-scope" }, t("prefs.scope")),
           group(
             "display",
@@ -10722,6 +12628,7 @@ var deskPet = (() => {
               }),
               h("output", null, size + " px")
             ),
+            size > 256 && h("p", { className: "dp-item dp-note" }, t("stage.size")),
             h(
               "details",
               { className: "dp-item dp-thresholds" },
@@ -10828,7 +12735,7 @@ var deskPet = (() => {
               "focusMode.hint",
               settings.focusMode && h("div", { className: "dp-note" }, t("mode.saved"))
             ),
-            ...!settings.basicMode ? ["chatter", "autonomous", "pointerReaction", "nap"].map((key3) => toggle(key3)) : [],
+            ...!settings.basicMode ? ["chatter", "autonomous", "pointerReaction", "nap"].map((key5) => toggle(key5)) : [],
             !settings.basicMode && !settings.focusMode && (settings.chatter || settings.autonomous) && toggle("dayCycle")
           ),
           settings.basicMode ? group("motion", null, h("p", { className: "dp-note dp-item" }, t("prefs.motionHint"))) : group(
@@ -10880,6 +12787,150 @@ var deskPet = (() => {
   // src/client/locale.js
   var NS = "dsh-desk-pet";
   var EN = {
+    "mic.play": "Hear the transcript",
+    "mic.installed": "Installed · Save to use this input method.",
+    "stage.finishInput": "Finish dictation",
+    "stage.processing": "Transcribing…",
+    "stage.skip": "Skip playback",
+    "mic.title": "Microphone & input",
+    "mic.output": "Companion voice",
+    "mic.back": "Back to voice",
+    "mic.global": "Shared by all companions on this device. Tests never send messages.",
+    "mic.host": "Browser",
+    "mic.local": "Offline Mandarin",
+    "mic.hostHint": "Uses the system default microphone. Audio may go to a recognition service.",
+    "mic.localHint": "Mandarin only · Windows x64. Processed locally. Try speaking for a few seconds.",
+    "mic.installConfirm": "Download Zipformer and sherpa-onnx from GitHub (39 MB)? Save to enable offline Mandarin recognition for all companions.",
+    "mic.removeConfirm": "Remove the unused offline recognition model?",
+    "mic.download": "Download · 39 MB",
+    "mic.remove": "Remove · 42 MB",
+    "mic.linked": "In use. Switch to browser input and save in all local profiles to remove.",
+    "mic.device": "Microphone",
+    "mic.default": "System default",
+    "mic.language": "Input language",
+    "mic.follow": "Match companion voice",
+    "mic.sensitivity": "Sensitivity",
+    "mic.low": "Low · Noisy room",
+    "mic.mid": "Balanced",
+    "mic.high": "High · Quiet room",
+    "mic.barge": "Voice interruption",
+    "mic.bargeHint": "Experimental. The microphone stays on during reply playback in voice chat. Use headphones. Background voices can be sent.",
+    "mic.hold": "Push to send",
+    "mic.holdHint": "Hold to speak, release to send text automatically. Model charges may apply.",
+    "mic.press": "Hold to send",
+    "mic.release": "Release to send",
+    "mic.level": "Microphone level",
+    "mic.test": "Test speech",
+    "mic.refresh": "Refresh devices",
+    "mic.testConsent": "Test with your default mic? The recognition provider may receive audio. No chat message will be sent.",
+    "mic.testResult": "Recognized · Test only",
+    "mic.starting": "Starting microphone…",
+    "mic.denied": "Microphone blocked. Allow access in system and host settings.",
+    "mic.granted": "Microphone permission granted",
+    "mic.prompt": "The host may ask for microphone permission.",
+    "mic.missing": "Microphone unavailable. Check the device or select the default.",
+    "mic.busy": "Microphone busy. Close other recording apps and retry.",
+    "mic.network": "Recognition service unavailable. Check your connection or use offline Mandarin.",
+    "mic.unsupported": "Input language not supported. Choose another language or offline Mandarin.",
+    "mic.failed": "Local recognition failed. Check the model and microphone in voice settings.",
+    "mic.timeout": "Input timed out. Nothing sent.",
+    "mic.echo": "Possible echo. Message held back. Try headphones.",
+    "mic.consent": "Start offline Mandarin dictation? Review the draft before sending.",
+    "mic.loopConsent": "Start offline Mandarin recognition? Each phrase is automatically sent as text to this companion and may incur model charges. Switching windows stops voice chat.",
+    "mic.monitor": "Listening during playback · Speak to interrupt",
+    "mode.enter": "Clock out",
+    "mode.exit": "Clock in",
+    "mode.title": "Mode buttons",
+    "mode.start": "Open immersive chat",
+    "mode.back": "Return to DSH",
+    "mode.help": "Labels apply to this companion and UI language. Leave blank for defaults. Up to 16 characters. Switching views keeps tasks and the current session running.",
+    "mode.reset": "Restore defaults",
+    "mode.invalid": "Use visible text on one line.",
+    "stage.offlineNote": "Xiao Ya speaks Mandarin. Changing the language switches to system voices.",
+    "stage.xiao": "Xiao Ya",
+    "stage.offline": "Offline",
+    "stage.currentVoice": "Current voice · ",
+    "stage.library": "Shared models",
+    "stage.noUsers": "No local companions linked.",
+    "stage.cancelDownload": "Cancel download",
+    "stage.recommended": "Recommended · Xiao Ya",
+    "stage.packName": "Shared offline voice · Xiao Ya",
+    "stage.packInfo": "Mandarin · Non-commercial only",
+    "stage.packConsent": "Download Xiao Ya and the sherpa-onnx engine from GitHub (32 MB) for non-commercial use? Runs locally when speaking. Reply text appears in the local process arguments. Save to apply.",
+    "stage.removeConsent": "No companion uses this model. Delete the shared model and engine?",
+    "stage.unlink": "Unlink voice for uninstalled companion",
+    "stage.inUse": "To remove, switch each listed companion to another voice and save first.",
+    "stage.otherProfile": "Another local profile uses this model. Release it there first.",
+    "stage.unverified": "Could not verify voice use. Refresh and try again.",
+    "stage.packBusy": "Voice library busy. Refresh shortly.",
+    "stage.packFailed": "Operation failed. Check GitHub access and disk space, then refresh.",
+    "stage.packUnavailable": "Requires a local Windows x64 DSH host. Refresh to retry.",
+    "stage.broken": "Incomplete installation. Remove and download again.",
+    "stage.shared": "Used by · ",
+    "stage.downloading": "Downloading and verifying…",
+    "stage.removing": "Removing…",
+    "stage.selected": "Xiao Ya selected",
+    "stage.choosePack": "Use Xiao Ya",
+    "stage.getPack": "Download and select · 32 MB",
+    "stage.removePack": "Remove · 37 MB",
+    "stage.companionVoice": "Set up voice · Current companion only",
+    "stage.scope": "For this companion’s immersive chat. Language controls dictation and playback, without translating messages.",
+    "stage.language": "Voice language",
+    "stage.follow": "Follow DSH",
+    "stage.cloud": "Online voices",
+    "stage.local": "System",
+    "stage.localNote": "Free playback. Set dictation language under Microphone & input.",
+    "stage.cloudNote": "Uses online voices provided by DSH’s browser. Text goes to the provider and charges may apply.",
+    "stage.cloudConsent": "Send text to the online voice provider for playback? Charges may apply.",
+    "stage.noRemote": "No online voice for this language. Choose on-device playback or another language.",
+    "stage.noHost": "Playback unavailable in this host. Installing voices alone will not enable it.",
+    "stage.noLocal": "No matching voice. You can still save this language for dictation. Try the installation guide below.",
+    "stage.noRecognition": "Dictation is unavailable in this host.",
+    "stage.preview": "Preview",
+    "stage.refresh": "Refresh voices",
+    "stage.install": "How to add a voice",
+    "stage.installHelp": "On Windows, go to Settings → Time & language → Speech → Add voices. Or copy the request to your AI assistant. After installation refresh voices or restart DSH, then preview and save.",
+    "stage.installPrompt": "Check for an installed system text-to-speech voice for %LANG%. Reuse one if available. Otherwise explain the official system voice options, download size and permissions. Ask me before installing. Do not subscribe to paid services. Help me refresh voices in DSH and preview the result.",
+    "stage.copy": "Copy request for AI",
+    "stage.copied": "Copied. Paste into a DSH work chat.",
+    "stage.manual": "Select the text above and copy it manually.",
+    "stage.volume": "Volume",
+    "stage.apply": "Save",
+    "stage.cancel": "Cancel",
+    "stage.loop": "Voice chat",
+    "stage.hangup": "End voice chat",
+    "stage.interrupt": "Interrupt and talk",
+    "stage.loopConsent": "Start voice chat? Each recognized turn is sent automatically to this companion and may incur model charges. Your browser may send audio to a recognition provider. The microphone restarts after playback. Use in a quiet place. Switching windows stops voice chat.",
+    "stage.autoHint": "Voice chat · Transcripts send automatically. Ending stops the mic but does not cancel submitted requests.",
+    "stage.paused": "Voice stopped. Check the conversation before restarting.",
+    "stage.silence": "No speech detected. Microphone stopped.",
+    "stage.finishDraft": "Send or clear your draft and wait for the current reply.",
+    "stage.noReply": "No complete text reply. Voice chat stopped. Check the conversation.",
+    "stage.waiting": "Waiting for reply",
+    "stage.resume": "Resuming mic",
+    "stage.voice": "Set up voice",
+    "stage.voiceName": "Voice",
+    "stage.default": "Default voice",
+    "stage.rate": "Speed",
+    "stage.size": "Fits the window and available space above the composer. Recorded animation may look soft at large sizes.",
+    "stage.open": "Immersive chat",
+    "stage.large": "Expand",
+    "stage.split": "Split view",
+    "stage.exit": "Return to chat",
+    "stage.stop": "Stop",
+    "stage.mic": "Dictate",
+    "stage.read": "Read last reply",
+    "stage.send": "Send",
+    "stage.start": "Start a conversation with your companion.",
+    "stage.input": "Message your companion…",
+    "stage.hint": "Recent text only. Return to chat for tools and approvals. Shift+Enter for a new line.",
+    "stage.listening": "Listening",
+    "stage.speaking": "Speaking",
+    "stage.noMic": "Dictation unavailable. Check microphone permission or type instead.",
+    "stage.consent": "Your browser may send audio to a speech recognition provider. Start dictation? Review the transcript before sending.",
+    "stage.noVoice": "Check Set up voice or retry when playback is free.",
+    "stage.sendFailed": "Delivery unconfirmed. Check the conversation before trying again.",
+    "stage.unavailable": "Messages unavailable. Return to the original chat.",
     "place.title": "Companion location",
     "place.composer": "Above composer",
     "place.free": "Anywhere in DSH",
@@ -11622,6 +13673,150 @@ var deskPet = (() => {
     "section.title": "Companion"
   };
   var ZH = {
+    "mic.play": "用伙伴声音朗读",
+    "mic.installed": "已安装 · 保存后应用所选识别方式。",
+    "stage.finishInput": "完成听写",
+    "stage.processing": "正在识别…",
+    "stage.skip": "跳过朗读",
+    "mic.title": "麦克风与输入",
+    "mic.output": "伙伴声音",
+    "mic.back": "返回音色",
+    "mic.global": "本机所有伙伴共用。试说结果不会发送到对话。",
+    "mic.host": "宿主识别",
+    "mic.local": "本地中文",
+    "mic.hostHint": "使用系统默认麦克风，音频可能发给联网识别服务。",
+    "mic.localHint": "普通话 · Windows x64。仅在本机识别，可试说几秒。",
+    "mic.installConfirm": "从 GitHub 下载中文识别模型和引擎（约 39 MB）？保存后所有伙伴共用本地识别。",
+    "mic.removeConfirm": "确定清理未使用的中文识别模型？",
+    "mic.download": "下载识别模型 · 39 MB",
+    "mic.remove": "清理 · 42 MB",
+    "mic.linked": "正在使用。各配置需切回宿主识别并保存，才可清理。",
+    "mic.device": "麦克风",
+    "mic.default": "系统默认",
+    "mic.language": "识别语言",
+    "mic.follow": "跟随伙伴声音",
+    "mic.sensitivity": "灵敏度",
+    "mic.low": "低 · 环境嘈杂",
+    "mic.mid": "中 · 日常环境",
+    "mic.high": "高 · 轻声说话",
+    "mic.barge": "开口打断",
+    "mic.bargeHint": "实验功能。连续对话朗读时也会收音，建议戴耳机，旁人说话可能被发送。",
+    "mic.hold": "按住说话",
+    "mic.holdHint": "按住收音，松开自动发送识别文字，可能消耗模型额度。",
+    "mic.press": "按住说话 · 松开发送",
+    "mic.release": "松开发送",
+    "mic.level": "输入电平",
+    "mic.test": "试说一句",
+    "mic.refresh": "刷新设备",
+    "mic.testConsent": "使用默认麦克风试说？音频可能发给联网识别服务，结果不会发到对话。",
+    "mic.testResult": "识别结果 · 仅供测试",
+    "mic.starting": "正在开启麦克风…",
+    "mic.denied": "麦克风权限被拒绝，请检查系统和 DSH 的麦克风权限。",
+    "mic.granted": "已获得麦克风权限",
+    "mic.prompt": "首次使用时可能请求麦克风权限。",
+    "mic.missing": "麦克风不可用，请检查设备连接或切回系统默认。",
+    "mic.busy": "麦克风被占用或无法读取，请关闭其他录音应用后重试。",
+    "mic.network": "联网识别服务不可用，请检查网络或切换到本地中文。",
+    "mic.unsupported": "当前识别服务不支持此语言，请更换语言或选本地中文。",
+    "mic.failed": "本地识别失败，请在声音设置中检查模型和麦克风。",
+    "mic.timeout": "语音输入超时，没有发送。",
+    "mic.echo": "疑似回声，已停止发送，请尝试使用耳机。",
+    "mic.consent": "开启本地中文听写？识别结果进入草稿，请确认后发送。",
+    "mic.loopConsent": "开启本地中文识别？每轮文字自动发给当前伙伴，可能消耗模型额度。切换窗口即停止。",
+    "mic.monitor": "正在边听边播 · 开口可打断",
+    "mode.enter": "下班",
+    "mode.exit": "上班",
+    "mode.title": "模式按钮",
+    "mode.start": "进入沉浸对话",
+    "mode.back": "返回 DSH",
+    "mode.help": "仅修改当前伙伴在此界面语言下的按钮文字。留空使用默认值，最多 16 个字符。不会停止任务或切换会话。",
+    "mode.reset": "恢复默认",
+    "mode.invalid": "请使用单行可见文字。",
+    "stage.offlineNote": "小雅支持普通话，切换语言会改用系统音色。",
+    "stage.xiao": "小雅",
+    "stage.offline": "离线模型",
+    "stage.currentVoice": "当前音色 · ",
+    "stage.library": "管理共享模型",
+    "stage.noUsers": "当前配置暂无伙伴使用。",
+    "stage.cancelDownload": "取消下载",
+    "stage.recommended": "角色推荐 · 小雅",
+    "stage.packName": "共享离线音色 · 小雅",
+    "stage.packInfo": "普通话 · 仅限非商业使用",
+    "stage.packConsent": "从 GitHub 下载小雅和 sherpa-onnx 引擎（共约 32 MB）？仅限非商业使用。合成时本机进程参数包含朗读文字。下载后可试听，保存才会应用。",
+    "stage.removeConsent": "当前没有伙伴引用此模型。确认删除共享模型和引擎？",
+    "stage.unlink": "解除已卸载伙伴的音色引用",
+    "stage.inUse": "请先给使用中的伙伴切换其他音色并保存，全部解除后才能清理。",
+    "stage.otherProfile": "其他本地配置仍在使用，请先在对应窗口或用户配置中解除。",
+    "stage.unverified": "无法核实语音引用，请刷新后重试。",
+    "stage.packBusy": "语音库正忙，请稍后刷新。",
+    "stage.packFailed": "操作失败，请检查 GitHub 连接和磁盘空间，稍后刷新。",
+    "stage.packUnavailable": "需要本机 Windows x64 版 DSH，可刷新重试。",
+    "stage.broken": "安装不完整，请清理后重新下载。",
+    "stage.shared": "正在使用 · ",
+    "stage.downloading": "正在下载并校验，请稍候…",
+    "stage.removing": "正在清理…",
+    "stage.selected": "已选小雅",
+    "stage.choosePack": "使用小雅",
+    "stage.getPack": "下载并选用 · 32 MB",
+    "stage.removePack": "清理 · 37 MB",
+    "stage.companionVoice": "设置声音 · 仅当前伙伴",
+    "stage.scope": "仅用于这位伙伴的沉浸对话。语言同时用于听写和朗读，不会翻译消息。",
+    "stage.language": "语音语言",
+    "stage.follow": "跟随界面",
+    "stage.cloud": "云端音色",
+    "stage.local": "系统音色",
+    "stage.localNote": "系统朗读免费。听写语言可在「麦克风与输入」单独设置。",
+    "stage.cloudNote": "使用宿主浏览器提供的在线音色。朗读文字会发给服务商，可能产生费用。",
+    "stage.cloudConsent": "允许将朗读文字发给云端音色服务商吗？可能产生费用。",
+    "stage.noRemote": "宿主没有提供此语言的云端音色。请切回本机或换一种语言。",
+    "stage.noHost": "当前宿主不支持朗读，仅安装音色无法启用。",
+    "stage.noLocal": "未找到匹配音色。可仅保存听写语言，或点下方安装引导。",
+    "stage.noRecognition": "当前宿主未提供语音识别。",
+    "stage.preview": "试听",
+    "stage.refresh": "刷新音色",
+    "stage.install": "如何安装新音色？",
+    "stage.installHelp": "Windows 打开「设置 → 时间和语言 → 语音 → 添加语音」，也可复制下方指令给 AI。安装后刷新音色，必要时重启 DSH，再试听并保存。",
+    "stage.installPrompt": "请检查系统是否已有 %LANG% 的本地朗读音色，有则优先使用。若没有，请介绍系统官方可选音色、下载大小和所需权限，等我选择确认后再安装。不要开通付费服务。完成后引导我回到 DSH 刷新音色并试听。",
+    "stage.copy": "复制给 AI 的安装指令",
+    "stage.copied": "已复制，请粘贴到 DSH 工作会话。",
+    "stage.manual": "请选中上方指令手动复制。",
+    "stage.volume": "音量",
+    "stage.apply": "保存",
+    "stage.cancel": "取消",
+    "stage.loop": "连续对话",
+    "stage.hangup": "结束对话",
+    "stage.interrupt": "打断并说话",
+    "stage.loopConsent": "开启连续语音？每次停顿后，识别到的文字将自动发送到当前伙伴会话，可能消耗模型额度。浏览器可能将音频发给识别服务。朗读结束会重新开启麦克风。请在安静环境中使用，切换窗口即停止。",
+    "stage.autoHint": "连续模式 · 识别结果自动发送。结束后不再收音，已发出的请求仍会继续。",
+    "stage.paused": "语音已停止。请确认当前会话后手动继续。",
+    "stage.silence": "未听到有效语音，已停止收音。",
+    "stage.finishDraft": "请先发送或清空草稿，并等待当前回复结束。",
+    "stage.noReply": "未收到完整文字回复，已停止连续对话。请返回会话查看。",
+    "stage.waiting": "等待回复",
+    "stage.resume": "即将收音",
+    "stage.voice": "设置声音",
+    "stage.voiceName": "音色",
+    "stage.default": "默认音色",
+    "stage.rate": "语速",
+    "stage.size": "会根据窗口和对话栏上方的空间自动缩小。预渲染动画放大后清晰度有限。",
+    "stage.open": "沉浸对话",
+    "stage.large": "放大展示",
+    "stage.split": "分屏显示",
+    "stage.exit": "返回会话",
+    "stage.stop": "停止",
+    "stage.mic": "语音输入",
+    "stage.read": "朗读最新回复",
+    "stage.send": "发送",
+    "stage.start": "和伙伴聊聊吧。",
+    "stage.input": "给伙伴发消息…",
+    "stage.hint": "仅显示最近的文字。工具和审批请返回会话查看。Shift+Enter 换行。",
+    "stage.listening": "倾听中",
+    "stage.speaking": "朗读中",
+    "stage.noMic": "语音输入不可用，请检查麦克风授权或使用键盘。",
+    "stage.consent": "浏览器可能将音频发送给语音识别服务。开始语音输入？识别结果只填入草稿，确认后再发送。",
+    "stage.noVoice": "朗读不可用或正忙，请在「设置声音」中试听其他音色。",
+    "stage.sendFailed": "未确认发送结果，请先返回会话检查，避免重复发送。",
+    "stage.unavailable": "暂时无法读取消息，请返回原会话。",
     "place.title": "伙伴位置",
     "place.composer": "对话栏上方",
     "place.free": "DSH 内自由摆放",
@@ -12363,9 +14558,9 @@ var deskPet = (() => {
     "position.reset": "重置位置",
     "section.title": "伙伴"
   };
-  for (const [key3, action] of Object.entries(actions)) {
-    ZH["pose." + key3] = action.zh;
-    EN["pose." + key3] = action.en;
+  for (const [key5, action] of Object.entries(actions)) {
+    ZH["pose." + key5] = action.zh;
+    EN["pose." + key5] = action.en;
   }
   function interpolate(text, values) {
     if (!values) return text;
@@ -12462,19 +14657,19 @@ var deskPet = (() => {
       } catch (error) {
       }
     }
-    function fallback(key3, values) {
+    function fallback(key5, values) {
       var dict = detectFallbackLang(localeService) === "zh" ? ZH : EN;
-      return interpolate(dict[key3] || EN[key3] || key3, values);
+      return interpolate(dict[key5] || EN[key5] || key5, values);
     }
-    function t(key3, values) {
+    function t(key5, values) {
       if (boundTranslate) {
         try {
-          var out = boundTranslate(key3, values);
-          if (typeof out === "string" && out !== key3) return out;
+          var out = boundTranslate(key5, values);
+          if (typeof out === "string" && out !== key5) return out;
         } catch (error) {
         }
       }
-      return fallback(key3, values);
+      return fallback(key5, values);
     }
     function subscribe(listener) {
       localeListeners.push(listener);
@@ -12509,6 +14704,21 @@ var deskPet = (() => {
         if (!window.setInterval) return;
         const id = window.setInterval(check, 6 * 36e5);
         return () => window.clearInterval(id);
+      });
+      own("pet: voice references", () => {
+        if (voiceUsers(store.get().settings.voices).length) voiceStatus().catch(() => {
+        });
+        const refresh = (event) => {
+          if (event.key !== "dsh-desk-pet.settings" || store.get().unsaved) return;
+          try {
+            const settings = store.get().settings;
+            const voices2 = savedVoices();
+            if (JSON.stringify(voices2) !== JSON.stringify(settings.voices)) store.put({ settings: { ...settings, voices: voices2 } });
+          } catch {
+          }
+        };
+        window.addEventListener?.("storage", refresh);
+        return () => window.removeEventListener?.("storage", refresh);
       });
       own("pet: diagnostics", function() {
         var handle = {

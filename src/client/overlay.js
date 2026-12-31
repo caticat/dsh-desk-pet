@@ -1,3 +1,4 @@
+import {Stage} from './stage.js'
 import {useDesktop} from './desktop.js'
 import {sampleOriginal} from './original-clock.js'
 import {RigArt} from './rig-art.js'
@@ -112,7 +113,16 @@ export function PetLayer() {
   var dragTick = React.useState(0)
   var bumpDrag = dragTick[1]
 
-  var size = clampSize(snapshot.settings.size)
+  const requestedSize=clampSize(snapshot.settings.size)
+  const [viewport,setViewport]=React.useState(()=>[window.innerWidth,window.innerHeight])
+  React.useEffect(()=>{
+    const update=()=>setViewport([window.innerWidth,window.innerHeight])
+    window.addEventListener('resize',update)
+    return ()=>window.removeEventListener('resize',update)
+  },[])
+  const surface=snapshot.settings.snapToSurface && snapshot.anchor
+  const size=Math.max(32,Math.floor(Math.min(requestedSize,viewport[0]-16,viewport[1]-16,
+    surface && Number.isFinite(surface.top)?Math.max(32,surface.top-8):Infinity)))
   var skin = normalizeSkin(snapshot.settings.skin)
   var skinKind = skinKindOf(skin)
   const meta = skinMeta(skin)
@@ -318,7 +328,7 @@ export function PetLayer() {
   // Hover detection: one global passive listener, one rAF per burst, tested
   // against the pet's own rectangle. Page content is never inspected.
   React.useEffect(function () {
-    if (inactive || snapshot.hide || superseded()) {
+    if (inactive || snapshot.hide || snapshot.stage || snapshot.desktopId || superseded()) {
       hoverRef.current = false
       setHovered(false)
       return
@@ -391,13 +401,13 @@ export function PetLayer() {
         frameRef.current = 0
       }
     }
-  }, [inactive, attentive, snapshot.hide])
+  }, [inactive, attentive, snapshot.hide,snapshot.stage,snapshot.desktopId])
 
   var dragging = dragRef.current !== null
   // While mouse-through is on and nothing reveals it, the pet fades out
   // completely rather than shrinking: a small shrinking blob read as a
   // glitch. It stays click-through either way.
-  var hidden = !!snapshot.desktopId || !!snapshot.hide || hovered && (!!passThrough !== ctrlDown) && !dragging
+  var hidden = !!snapshot.stage || !!snapshot.desktopId || !!snapshot.hide || hovered && (!!passThrough !== ctrlDown) && !dragging
   var interactive = !hidden && (passThrough ? ctrlDown || dragging : true)
 
   function onPointerDown(event) {
@@ -568,7 +578,7 @@ export function PetLayer() {
   const carrying = dragging && dragRef.current.moved
   const state = usePetPose(snapshot, carrying || !!flight, petRef,inactive || hidden)
   const pose = flight ? flight.pose : state.pose
-  useDesktop(snapshot,skin,pose,size,animated && !prefersReducedMotion(),meta?.revision)
+  useDesktop(snapshot,skin,pose,requestedSize,animated && !prefersReducedMotion(),meta?.revision)
   const pastime = state.pastime
   useCompanionTime(skin,!!snapshot.settings.companionStats && !!position && !hidden && !inactive && !superseded())
   const chibi = isChibiCompanion(meta)
@@ -775,7 +785,7 @@ export function PetLayer() {
               art?.rig ? h(RigArt,{key:art.id+':'+art.revision+':'+snapshot.settings.recordedOnly+':'+snapshot.rigRetry,recordedOnly:snapshot.settings.recordedOnly,meta:art,pose:frame||pose,event:pose,size,level,
                 quality:snapshot.settings.rigQuality,main:true,lastInput,gaze,attentive,autonomous:behavior(snapshot.settings,'autonomous'),
                 decorations:snapshot.settings.decorations,effect:snapshot.settings.effectOverrides[skin]?.[pose] ?? bundle?.effect,
-                reaction:snapshot.reaction,animated:animated && !snapshot.hide && !snapshot.desktopId,suspended:inactive || hidden}) :
+                reaction:snapshot.reaction,animated:animated && !snapshot.hide && !snapshot.desktopId && !snapshot.stage,suspended:inactive || hidden}) :
               h(WhaleArt, { reactionEffect:bundle?.effect,event:pose, pose: frame || pose, literal:!!frame, level: level, size: size, skin: art?.id || skin })
             )
           : h(PetArt, { level: level, size: size, pose: frame || pose })
@@ -795,6 +805,7 @@ export function PetLayer() {
         x: position.x, y: position.y, size,
       })
     ),
+    snapshot.stage && h(Stage,{key:snapshot.stage.id,stage:snapshot.stage}),
     point && h(Quick,{point,close:()=>setPoint(null)})
   )
 }

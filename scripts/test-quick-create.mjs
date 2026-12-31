@@ -1,6 +1,6 @@
 // Optional browser regression test. Uses the same local QA dependencies as test-appearance.
 import {build} from 'esbuild'
-import {chromium} from '../.preview/qa-tools/node_modules/playwright-core/index.mjs'
+import {chromium} from 'playwright-core'
 import fs from 'node:fs'
 import assert from 'node:assert/strict'
 
@@ -36,7 +36,7 @@ const bundle=await build({
       contents:fs.readFileSync(args.path,'utf8').replace("dshRequire('react')","require('react')")
     }))
   }}],
-  nodePaths:['.preview/review-050/node_modules'],bundle:true,write:false,
+  bundle:true,write:false,
   define:{'process.env.NODE_ENV':'"production"',__PLUGIN_VERSION__:'"test"'}
 })
 const browser=await chromium.launch({channel:'msedge',headless:true})

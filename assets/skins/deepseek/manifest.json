@@ -1,5 +1,6 @@
 {
   "id": "deepseek",
+  "recommendedVoice": "xiao-ya-int8",
   "speech": {
     "zh": {
       "hello": [

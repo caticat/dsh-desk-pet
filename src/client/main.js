@@ -2,7 +2,8 @@ import {releaseDesktop} from './desktop.js'
 import { MomentDock } from './moment-dock.js'
 import { services } from './runtime.js'
 import { rectOf, lastAnchorTrace } from './anchor.js'
-import { store } from './state.js'
+import {store,savedVoices} from './state.js'
+import {voiceStatus,voiceUsers} from './voice-links.js'
 import { loadSkins,skinState } from './skins.js'
 import { sessionsBecameAvailable, SelectedSessionProbe, detachSessions } from './sessions.js'
 import { PetLayer } from './overlay.js'
@@ -41,6 +42,20 @@ export default {
     // A small read-only handle for diagnosing placement from the page console.
     // It exposes measurements only, never page content, and is removed on
     // unload.
+    own('pet: voice references',()=>{
+      if(voiceUsers(store.get().settings.voices).length)voiceStatus().catch(()=>{})
+      const refresh=event=>{
+        if(event.key!=='dsh-desk-pet.settings'||store.get().unsaved)return
+        try{
+          const settings=store.get().settings
+          const voices=savedVoices()
+          if(JSON.stringify(voices)!==JSON.stringify(settings.voices))store.put({settings:{...settings,voices}})
+        }catch{}
+      }
+      window.addEventListener?.('storage',refresh)
+      return ()=>window.removeEventListener?.('storage',refresh)
+    })
+
     own('pet: diagnostics', function () {
       var handle = {
         anchorTrace: function () {

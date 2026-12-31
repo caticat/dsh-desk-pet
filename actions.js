@@ -196,6 +196,21 @@ export function publicPersona(value) {
 
 export const speechEvents = ['hello','petted','waiting','celebrating','error','idle-full','reading','working-calm','peek','stretch']
 
+// Button captions are presentation only. Neither skins nor imports can change the action.
+export function normalizeModeLabels(raw){
+  const result={}
+  for(const lang of ['zh','en']){
+    const values={}
+    for(const key of ['enter','exit']){
+      const value=raw?.[lang]?.[key]
+      if(typeof value!=='string'||!value.trim()||value.length>16||/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(value))continue
+      values[key]=value.trim()
+    }
+    if(Object.keys(values).length)result[lang]=values
+  }
+  return result
+}
+
 // Manifest speech is data only. Never render HTML or inherit arbitrary properties.
 export function normalizeSpeech(raw) {
   const speech = {}

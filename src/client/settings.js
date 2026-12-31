@@ -1,3 +1,5 @@
+import {ModeSettings} from './mode-switch.js'
+import {VoiceSetup} from './voice-setup.js'
 import {place,placement} from './desktop.js'
 import {Stats} from './stats.js'
 import {SettingsSearch} from './settings-search.js'
@@ -356,6 +358,8 @@ function SkinPicker(props) {
       skin.minPluginVersion && h('span',{className:'dp-note'},t('meta.title')+' ≥ '+skin.minPluginVersion)),
 
       h(PetChat,{key:'chat-'+skin.id,skin:skin.id,t,resetVersion}),
+      h(ModeSettings,{key:'mode-'+skin.id+'-'+resetVersion,skin:skin.id,settings,t}),
+      h(VoiceSetup,{key:'voice-'+skin.id,skin:skin.id,t,disabled:busy,preferences:true}),
       h(PosePreview, { key:'preview-'+props.current+resetVersion, current: props.current, t, skins: installed.map(skin => ({ ...skin, label: skinText(skin.name) })),
         profile:h('label', { className: 'dp-head dp-profile' },
         h('span', { className: 'dp-caption' }, t('profile.title')),
@@ -659,6 +663,7 @@ export function makeSettingsSection(t, subscribeLocale) {
         button('show-pet','v.show',()=>store.put({hide:null}))),
       h(SkinPicker, { t, tab, tools, toggle, current: normalizeSkin(settings.skin) }),
       tab[0] === 'preferences' && h('div', { className: 'dp-settings-body' },
+        h(VoiceSetup,{t,skin:settings.skin,key:settings.skin,preferences:true}),
         h('div',{className:'dp-note dp-scope'},t('prefs.scope')),
         group('display', null,
           h('label', { className: 'dp-item dp-size' },
@@ -671,6 +676,7 @@ export function makeSettingsSection(t, subscribeLocale) {
                 writeSettings({ size: next })
               } }),
             h('output', null, size + ' px')),
+          size>256 && h('p',{className:'dp-item dp-note'},t('stage.size')),
           h('details', {className: 'dp-item dp-thresholds' },
             h('summary', null, t('thresholds.label')),
             h('p',{className:'dp-note'},t('thresholds.hint')),

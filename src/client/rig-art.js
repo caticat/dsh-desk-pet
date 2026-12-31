@@ -161,7 +161,11 @@ export function mountRig(canvas,meta,current,base=routeBase()){
         const ease=1-Math.exp(-dt*7)
         gazeX+=((target?.x ?? (glance ? look : 0))-gazeX)*ease
         gazeY+=((target?.y ?? (['reading','working-calm','executing'].includes(pose) ? .5 : residual))-gazeY)*ease
-        const blending=player.frame(clip,dt,{x:gazeX,y:gazeY,pose,quality,restart,main:current.current.main,zone:pat?.zone})
+        const {stage,voice}=current.current
+        const beat=voice?.current
+        const since=beat?(now-beat.at)*beat.rate:-1
+        const opening=since>=0?Math.max(.42,1-since/650)*(.22+.78*Math.pow(Math.cos(since/76),2)):0
+        const blending=player.frame(clip,dt,{stage,opening,x:gazeX,y:gazeY,pose,quality,restart,main:current.current.main,zone:pat?.zone})
         // Decoding owns the next wake-up. Pose and visibility changes still reschedule.
         if(rig.recorded && blending===null)return
         lastPat=pat

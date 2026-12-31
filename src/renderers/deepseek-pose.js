@@ -11,7 +11,10 @@ export function attachDeepSeekPose(model,expression={}) {
   const raw = new Float32Array(indices.length)
   const eyes=['EyeL','EyeR'].map(id=>core.drawables.ids.indexOf(id)).filter(i=>i>=0)
   const tail=ids.indexOf('ParamTail')
-  const savedEyes=new Map()
+  const face=core.drawables.ids.indexOf('Face')
+  const head=core.drawables.ids.map((name,index)=>({name,index})).filter(({name})=>
+    /^(Curl|Fringe|MouthIdle|MouthType|MouthThink|MouthRush|Brow[LR]|(Sleep|Rush)?Eye[LR]|Cheeks|Face|Fins|Bonnet|BackHair)$/.test(name))
+  const saved=new Map()
   const hair=ids.indexOf('ParamHairFront')
   let previous = 0, shifted=false
   model.update = function (...args) {
@@ -39,25 +42,45 @@ export function attachDeepSeekPose(model,expression={}) {
     try {
       // Some Core builds keep unchanged meshes across updates. Undo the previous offset first.
       if(shifted){
-        for(const [index,points] of savedEyes)core.drawables.vertexPositions[index].set(points)
+        for(const [index,points] of saved)core.drawables.vertexPositions[index].set(points)
         shifted=false
       }
       const result=original.apply(this, args)
-      if(sleep || rush || raw[7]>=.5 || (Math.abs(x)<.001 && Math.abs(y)<.001))return result
+      const follow=expression.stage && face>=0 && winner===0
+      const opening=follow ? Math.max(0,Math.min(1,expression.opening||0)) : 0
+      if(sleep || rush || (!follow && raw[7]>=.5) || (!opening && Math.abs(x)<.001 && Math.abs(y)<.001))return result
       shifted=true
-      for(const index of eyes){
+      // Rotate all face layers around a common neck pivot. Never accumulate offsets.
+      let cx=0,cy=0
+      if(follow){
+        const vertices=core.drawables.vertexPositions[face]
+        let left=Infinity,right=-Infinity
+        cy=Infinity
+        for(let i=0;i<vertices.length;i+=2){
+          left=Math.min(left,vertices[i]);right=Math.max(right,vertices[i])
+          cy=Math.min(cy,vertices[i+1])
+        }
+        cx=(left+right)/2
+      }
+      const angle=follow?-x*.043:0,cos=Math.cos(angle),sin=Math.sin(angle)
+      for(const {index,name} of head){
+        const eye=eyes.includes(index) && raw[7]<.5
+        if(!follow && !eye)continue
         const points=core.drawables.vertexPositions[index]
         if(!points)continue
-        if(!savedEyes.has(index))savedEyes.set(index,new Float32Array(points.length))
-        savedEyes.get(index).set(points)
-        let left=Infinity,right=-Infinity
+        if(!saved.has(index))saved.set(index,new Float32Array(points.length))
+        saved.get(index).set(points)
+        let left=Infinity,right=-Infinity,top=-Infinity
         for(let i=0;i<points.length;i+=2){
-          left=Math.min(left,points[i]);right=Math.max(right,points[i])
+          left=Math.min(left,points[i]);right=Math.max(right,points[i]);top=Math.max(top,points[i+1])
         }
-        const shift=(right-left)*.045
+        const shift=eye?(right-left)*.045:0
         for(let i=0;i<points.length;i+=2){
-          points[i]+=x*shift
-          points[i+1]-=y*shift*.7
+          const u=points[i]+x*shift-cx
+          let v=points[i+1]-y*shift*.7-cy
+          if(name==='MouthIdle')v+=(points[i+1]-top)*opening*.42
+          points[i]=cx+cos*u-sin*v
+          points[i+1]=cy+sin*u+cos*v*(follow?1-y*.012:1)
         }
       }
       return result

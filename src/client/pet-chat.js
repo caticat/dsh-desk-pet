@@ -1,5 +1,7 @@
+import {ModeButton} from './mode-switch.js'
 import { isAICompanion } from '../../actions.js'
 import { standingRoles } from '../../actions.js'
+import {saveVoicePatch} from './voice-links.js'
 import { clearPhotoSettings } from './photo-settings.js'
 import { bounded,hostRequest } from './deadline.js'
 import { clearStats } from './stats.js'
@@ -59,7 +61,7 @@ export function deletePet(skin,clear,remove) {
     drafts.delete(skin)
     clearModelDraft(skin)
     forgetChat(skin)
-    if (clear) { clearLocal(skin,true); clearStats(skin) }
+    if (clear) { await clearLocal(skin,true); clearStats(skin) }
   })
 }
 
@@ -71,9 +73,14 @@ function clearLocal(skin,removeFavorite=false) {
   const settings=store.get().settings
   const patch={}
   if (removeFavorite) patch.favorites=settings.favorites.filter(id=>id!==skin)
-  for (const key of ['lines','personalities','poseOverrides','defaultActions','effectOverrides','movement']) {
+  for (const key of ['modeLabels','lines','personalities','poseOverrides','defaultActions','effectOverrides','movement']) {
     patch[key]=Object.fromEntries(Object.entries(settings[key]).filter(([id])=>id!==skin && !id.startsWith(skin+':')))
   }
+  if(settings.voices?.[skin])return saveVoicePatch(previous=>{
+    const voices={...previous}
+    delete voices[skin]
+    return {...patch,voices}
+  })
   return writeSettings(patch)
 }
 
@@ -486,7 +493,7 @@ async function openChat(skin, token, origin,mode,target,valid=()=>true) {
 }
 
 export function PetChat({skin,t,close,resetVersion=0}) {
-  const snapshot = useSnapshot(['sessionId','speechScope','settings'])
+  const snapshot = useSnapshot(['sessionId','speechScope','settings','desktopId'])
   const [busy,setBusy] = React.useState(false)
   const [error,setError] = React.useState('')
   const [history,setHistory] = React.useState(null)
@@ -563,6 +570,11 @@ export function PetChat({skin,t,close,resetVersion=0}) {
       (!close || error || other || volatileLinks || link?.needsSync || retry || gone) && h('div',{className:'dp-chat-copy',role:'status'},
         !close && h('span',{'data-action':'chat-status'},t(state),link?.id && !retry && !gone && ' · '+t(drafts.has(skin)?'role.dirty':link.needsSync||link.needsTitle?'chat.pending':link.keepHost?'chat.restored':'hub.roleOk')),
         h('span',{className:'dp-note'},error?t(error):description))),
+    here && !snapshot.desktopId && h(ModeButton,{action:'stage-open',settings:snapshot.settings,skin,t,name:companionName(skin),onClick:()=>{
+      if(store.get().settings.skin!==skin||companionSession(skin)!==snapshot.sessionId||store.get().sessionId!==snapshot.sessionId)return
+      store.put({stage:{skin,id:snapshot.sessionId}})
+      close?.()
+    }}),
     !close && h(Persona,{key:'role-'+skin+'-'+resetVersion,skin,t,manage,link}),
     !close && h(PetModels,{key:JSON.stringify([skin,link?.id,resetVersion]),skin,t,sessionId:link?.id,serialized}))
 }

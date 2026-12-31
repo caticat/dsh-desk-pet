@@ -6,7 +6,7 @@ import http from 'node:http'
 import assert from 'node:assert/strict'
 import {build} from 'esbuild'
 import {zip} from '../skin-pack.js'
-import {chromium} from '../.preview/rig-test/node_modules/playwright-core/index.mjs'
+import {chromium} from 'playwright-core'
 const home=fs.mkdtempSync(path.resolve('.preview/rig-home-'))
 const orig=os.homedir
 os.homedir=()=>home
